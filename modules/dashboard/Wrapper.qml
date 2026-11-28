@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell.Services.UPower
 import Caelestia.Config
 import qs.components
 import qs.services
@@ -33,12 +34,13 @@ Item {
 
     readonly property real fullWidth: content.implicitWidth || 854 // Hard coded fallback for first open
     readonly property real fullHeight: content.implicitHeight
-    // Where hovering the top edge brings out the pill (and keeps it, and the dashboard, out): its
-    // full width, centred, even while its shape is small or closed (drawers/Interactions.qml)
-    readonly property real hoverWidth: fullWidth
-    // and as tall as it's going to be (the pointer can run ahead of it while it grows)
-    // (the pill's settings tab under it counts too)
-    readonly property real hoverHeight: shouldBeActive ? Math.max(height, fullHeight) : height + (peek > 0.05 ? settingsTab.height + settingsTab.anchors.topMargin : 0)
+    // The top-edge target follows the pill until a dashboard page opens.
+    readonly property real hoverWidth: (shouldBeActive ? fullWidth : pillWidth) + Config.border.rounding * 2
+    readonly property real hoverHeight: {
+        const panelHeight = shouldBeActive ? Math.max(height, fullHeight) : height + (peek > 0.05 ? settingsTab.height + settingsTab.anchors.topMargin : 0);
+        const edgeHeight = Math.max(8, Config.border.clampedThickness);
+        return visible ? Math.max(edgeHeight, Config.border.thickness + floatGap + panelHeight) : edgeHeight;
+    }
     // It floats this far below the top edge, as an island (its shape stays apart from the frame)
     readonly property real floatGap: Tokens.spacing.medium
     // The pill: the time, with buttons that open one page alone either side
@@ -276,60 +278,102 @@ Item {
         }
     }
 
-    // The settings: a small tab hanging under the pill's clock (a gear and an arrow down), shown
-    // with the pill; a click grows the island into the settings
-    StyledRect {
+    Row {
         id: settingsTab
 
-        readonly property real showT: Math.max(0, Math.min(1, root.peek)) * Math.max(0, 1 - root.morph * 8)
+        // Wait for the pill to grow before bringing the row in below the clock.
+        readonly property real showT: Math.max(0, Math.min(1, (root.peek - 0.65) / 0.35)) * Math.max(0, 1 - root.morph * 8)
 
         anchors.top: parent.bottom
         anchors.topMargin: 4
         anchors.horizontalCenter: parent.horizontalCenter
-        implicitWidth: tabRow.implicitWidth + Tokens.padding.medium * 2
-        implicitHeight: tabRow.implicitHeight + 6
-        radius: height / 2
-        color: tabLayer.containsMouse ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surface, 0.6)
-        border.width: 1
-        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
+        spacing: Tokens.spacing.small
         visible: showT > 0.01
         opacity: showT
         transform: Translate {
-            y: -8 * (1 - settingsTab.showT)
+            y: -4 * (1 - settingsTab.showT)
         }
 
-        Behavior on color {
-            CAnim {}
+        StatusBubble {
+            id: battery
+
+            readonly property UPowerDevice device: UPower.displayDevice
+            readonly property int level: Math.round(device.percentage * 100)
+            readonly property bool charging: device.state === UPowerDeviceState.Charging
+            readonly property bool low: device.state === UPowerDeviceState.Discharging && level <= 15
+            readonly property color foreground: low ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+
+            anchors.verticalCenter: parent.verticalCenter
+            visible: device.ready && device.isLaptopBattery && device.isPresent
+            implicitWidth: batteryRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: gear.implicitHeight
+
+            Row {
+                id: batteryRow
+
+                anchors.centerIn: parent
+                spacing: 3
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: battery.charging ? "battery_charging_full" : battery.low ? "battery_alert" : "battery_full"
+                    color: battery.foreground
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: `${battery.level}%`
+                    font: Tokens.font.label.small
+                    color: battery.foreground
+                }
+            }
         }
 
-        StateLayer {
-            id: tabLayer
+        StatusBubble {
+            id: gear
 
-            radius: settingsTab.height / 2
-            color: Colours.palette.m3onPrimaryContainer
-            onClicked: root.openPage("settings")
-        }
+            implicitWidth: gearRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: gearRow.implicitHeight + 6
+            color: tabLayer.containsMouse ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surface, 0.6)
 
-        Row {
-            id: tabRow
-
-            anchors.centerIn: parent
-            spacing: 2
-
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "settings"
-                color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
-                fontStyle: Tokens.font.icon.small
+            Behavior on color {
+                CAnim {}
             }
 
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "keyboard_arrow_down"
-                color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
-                fontStyle: Tokens.font.icon.small
+            StateLayer {
+                id: tabLayer
+
+                radius: gear.radius
+                color: Colours.palette.m3onPrimaryContainer
+                onClicked: root.openPage("settings")
+            }
+
+            Row {
+                id: gearRow
+
+                anchors.centerIn: parent
+                spacing: 2
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "settings"
+                    color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                }
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "keyboard_arrow_down"
+                    color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                }
             }
         }
+    }
+
+    component StatusBubble: StyledRect {
+        radius: height / 2
+        color: Qt.alpha(Colours.palette.m3surface, 0.6)
+        border.width: 1
+        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
     }
 
     component PillButton: StyledRect {

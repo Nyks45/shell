@@ -41,24 +41,14 @@ CustomMouseArea {
         return x > Math.min(width - Config.border.minThickness, bar.implicitWidth + panel.x) && withinPanelHeight(panel, x, y);
     }
 
-    // On the dashboard's pill (its shape while it peeks out of the top edge)
-    function onDashboardPill(x: real, y: real): bool {
+    function inDashboardWidth(x: real): bool {
         const panel = panels.dashboard;
         const centre = bar.implicitWidth + panel.x + panel.width / 2;
-        return panel.width > 0 && Math.abs(x - centre) <= panel.width / 2 && y < Config.border.thickness + panel.floatGap + panel.height;
+        return Math.abs(x - centre) <= panel.hoverWidth / 2;
     }
 
-    function inTopPanel(panel: Item, x: real, y: real): bool {
-        // A panel can give its own hover strip (the dashboard: its full width, centred, while
-        // its shape is small or closed), else its shape's
-        const hoverWidth = panel.hoverWidth; // qmllint disable missing-property
-        if (hoverWidth !== undefined) {
-            const centre = bar.implicitWidth + panel.x + panel.width / 2;
-            const inWidth = Math.abs(x - centre) <= hoverWidth / 2 + Config.border.rounding;
-            return inWidth && y < Math.max(Config.border.minThickness, Config.border.thickness + (panel.floatGap ?? 0) + (panel.hoverHeight ?? panel.height)); // qmllint disable missing-property
-        }
-        const panelHeight = panel.height * (1 - (panel.offsetScale ?? 0)); // qmllint disable missing-property
-        return y < Math.max(Config.border.minThickness, Config.border.thickness + panelHeight) && withinPanelWidth(panel, x, y);
+    function inDashboard(x: real, y: real): bool {
+        return panels.dashboard.dashEnabled && inDashboardWidth(x) && y < panels.dashboard.hoverHeight;
     }
 
     function inBottomPanel(panel: Item, x: real, y: real, isCorner = false): bool {
@@ -181,7 +171,7 @@ CustomMouseArea {
 
         // The dashboard on hover: the top edge brings out its pill (the time); resting on the
         // pill opens it (dashboard/Wrapper.qml); leaving the area hides both
-        const showDashboard = Config.dashboard.showOnHover && inTopPanel(panels.dashboard, x, y);
+        const showDashboard = Config.dashboard.showOnHover && inDashboard(x, y);
         panels.dashboard.peeking = showDashboard;
 
         if (!dashboardShortcutActive) {
@@ -193,7 +183,7 @@ CustomMouseArea {
         }
 
         // Show/hide dashboard on drag (for touchscreen devices)
-        if (pressed && inTopPanel(panels.dashboard, dragStart.x, dragStart.y) && Math.abs(x - (bar.implicitWidth + panels.dashboard.x + panels.dashboard.width / 2)) <= panels.dashboard.hoverWidth / 2 + Config.border.rounding) {
+        if (pressed && inDashboard(dragStart.x, dragStart.y) && inDashboardWidth(x)) {
             if (dragY > Config.dashboard.dragThreshold)
                 screenState.dashboard = true;
             else if (dragY < -Config.dashboard.dragThreshold)
@@ -228,7 +218,7 @@ CustomMouseArea {
                 root.osdShortcutActive = false;
 
                 // Also hide dashboard and OSD if they're not being hovered
-                const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
+                const inDashboardArea = root.inDashboard(root.mouseX, root.mouseY);
                 const inOsdArea = root.inRightPanel(root.panels.osdWrapper, root.mouseX, root.mouseY);
 
                 if (!inDashboardArea) {
@@ -244,7 +234,7 @@ CustomMouseArea {
         function onDashboardChanged() {
             if (root.screenState.dashboard) {
                 // Dashboard became visible, immediately check if this should be shortcut mode
-                const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
+                const inDashboardArea = root.inDashboard(root.mouseX, root.mouseY);
                 if (!inDashboardArea) {
                     root.dashboardShortcutActive = true;
                 }
