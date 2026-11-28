@@ -34,6 +34,7 @@ Singleton {
     readonly property bool widgetsBlurActive: Object.keys(_widgetsBlurScreens).length > 0
     property bool _lastDrawersBlurSent: false
     property bool _lastWidgetsBlurSent: false
+    property bool _rulesRegistered: false
 
     function getLuminance(c: color): real {
         if (c.r == 0 && c.g == 0 && c.b == 0)
@@ -125,20 +126,28 @@ Singleton {
     }
 
     function syncDrawersBlur(): void {
+        if (Hypr.usingLua && !_rulesRegistered) {
+            reloadHyprRules();
+            return;
+        }
         const want = transparency.enabled && drawersBlurActive;
         if (want === _lastDrawersBlurSent)
             return;
         _lastDrawersBlurSent = want;
-        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, blur = ${want} })` : `keyword layerrule blur ${want ? 1 : 0}, match:namespace caelestia-drawers`;
+        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ name = "caelestia-drawers-blur", enabled = ${want} })` : `keyword layerrule blur ${want ? 1 : 0}, match:namespace caelestia-drawers`;
         Hypr.extras.message(cmd);
     }
 
     function syncWidgetsBlur(): void {
+        if (Hypr.usingLua && !_rulesRegistered) {
+            reloadHyprRules();
+            return;
+        }
         const want = widgetsBlurActive;
         if (want === _lastWidgetsBlurSent)
             return;
         _lastWidgetsBlurSent = want;
-        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = ${want}, ignore_alpha = 0.1 })` : `keyword layerrule blur ${want ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
+        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ name = "caelestia-widgets-blur", enabled = ${want} })` : `keyword layerrule blur ${want ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
         Hypr.extras.message(cmd);
     }
 
@@ -147,30 +156,34 @@ Singleton {
         const wantWidgetsBlur = widgetsBlurActive;
         _lastDrawersBlurSent = wantDrawersBlur;
         _lastWidgetsBlurSent = wantWidgetsBlur;
-        let rule, trEnabled;
-        if (Hypr.usingLua) {
-            rule = `eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, %1 = %2 })`;
-            trEnabled = wantDrawersBlur;
-        } else {
-            rule = "keyword layerrule %1 %2, match:namespace caelestia-drawers";
-            trEnabled = wantDrawersBlur ? 1 : 0;
-        }
-        // The desktop widgets and their menus: their glass shapes are blurred behind, following each
-        // shape's outline (ignore_alpha 0.1)
-        const neb = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = ${wantWidgetsBlur}, ignore_alpha = 0.1 })` : `keyword layerrule blur ${wantWidgetsBlur ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
-        // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
-        const paint = Hypr.usingLua ? [`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`] : [];
-        Hypr.extras.batchMessage([rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03)), neb, ...paint]);
 
-        // Their own blur strength (Wallpaper & style > Blur; 0 = as windows): layer rules of the
-        // shell's own Hyprland build. Sent apart, so a Hyprland without them keeps the rules above.
         if (Hypr.usingLua) {
+            const cmds = [];
+            if (!_rulesRegistered) {
+                cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", match = { namespace = "caelestia-drawers" }, blur = true, enabled = ${wantDrawersBlur} })`);
+                cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", match = { namespace = "caelestia-widgets-widgets" }, blur = true, ignore_alpha = 0.1, enabled = ${wantWidgetsBlur} })`);
+                // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
+                cmds.push(`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`);
+                _rulesRegistered = true;
+            } else {
+                cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", enabled = ${wantDrawersBlur} })`);
+                cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", enabled = ${wantWidgetsBlur} })`);
+            }
+            cmds.push(`eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, ignore_alpha = ${Math.max(0, transparency.base - 0.03)} })`);
+            Hypr.extras.batchMessage(cmds);
+
+            // Their own blur strength (Wallpaper & style > Blur; 0 = as windows): layer rules of the
+            // shell's own Hyprland build. Sent apart, so a Hyprland without them keeps the rules above.
             const b = GlobalConfig.appearance.blur;
             const strength = (ns, size, passes) => {
                 const useGlobal = size <= 0 || passes <= 0;
                 return `eval hl.layer_rule({ match = { namespace = "${ns}" }, blur_size = ${useGlobal ? 0 : size}, blur_passes = ${useGlobal ? 0 : passes} })`;
             };
             Hypr.extras.batchMessage([strength("caelestia-drawers", b.shellSize, b.shellPasses), strength("caelestia-widgets-widgets", b.widgetsSize, b.widgetsPasses)]);
+        } else {
+            const rule = "keyword layerrule %1 %2, match:namespace caelestia-drawers";
+            const neb = `keyword layerrule blur ${wantWidgetsBlur ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
+            Hypr.extras.batchMessage([rule.arg("blur").arg(wantDrawersBlur ? 1 : 0), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03)), neb]);
         }
     }
 
@@ -210,6 +223,7 @@ Singleton {
 
     Connections {
         function onConfigReloaded(): void {
+            root._rulesRegistered = false;
             root.reloadHyprRules();
         }
 
