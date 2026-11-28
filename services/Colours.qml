@@ -28,6 +28,12 @@ Singleton {
 
     property bool cooldownPending
     property real lastBaseTransparency
+    property var _drawersBlurScreens: ({})
+    property var _widgetsBlurScreens: ({})
+    readonly property bool drawersBlurActive: Object.keys(_drawersBlurScreens).length > 0
+    readonly property bool widgetsBlurActive: Object.keys(_widgetsBlurScreens).length > 0
+    property bool _lastDrawersBlurSent: false
+    property bool _lastWidgetsBlurSent: false
 
     function getLuminance(c: color): real {
         if (c.r == 0 && c.g == 0 && c.b == 0)
@@ -83,18 +89,75 @@ Singleton {
         Quickshell.execDetached(["caelestia", "scheme", "set", "--notify", "-m", mode]);
     }
 
+    function setDrawersBlurActive(screenName: string, active: bool): void {
+        if (!screenName)
+            return;
+        const wasActive = !!_drawersBlurScreens[screenName];
+        if (wasActive === active)
+            return;
+        const next = Object.assign({}, _drawersBlurScreens);
+        if (active)
+            next[screenName] = true;
+        else
+            delete next[screenName];
+        _drawersBlurScreens = next;
+        if (drawersBlurActive) {
+            drawersBlurOffTimer.stop();
+            syncDrawersBlur();
+        } else {
+            drawersBlurOffTimer.restart();
+        }
+    }
+
+    function setWidgetsBlurActive(screenName: string, active: bool): void {
+        if (!screenName)
+            return;
+        const wasActive = !!_widgetsBlurScreens[screenName];
+        if (wasActive === active)
+            return;
+        const next = Object.assign({}, _widgetsBlurScreens);
+        if (active)
+            next[screenName] = true;
+        else
+            delete next[screenName];
+        _widgetsBlurScreens = next;
+        syncWidgetsBlur();
+    }
+
+    function syncDrawersBlur(): void {
+        const want = transparency.enabled && drawersBlurActive;
+        if (want === _lastDrawersBlurSent)
+            return;
+        _lastDrawersBlurSent = want;
+        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, blur = ${want} })` : `keyword layerrule blur ${want ? 1 : 0}, match:namespace caelestia-drawers`;
+        Hypr.extras.message(cmd);
+    }
+
+    function syncWidgetsBlur(): void {
+        const want = widgetsBlurActive;
+        if (want === _lastWidgetsBlurSent)
+            return;
+        _lastWidgetsBlurSent = want;
+        const cmd = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = ${want}, ignore_alpha = 0.1 })` : `keyword layerrule blur ${want ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
+        Hypr.extras.message(cmd);
+    }
+
     function reloadHyprRules(): void {
+        const wantDrawersBlur = transparency.enabled && drawersBlurActive;
+        const wantWidgetsBlur = widgetsBlurActive;
+        _lastDrawersBlurSent = wantDrawersBlur;
+        _lastWidgetsBlurSent = wantWidgetsBlur;
         let rule, trEnabled;
         if (Hypr.usingLua) {
             rule = `eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, %1 = %2 })`;
-            trEnabled = transparency.enabled;
+            trEnabled = wantDrawersBlur;
         } else {
             rule = "keyword layerrule %1 %2, match:namespace caelestia-drawers";
-            trEnabled = transparency.enabled ? 1 : 0;
+            trEnabled = wantDrawersBlur ? 1 : 0;
         }
         // The desktop widgets and their menus: their glass shapes are blurred behind, following each
         // shape's outline (ignore_alpha 0.1)
-        const neb = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = true, ignore_alpha = 0.1 })` : "keyword layerrule blur on, match:namespace caelestia-widgets-widgets";
+        const neb = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = ${wantWidgetsBlur}, ignore_alpha = 0.1 })` : `keyword layerrule blur ${wantWidgetsBlur ? "on" : "off"}, match:namespace caelestia-widgets-widgets`;
         // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
         const paint = Hypr.usingLua ? [`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`] : [];
         Hypr.extras.batchMessage([rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03)), neb, ...paint]);
@@ -182,6 +245,13 @@ Singleton {
                 restart();
             }
         }
+    }
+
+    Timer {
+        id: drawersBlurOffTimer
+
+        interval: 180
+        onTriggered: root.syncDrawersBlur()
     }
 
     Timer {

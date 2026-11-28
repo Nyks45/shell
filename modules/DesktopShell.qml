@@ -10,7 +10,6 @@ import qs.modules.bluetooth
 import qs.modules.drawers
 import qs.modules.lock
 import qs.modules.desktopwidgets
-import qs.modules.nexus
 import qs.modules.polkit
 import qs.modules.taskmanager
 import qs.daemons
@@ -33,15 +32,6 @@ Scope {
         BluetoothAgent;
         if (GlobalConfig.utilities.vpn.enabled)
             VPN;
-    }
-
-    Timer {
-        interval: 350
-        running: true
-        onTriggered: {
-            // Pre-warm the default Settings landing page in idle time so opening Settings is instant
-            PageCompRegistry.subComp("DisplayPage.qml");
-        }
     }
 
     Background {}

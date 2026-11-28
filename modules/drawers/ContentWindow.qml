@@ -73,6 +73,27 @@ StyledWindow {
     }
 
     name: "drawers"
+    readonly property bool needsLayerBlur: panels.dashboard.peeking
+        || panels.dashboard.shouldBeActive
+        || panels.dashboard.peek > 0.002
+        || panels.dashboard.morph > 0.002
+        || panels.dashboard.width > 1
+        || screenState.launcher
+        || panels.launcher.width > 1
+        || screenState.osd
+        || panels.osd.width > 1
+        || bar.shouldBeVisible
+        || bar.reveal > 0.002
+        || panels.popouts.hasCurrent
+        || panels.popoutsWrapper.width > 1
+        || panels.notifications.height > 1
+        || TaskbarApps.menuOpen
+        || openMenus > 0
+
+    onNeedsLayerBlurChanged: Colours.setDrawersBlurActive(screen?.name ?? "", needsLayerBlur)
+    Component.onCompleted: Colours.setDrawersBlurActive(screen?.name ?? "", needsLayerBlur)
+    Component.onDestruction: Colours.setDrawersBlurActive(screen?.name ?? "", false)
+
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || (screenState.dashboard && screenState.dashboardSticky) || (screenState.osd && screenState.osdExpanded) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
@@ -103,7 +124,7 @@ StyledWindow {
         Region {
             x: root.width - width
             y: panels.osdWrapper.y + panels.osd.y + root.borderThickness
-            width: panels.osdWrapper.width * (1 - panels.osd.offsetScale) + root.borderThickness
+            width: panels.osd.width > 1 ? panels.osdWrapper.width + root.borderThickness : 0
             height: panels.osd.height
         }
     }
@@ -197,6 +218,7 @@ StyledWindow {
             id: dashBg
 
             group: islandGroup
+            visible: panels.dashboard.width > 1 && panels.dashboard.height > 1
             panel: panels.dashboard
             deformAmount: 0.1
             opacity: root.surfaceColour.a

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import Caelestia.Config
+import qs.services
 import qs.widgets.services
 import qs.widgets.theme
 import qs.widgets.desktop.nowplaying
@@ -78,6 +79,12 @@ Variants {
         WlrLayershell.layer: Widgets.editing && !Widgets.picking ? WlrLayer.Top : WlrLayer.Bottom
         WlrLayershell.keyboardFocus: Widgets.editing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "caelestia-widgets-widgets"
+
+        readonly property bool needsLayerBlur: Widgets.editing || (Widgets.ids.length > 0 && !covered)
+
+        onNeedsLayerBlurChanged: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
+        Component.onCompleted: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
+        Component.onDestruction: Colours.setWidgetsBlurActive(modelData?.name ?? "", false)
 
         function updateBounds() {
             maskRev++;
