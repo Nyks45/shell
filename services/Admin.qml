@@ -47,6 +47,10 @@ Singleton {
         return jobs.find(j => j.what === what)?.output ?? "";
     }
 
+    function latestLineOf(what: string): string {
+        return jobs.find(j => j.what === what)?.latestLine ?? "";
+    }
+
     function finished(job: var, code: int): void {
         jobs = jobs.filter(j => j !== job);
         if (Polkit.context === job.what && !jobs.some(j => j.what === job.what))
@@ -77,16 +81,24 @@ Singleton {
             property var done
             property string output
             property string input
+            property string latestLine
+
+            function append(line: string): void {
+                output += line + "\n";
+                const clean = line.trim();
+                if (clean && !clean.startsWith("$ "))
+                    latestLine = clean;
+            }
 
             environment: ({
                     LC_ALL: "C.UTF-8"
                 })
 
             stdout: SplitParser {
-                onRead: line => proc.output += line + "\n"
+                onRead: line => proc.append(line)
             }
             stderr: SplitParser {
-                onRead: line => proc.output += line + "\n"
+                onRead: line => proc.append(line)
             }
             onStarted: {
                 if (input) {
