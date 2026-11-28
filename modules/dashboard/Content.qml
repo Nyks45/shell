@@ -16,6 +16,7 @@ Item {
     id: root
 
     required property ScreenState screenState
+    property bool open: true
     readonly property var dashboardTabs: {
         const allTabs = [
             {
@@ -179,7 +180,7 @@ Item {
         }
     }
 
-    ClipRect {
+    Item {
         id: viewWrapper
 
         anchors.top: root.showJump ? jump.bottom : parent.top
@@ -188,8 +189,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.padding.large
 
-        radius: Tokens.rounding.large
-        color: "transparent"
+        clip: true
 
         // One page at a time (the island opens a page alone): a single slot, sized by its page
         Item {
@@ -207,6 +207,7 @@ Item {
 
                 width: parent.width
                 height: parent.height
+                active: root.open || (root.pageKey !== "settings" && root.pageKey !== "wallpapers" && root.pageKey !== "performance" && root.pageKey !== "")
                 sourceComponent: root.dashboardTabs[view.currentIndex]?.component ?? null
             }
 
@@ -272,7 +273,7 @@ Item {
             Component {
                 id: settingsComponent
 
-                ClipRect {
+                Item {
                     id: settingsClip
 
                     readonly property var scr: (QsWindow.window as QsWindow)?.screen ?? null
@@ -299,7 +300,6 @@ Item {
                         return entry;
                     }
 
-                    radius: Tokens.rounding.extraLarge
                     // Never wider or taller than the screen (a portrait screen, a small one)
                     implicitWidth: Math.min(targetW, (scr?.width ?? 1920) - Tokens.padding.extraLarge * 4)
                     implicitHeight: Math.min(targetH, (scr?.height ?? 1080) - Tokens.padding.extraLarge * 4)

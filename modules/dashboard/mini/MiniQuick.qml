@@ -13,7 +13,6 @@ import qs.components.containers
 import qs.components.controls
 import qs.services
 import qs.modules.nexus
-import qs.modules.nexus
 
 // The island's page from a click on its pill: quick settings and notifications, side by side
 // as two panes switched left and right (the header, the wheel or a swipe)
@@ -172,6 +171,7 @@ Item {
 
                     width: parent.parent.width
                     height: parent.height
+                    visible: root.fixedPane !== 1
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -678,14 +678,17 @@ Item {
                             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.35)
                         }
 
-                        QuickDetail {
+                        Loader {
                             anchors.fill: parent
                             anchors.margins: Tokens.padding.small
-                            clip: true
-                            kind: detail.kind || "network"
+                            active: detail.t > 0.001
                             opacity: Math.max(0, (detail.t - 0.5) * 2)
-                            onCloseRequested: detail.close()
-                            onSettingsRequested: id => root.openSettings(id)
+                            sourceComponent: QuickDetail {
+                                clip: true
+                                kind: detail.kind || "network"
+                                onCloseRequested: detail.close()
+                                onSettingsRequested: id => root.openSettings(id)
+                            }
                         }
                     }
                 }
@@ -694,6 +697,7 @@ Item {
                 Item {
                     width: parent.parent.width
                     height: parent.height
+                    visible: root.fixedPane !== 0
 
                     ListView {
                         id: list
@@ -701,7 +705,7 @@ Item {
                         anchors.fill: parent
                         clip: true
                         spacing: Tokens.spacing.extraSmall
-                        model: root.notifs
+                        model: root.fixedPane === 0 ? [] : root.notifs
                         // Scrolls whole cards
                         snapMode: ListView.SnapToItem
                         boundsBehavior: Flickable.StopAtBounds

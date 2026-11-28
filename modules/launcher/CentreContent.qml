@@ -32,7 +32,7 @@ Item {
     readonly property int padding: Tokens.padding.large
     readonly property real bodyWidth: withWallpaper ? 500 : 6 * 104
     // (the grid: exactly four rows under the search, none cut off at its foot)
-    readonly property real bodyHeight: withWallpaper ? Math.min(root.maxHeight - padding * 2, 440) : search.implicitHeight + Tokens.spacing.medium + grid.cellHeight * 4
+    readonly property real bodyHeight: withWallpaper ? Math.min(root.maxHeight - padding * 2, 440) : search.implicitHeight + Tokens.spacing.medium + ((gridLoader.item as AppGrid)?.cellHeight ?? 96) * 4
     readonly property real wallWidth: 290
     // The wallpaper style opens out of its wallpaper: the width it starts from
     readonly property real collapsedWidth: wallWidth + padding * 2
@@ -147,13 +147,13 @@ Item {
             anchors.margins: Tokens.padding.large
 
             StyledText {
-                text: Time.format("hh:mm")
+                text: Time.formatMinute("hh:mm")
                 color: "white"
                 font: Tokens.font.headline.builders.large.weight(Font.Medium).build()
             }
 
             StyledText {
-                text: Time.format("dddd, d MMMM")
+                text: Time.formatMinute("dddd, d MMMM")
                 color: Qt.alpha("white", 0.8)
                 font: Tokens.font.label.large
             }
@@ -188,7 +188,7 @@ Item {
 
             onAccepted: {
                 if (root.gridShown) {
-                    grid.launchCurrent();
+                    (gridLoader.item as AppGrid)?.launchCurrent();
                     return;
                 }
                 const currentItem = list.currentList?.currentItem;
@@ -210,49 +210,55 @@ Item {
                 }
             }
 
-            Keys.onUpPressed: root.gridShown ? grid.moveCurrentIndexUp() : list.currentList?.decrementCurrentIndex()
-            Keys.onDownPressed: root.gridShown ? grid.moveCurrentIndexDown() : list.currentList?.incrementCurrentIndex()
+            Keys.onUpPressed: root.gridShown ? (gridLoader.item as AppGrid)?.moveCurrentIndexUp() : list.currentList?.decrementCurrentIndex()
+            Keys.onDownPressed: root.gridShown ? (gridLoader.item as AppGrid)?.moveCurrentIndexDown() : list.currentList?.incrementCurrentIndex()
             Keys.onEscapePressed: root.screenState.launcher = false
 
             // (in the grid, left/right move between apps while the cursor is at the text's end)
             Keys.onPressed: event => {
+                const gridItem = gridLoader.item as AppGrid;
                 if (root.gridShown && cursorPosition === text.length) {
                     if (event.key === Qt.Key_Right) {
-                        grid.moveCurrentIndexRight();
+                        gridItem?.moveCurrentIndexRight();
                         event.accepted = true;
                         return;
                     }
                     if (event.key === Qt.Key_Left && text.length === 0) {
-                        grid.moveCurrentIndexLeft();
+                        gridItem?.moveCurrentIndexLeft();
                         event.accepted = true;
                         return;
                     }
                 }
                 if (event.key === Qt.Key_Tab) {
                     if (root.gridShown)
-                        grid.moveCurrentIndexRight();
+                        gridItem?.moveCurrentIndexRight();
                     else
                         list.currentList?.incrementCurrentIndex();
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Backtab) {
                     if (root.gridShown)
-                        grid.moveCurrentIndexLeft();
+                        gridItem?.moveCurrentIndexLeft();
                     else
                         list.currentList?.decrementCurrentIndex();
                     event.accepted = true;
                 }
             }
 
-            Component.onCompleted: forceActiveFocus()
+            Component.onCompleted: {
+                if (root.screenState.launcher)
+                    forceActiveFocus();
+            }
 
             Connections {
                 function onLauncherChanged(): void {
-                    if (!root.screenState.launcher)
+                    if (root.screenState.launcher)
+                        search.forceActiveFocus();
+                    else
                         search.text = "";
                 }
 
                 function onSessionChanged(): void {
-                    if (!root.screenState.session)
+                    if (!root.screenState.session && root.screenState.launcher)
                         search.forceActiveFocus();
                 }
 
@@ -261,8 +267,8 @@ Item {
         }
 
         // The apps as a grid
-        AppGrid {
-            id: grid
+        Loader {
+            id: gridLoader
 
             anchors.left: parent.left
             anchors.right: parent.right
@@ -270,10 +276,14 @@ Item {
             anchors.bottom: parent.bottom
             anchors.topMargin: Tokens.spacing.medium
 
+            active: root.style === "grid"
             visible: root.gridShown
-            query: root.gridShown ? search.text : "\u0000"
-            screenState: root.screenState
-            open: root.open
+
+            sourceComponent: AppGrid {
+                query: root.gridShown ? search.text : "\u0000"
+                screenState: root.screenState
+                open: root.open
+            }
         }
 
         // The list (the wallpaper style's apps; the actions and the wallpaper picker in both)
@@ -308,8 +318,8 @@ Item {
         }
 
         StyledText {
-            anchors.centerIn: grid
-            visible: root.gridShown && grid.count === 0
+            anchors.centerIn: gridLoader
+            visible: root.gridShown && ((gridLoader.item as AppGrid)?.count ?? 0) === 0
             text: Tr.tr("No apps found")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium

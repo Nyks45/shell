@@ -29,7 +29,7 @@ ColumnLayout {
         let h = 0, n = 0;
         for (let i = 0; i < repeater.count; i++) {
             const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.visible) {
+            if (it && it.entryId !== "spacer" && it.implicitHeight > 0) {
                 h += it.implicitHeight;
                 n++;
             }
@@ -42,7 +42,7 @@ ColumnLayout {
         void repeater.count;
         for (let i = 0; i < repeater.count; i++) {
             const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.visible)
+            if (it && it.entryId !== "spacer" && it.implicitHeight > 0)
                 return it.y - vPadding;
         }
         return height / 2;
@@ -51,7 +51,7 @@ ColumnLayout {
         void repeater.count;
         for (let i = repeater.count - 1; i >= 0; i--) {
             const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.visible)
+            if (it && it.entryId !== "spacer" && it.implicitHeight > 0)
                 return it.y + it.height + vPadding;
         }
         return height / 2;

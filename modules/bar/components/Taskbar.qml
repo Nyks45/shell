@@ -307,7 +307,7 @@ StyledRect {
     Timer {
         interval: 1000
         repeat: true
-        running: items.count > 0
+        running: items.count > 0 && root.visible
         onTriggered: root.reportIcons(false)
     }
 
@@ -323,6 +323,7 @@ StyledRect {
         target: Hyprland
     }
 
+    onVisibleChanged: if (visible) reportTimer.restart()
     onAppsChanged: reportTimer.restart()
     onYChanged: reportTimer.restart()
     Component.onCompleted: reportTimer.restart()

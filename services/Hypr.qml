@@ -144,6 +144,40 @@ Singleton {
         onFileChanged: reload()
     }
 
+    property bool _refreshToplevelsPending
+    property bool _refreshWorkspacesPending
+    property bool _refreshMonitorsPending
+    property bool _refreshFlushQueued
+
+    function flushRefreshes(): void {
+        _refreshFlushQueued = false;
+        if (_refreshToplevelsPending) {
+            _refreshToplevelsPending = false;
+            Hyprland.refreshToplevels();
+        }
+        if (_refreshWorkspacesPending) {
+            _refreshWorkspacesPending = false;
+            Hyprland.refreshWorkspaces();
+        }
+        if (_refreshMonitorsPending) {
+            _refreshMonitorsPending = false;
+            Hyprland.refreshMonitors();
+        }
+    }
+
+    function scheduleRefresh(toplevels: bool, workspaces: bool, monitors: bool): void {
+        if (toplevels)
+            _refreshToplevelsPending = true;
+        if (workspaces)
+            _refreshWorkspacesPending = true;
+        if (monitors)
+            _refreshMonitorsPending = true;
+        if (!_refreshFlushQueued) {
+            _refreshFlushQueued = true;
+            Qt.callLater(flushRefreshes);
+        }
+    }
+
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
             const n = event.name;
@@ -159,17 +193,15 @@ Singleton {
                 root.configReloaded();
                 root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
-                Hyprland.refreshWorkspaces();
-                Hyprland.refreshMonitors();
+                root.scheduleRefresh(false, true, true);
             } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
-                Hyprland.refreshToplevels();
-                Hyprland.refreshWorkspaces();
+                root.scheduleRefresh(true, true, false);
             } else if (n.includes("mon")) {
-                Hyprland.refreshMonitors();
+                root.scheduleRefresh(false, false, true);
             } else if (n.includes("workspace")) {
-                Hyprland.refreshWorkspaces();
+                root.scheduleRefresh(false, true, false);
             } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize", "minimized", "hyprflowmaximize"].includes(n)) {
-                Hyprland.refreshToplevels();
+                root.scheduleRefresh(true, false, false);
             }
         }
 

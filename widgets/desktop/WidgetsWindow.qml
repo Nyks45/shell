@@ -61,7 +61,19 @@ Variants {
             height: window.height
         }
 
-        readonly property bool covered: modelData ? Hyprland.monitorFor(modelData)?.activeWorkspace?.hasFullscreen ?? false : false
+        readonly property bool covered: {
+            if (Widgets.editing || !modelData)
+                return false;
+            const ws = Hyprland.monitorFor(modelData)?.activeWorkspace;
+            if (!ws)
+                return false;
+            if (ws.hasFullscreen)
+                return true;
+            return ws.toplevels.values.some(t => {
+                const ipc = t.lastIpcObject;
+                return ipc?.mapped && !ipc.hidden && (!ipc.floating || ipc.fullscreen >= 1);
+            });
+        }
 
         WlrLayershell.layer: Widgets.editing && !Widgets.picking ? WlrLayer.Top : WlrLayer.Bottom
         WlrLayershell.keyboardFocus: Widgets.editing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None

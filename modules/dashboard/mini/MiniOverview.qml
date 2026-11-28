@@ -32,7 +32,7 @@ Item {
     }
 
     Timer {
-        running: root.player?.isPlaying ?? false
+        running: root.visible && (root.player?.isPlaying ?? false)
         interval: 500
         repeat: true
         onTriggered: root.player?.positionChanged()
@@ -43,16 +43,21 @@ Item {
     implicitWidth: Tokens.sizes.dashboard.islandWidth
     implicitHeight: Tokens.sizes.dashboard.islandHeight
 
-    ServiceRef {
-        service: Cpu
-    }
+    Loader {
+        active: root.visible
+        sourceComponent: Item {
+            ServiceRef {
+                service: Cpu
+            }
 
-    ServiceRef {
-        service: Gpu
-    }
+            ServiceRef {
+                service: Gpu
+            }
 
-    ServiceRef {
-        service: Memory
+            ServiceRef {
+                service: Memory
+            }
+        }
     }
 
     ColumnLayout {

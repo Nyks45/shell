@@ -12,12 +12,13 @@ Item {
     property color color: "transparent"
     default property alias contentData: contentItem.data
     readonly property bool useMask: GraphicsInfo.api !== GraphicsInfo.Software
+    readonly property bool activeMask: useMask && visible && width > 0 && height > 0
 
-    clip: !useMask
+    clip: !activeMask
 
     Rectangle {
         anchors.fill: parent
-        visible: !root.useMask
+        visible: !root.activeMask
         color: root.color
     }
 
@@ -30,13 +31,14 @@ Item {
     ShaderEffectSource {
         id: source
 
-        hideSource: root.useMask
-        sourceItem: root.useMask ? contentItem : null
+        live: root.activeMask
+        hideSource: root.activeMask
+        sourceItem: root.activeMask ? contentItem : null
     }
 
     RoundedMask {
         anchors.fill: parent
-        visible: root.useMask
+        visible: root.activeMask
         source: source
         topLeftRadius: root.topLeftRadius
         topRightRadius: root.topRightRadius

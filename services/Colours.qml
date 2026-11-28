@@ -94,7 +94,7 @@ Singleton {
         }
         // The desktop widgets and their menus: their glass shapes are blurred behind, following each
         // shape's outline (ignore_alpha 0.1)
-        const neb = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-(widgets|widgetmenu)" }, blur = true, ignore_alpha = 0.1 })` : "keyword layerrule blur on, match:namespace caelestia-widgets-(widgets|widgetmenu)";
+        const neb = Hypr.usingLua ? `eval hl.layer_rule({ match = { namespace = "caelestia-widgets-widgets" }, blur = true, ignore_alpha = 0.1 })` : "keyword layerrule blur on, match:namespace caelestia-widgets-widgets";
         // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
         const paint = Hypr.usingLua ? [`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`] : [];
         Hypr.extras.batchMessage([rule.arg("blur").arg(trEnabled), rule.arg("ignore_alpha").arg(Math.max(0, transparency.base - 0.03)), neb, ...paint]);
@@ -103,8 +103,11 @@ Singleton {
         // shell's own Hyprland build. Sent apart, so a Hyprland without them keeps the rules above.
         if (Hypr.usingLua) {
             const b = GlobalConfig.appearance.blur;
-            const strength = (ns, size, passes) => `eval hl.layer_rule({ match = { namespace = "${ns}" }, blur_size = ${Math.max(0, size)}, blur_passes = ${Math.max(0, passes)} })`;
-            Hypr.extras.batchMessage([strength("caelestia-drawers", b.shellSize, b.shellPasses), strength("caelestia-widgets-(widgets|widgetmenu)", b.widgetsSize, b.widgetsPasses)]);
+            const strength = (ns, size, passes) => {
+                const useGlobal = size <= 0 || passes <= 0;
+                return `eval hl.layer_rule({ match = { namespace = "${ns}" }, blur_size = ${useGlobal ? 0 : size}, blur_passes = ${useGlobal ? 0 : passes} })`;
+            };
+            Hypr.extras.batchMessage([strength("caelestia-drawers", b.shellSize, b.shellPasses), strength("caelestia-widgets-widgets", b.widgetsSize, b.widgetsPasses)]);
         }
     }
 

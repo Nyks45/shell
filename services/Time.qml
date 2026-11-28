@@ -7,11 +7,12 @@ import Caelestia.I18n
 Singleton {
     property alias enabled: clock.enabled
     readonly property date date: clock.date
+    readonly property date minuteDate: minuteClock.date
     readonly property int hours: clock.hours
     readonly property int minutes: clock.minutes
     readonly property int seconds: clock.seconds
 
-    readonly property string timeStr: format(Units.twelveHourClock ? "hh:mm:A" : "hh:mm")
+    readonly property string timeStr: formatMinute(Units.twelveHourClock ? "hh:mm:A" : "hh:mm")
     readonly property list<string> timeComponents: timeStr.split(":")
     readonly property string hourStr: timeComponents[0] ?? ""
     readonly property string minuteStr: timeComponents[1] ?? ""
@@ -21,9 +22,20 @@ Singleton {
         return Qt.formatDateTime(clock.date, fmt);
     }
 
+    function formatMinute(fmt: string): string {
+        return Qt.formatDateTime(minuteClock.date, fmt);
+    }
+
     SystemClock {
         id: clock
 
         precision: SystemClock.Seconds
+    }
+
+    SystemClock {
+        id: minuteClock
+
+        enabled: clock.enabled
+        precision: SystemClock.Minutes
     }
 }

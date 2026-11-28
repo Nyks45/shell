@@ -78,6 +78,8 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         function ensureSource(): void {
             if (!active || source.toString())
                 return;
@@ -102,9 +104,18 @@ Item {
         scale: root.style === "grid" ? root.zoom * root.tail : root.style === "wallpaper" ? root.tail : 1
         transformOrigin: root.style === "wallpaper" ? Item.Left : Item.Center
 
-        active: root.shouldBeActive || root.visible
+        asynchronous: !root.shouldBeActive
+        active: Config.launcher.enabled && (root.shouldBeActive || root.visible || warm)
+        visible: root.visible
+        enabled: root.shouldBeActive
         onActiveChanged: ensureSource()
         Component.onCompleted: ensureSource()
+
+        Timer {
+            interval: 800
+            running: root.Config.launcher.enabled
+            onTriggered: content.warm = true
+        }
     }
 
     // Another style chosen: its contents next time it opens

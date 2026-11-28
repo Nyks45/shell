@@ -262,7 +262,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Time.format("ddd d MMM")
+                    text: Time.formatMinute("ddd d MMM")
                     font: Tokens.font.label.small
                     color: Colours.palette.m3onSurfaceVariant
                 }
@@ -454,10 +454,13 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         function ensureSource(): void {
             if (active && !source.toString())
                 setSource(Qt.resolvedUrl("Content.qml"), {
-                    screenState: root.screenState
+                    screenState: root.screenState,
+                    open: Qt.binding(() => root.shouldBeActive || root.morph > 0.002)
                 });
         }
 
@@ -468,11 +471,19 @@ Item {
         // (as a media island does)
         opacity: Math.min(1, Math.max(0, (root.morph - 0.4) / 0.45))
         visible: root.morph > 0.002
+        enabled: root.shouldBeActive
 
-        active: root.shouldBeActive || root.morph > 0.002
+        asynchronous: !root.shouldBeActive
+        active: root.dashEnabled && (root.shouldBeActive || root.morph > 0.002 || warm)
         onActiveChanged: ensureSource()
         onLoaded: item.animateSize = Qt.binding(() => root.morph > 0.98 && root.shouldBeActive)
         Component.onCompleted: ensureSource()
+
+        Timer {
+            interval: 1000
+            running: root.dashEnabled
+            onTriggered: content.warm = true
+        }
     }
     }
 

@@ -15,6 +15,7 @@ PanelWindow {
     required property ShellScreen modelData
 
     screen: modelData
+    visible: open || card.opacity > 0.01
     anchors {
         top: true
         bottom: true

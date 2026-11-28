@@ -91,15 +91,24 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         // It stays put a gap from the edge (it grows in place)
         x: root.pillGap
 
-        active: root.shouldBeVisible || root.reveal > 0.01
+        active: !root.disabled && (root.shouldBeVisible || root.reveal > 0.01 || warm)
+        enabled: root.shouldBeVisible
         // Its contents fade in as it comes out
         opacity: Math.min(1, Math.max(0, (root.reveal - 0.4) / 0.5))
         scale: 0.6 + 0.4 * Math.min(1, Math.max(0, root.reveal))
+
+        Timer {
+            interval: 600
+            running: !root.disabled
+            onTriggered: content.warm = true
+        }
 
         sourceComponent: Bar {
             width: root.contentWidth

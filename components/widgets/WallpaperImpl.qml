@@ -88,7 +88,7 @@ Item {
         anchors.fill: parent
         playing: PersistentState.wallpaperPlaying
         animate: false
-        layer.enabled: true
+        layer.enabled: root.transitionProgress < 1 || capture1.visible || capture2.visible
 
         onReadyChanged: {
             if (ready && source === root.source)

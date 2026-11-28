@@ -105,9 +105,9 @@ CustomMouseArea {
                 root.screenState.osd = false;
                 root.panels.osd.hovered = false;
             }
-            if (Config.launcher.showOnHover)
+            if (root.Config.launcher.showOnHover)
                 root.screenState.launcher = false;
-            if (Config.bar.showOnHover)
+            if (root.Config.bar.showOnHover)
                 root.bar.isHovered = false;
             root.popouts.hasCurrent = false;
         }
