@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell.Services.UPower
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.services
 
@@ -143,7 +144,10 @@ Item {
         function onUtilitiesChanged(): void {
             if (root.screenState.utilities) {
                 root.screenState.utilities = false;
-                root.openPage("quick");
+                if (root.shouldBeActive && root.pages[root.screenState.dashboardTab]?.key === "quick")
+                    root.screenState.dashboard = false;
+                else
+                    root.openPage("quick");
             }
         }
 
@@ -307,6 +311,19 @@ Item {
             visible: device.ready && device.isLaptopBattery && device.isPresent
             implicitWidth: batteryRow.implicitWidth + Tokens.padding.medium * 2
             implicitHeight: gear.implicitHeight
+            Accessible.role: Accessible.Button
+            Accessible.name: Tr.tr("Battery %1%. Open Power & sleep").arg(level)
+            Accessible.onPressAction: openPowerSettings()
+
+            function openPowerSettings(): void {
+                root.screenState.dashboardSettingsPage = "power";
+                root.openPage("settings");
+            }
+
+            StateLayer {
+                radius: battery.radius
+                onClicked: battery.openPowerSettings()
+            }
 
             Row {
                 id: batteryRow

@@ -32,6 +32,7 @@ Item {
         screenState.dashboardSettingsPage = id;
         screenState.dashboardRequest = "settings";
     }
+    readonly property Brightness.Monitor brightnessMonitor: Brightness.getMonitorForScreen((QsWindow.window as QsWindow)?.screen)
     readonly property var notifs: Notifs.notClosed
     readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder"]
     // The pill's own toggles (Config.utilities.pillQuickToggles, not the full
@@ -347,6 +348,33 @@ Item {
                             Layout.fillHeight: true
                         }
 
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 38
+                            visible: root.brightnessMonitor?.available ?? false
+                            spacing: Tokens.spacing.small
+
+                            MaterialIcon {
+                                text: "brightness_6"
+                                Layout.preferredWidth: 38
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+
+                            StyledSlider {
+                                Layout.fillWidth: true
+                                Accessible.name: Tr.tr("Screen brightness")
+                                value: root.brightnessMonitor?.brightness ?? 0
+                                onInteraction: level => root.brightnessMonitor?.setBrightness(Math.max(0.01, level))
+                            }
+
+                            StyledText {
+                                Layout.preferredWidth: 40
+                                horizontalAlignment: Text.AlignRight
+                                font: Tokens.font.label.small
+                                text: `${Math.round((root.brightnessMonitor?.brightness ?? 0) * 100)}%`
+                            }
+                        }
+
                         // The power mode, then the volume
                         RowLayout {
                             Layout.fillWidth: true
@@ -370,7 +398,7 @@ Item {
                                         p: PowerProfile.Performance,
                                         icon: "rocket_launch"
                                     }
-                                ]
+                                ].filter(mode => mode.p !== PowerProfile.Performance || PowerProfiles.hasPerformanceProfile)
                                 readonly property int chosen: Math.max(0, modes.findIndex(m => m.p === PowerProfiles.profile))
                                 readonly property real cell: 38
 

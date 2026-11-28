@@ -12,6 +12,18 @@ Scope {
     readonly property list<var> warnLevels: [...GlobalConfig.general.battery.warnLevels.values].sort((a, b) => a.level - b.level)
     property real lastPercentage: 100
 
+    readonly property string automaticPowerMode: {
+        const battery = UPower.displayDevice;
+        if (!GlobalConfig.general.battery.powerSaverOnBattery || !battery.ready || !battery.isLaptopBattery || !battery.isPresent)
+            return "";
+        return UPower.onBattery ? "battery" : "pluggedIn";
+    }
+
+    onAutomaticPowerModeChanged: {
+        if (automaticPowerMode !== "")
+            PowerProfiles.profile = automaticPowerMode === "battery" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
+    }
+
     function handleBatteryWarnings(): void {
         const p = UPower.displayDevice.percentage * 100;
 

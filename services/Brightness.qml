@@ -48,16 +48,11 @@ Singleton {
         return monitors.find(m => m.modelData.name === query);
     }
 
-    function increaseBrightness(): void {
-        const monitor = getMonitor("active");
+    function adjustBrightness(step: real): void {
+        const active = getMonitor("active");
+        const monitor = active?.available ? active : monitors.find(m => m.hasBacklight && m.available);
         if (monitor)
-            monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
-    }
-
-    function decreaseBrightness(): void {
-        const monitor = getMonitor("active");
-        if (monitor)
-            monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
+            monitor.setBrightness(monitor.brightness + step);
     }
 
     onMonitorsChanged: {
@@ -98,7 +93,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "brightnessUp"
         description: "Increase brightness"
-        onPressed: root.increaseBrightness()
+        onPressed: root.adjustBrightness(GlobalConfig.services.brightnessIncrement)
     }
 
     // qmllint disable unresolved-type
@@ -106,7 +101,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "brightnessDown"
         description: "Decrease brightness"
-        onPressed: root.decreaseBrightness()
+        onPressed: root.adjustBrightness(-GlobalConfig.services.brightnessIncrement)
     }
 
     IpcHandler {
@@ -116,7 +111,8 @@ Singleton {
 
         // Allows searching by active/model/serial/id/name
         function getFor(query: string): real {
-            return root.getMonitor(query)?.brightness ?? -1;
+            const monitor = root.getMonitor(query);
+            return monitor?.available ? monitor.brightness : -1;
         }
 
         function set(value: string): string {
@@ -126,8 +122,8 @@ Singleton {
         // Handles brightness value like brightnessctl: 0.1, +0.1, 0.1-, 10%, +10%, 10%-
         function setFor(query: string, value: string): string {
             const monitor = root.getMonitor(query);
-            if (!monitor)
-                return "Invalid monitor: " + query;
+            if (!monitor?.available)
+                return "Brightness is unavailable for monitor: " + query;
 
             let targetBrightness;
             if (value.endsWith("%-")) {
@@ -170,19 +166,19 @@ Singleton {
         readonly property bool isDdc: ddcInfo !== null
         readonly property string busNum: ddcInfo?.busNum ?? ""
         readonly property bool isAppleDisplay: root.appleDisplayPresent && modelData.model.startsWith("StudioDisplay")
+        readonly property bool hasBacklight: /^(eDP|LVDS|DSI)(-|$)/i.test(modelData.name)
+        property bool available
         property real brightness
         property real queuedBrightness: NaN
 
         readonly property Process initProc: Process {
             stdout: StdioCollector {
                 onStreamFinished: {
-                    if (monitor.isAppleDisplay) {
-                        const val = parseInt(text.trim());
-                        monitor.brightness = val / 101;
-                    } else {
-                        const [, , , cur, max] = text.split(" ");
-                        monitor.brightness = parseInt(cur) / parseInt(max);
-                    }
+                    const [, , , cur, max] = text.trim().split(/\s+/);
+                    const value = monitor.isAppleDisplay ? parseInt(text.trim()) / 101 : parseInt(cur) / parseInt(max);
+                    monitor.available = Number.isFinite(value) && value >= 0 && value <= 1;
+                    if (monitor.available)
+                        monitor.brightness = value;
                 }
             }
         }
@@ -198,6 +194,8 @@ Singleton {
         }
 
         function setBrightness(value: real): void {
+            if (!available || !Number.isFinite(value))
+                return;
             value = Math.max(0, Math.min(1, value));
             const rounded = Math.round(value * 100);
             if (Math.round(brightness * 100) === rounded)
@@ -215,24 +213,31 @@ Singleton {
             else if (isDdc)
                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
             else
-                Quickshell.execDetached(["brightnessctl", "s", `${rounded}%`]);
+                Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${rounded}%`]);
 
             if (isDdc)
                 timer.restart();
         }
 
         function initBrightness(): void {
+            available = false;
+            queuedBrightness = NaN;
+            timer.stop();
+            initProc.running = false;
             if (isAppleDisplay)
                 initProc.command = ["asdbctl", "get"];
             else if (isDdc)
                 initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
+            else if (hasBacklight)
+                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl --class=backlight g) $(brightnessctl --class=backlight m)"];
             else
-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl g) $(brightnessctl m)"];
+                return;
 
             initProc.running = true;
         }
 
-        onBusNumChanged: initBrightness()
-        Component.onCompleted: initBrightness()
+        onBusNumChanged: Qt.callLater(initBrightness)
+        onIsAppleDisplayChanged: Qt.callLater(initBrightness)
+        Component.onCompleted: Qt.callLater(initBrightness)
     }
 }

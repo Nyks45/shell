@@ -97,6 +97,7 @@ class GeneralBattery : public settings::ObjectNode {
             }),
         }))
     CONFIG_PROPERTY(int, criticalLevel, 3)
+    CONFIG_PROPERTY(bool, powerSaverOnBattery, false)
 };
 
 class GeneralConfig : public settings::ObjectNode {

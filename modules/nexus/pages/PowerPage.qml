@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.controls
@@ -33,6 +34,19 @@ PageBase {
         });
     }
 
+    readonly property bool laptopBattery: UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery && UPower.displayDevice.isPresent
+    property var lidActions: []
+    property bool lidPending
+
+    function setLidAction(condition: string, action: string): void {
+        if (lidPending)
+            return;
+        lidPending = true;
+        Admin.run("lid-switch", [condition, action], Tr.tr("Set what happens when the laptop lid closes"), () => {
+            lidRefresh.restart();
+        });
+    }
+
     // A command list for the sleep action. (A JS array would arrive as a
     // generic list, which the option's string-or-string-list type drops.)
     readonly property list<string> suspendAction: ["suspend"]
@@ -40,7 +54,6 @@ PageBase {
     // Minutes; 0 = never
     readonly property list<int> minutes: [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120]
 
-    property string powerProfile
     property list<string> powerProfiles
     property bool powerProfilesChecked
     property var activeInhibitors: []
@@ -127,14 +140,14 @@ PageBase {
         return m === 1 ? Tr.tr("1 minute") : Tr.tr("%1 minutes").arg(m);
     }
 
-    function profileLabel(p: string): string {
-        if (p === "performance")
+    function profileLabel(p: int): string {
+        if (p === PowerProfile.Performance)
             return Tr.tr("Best performance");
-        if (p === "balanced")
+        if (p === PowerProfile.Balanced)
             return Tr.tr("Balanced");
-        if (p === "power-saver")
+        if (p === PowerProfile.PowerSaver)
             return Tr.tr("Power saver");
-        return p;
+        return "";
     }
 
     title: Tr.tr("Power & sleep")
@@ -175,6 +188,23 @@ PageBase {
         }
 
         SectionHeader {
+            visible: root.lidActions.length === 2
+            text: Tr.tr("When the lid closes")
+        }
+
+        LidRow {
+            condition: "undocked"
+            actionIndex: 0
+            label: Tr.tr("Undocked")
+        }
+
+        LidRow {
+            condition: "docked"
+            actionIndex: 1
+            label: Tr.tr("Docked")
+        }
+
+        SectionHeader {
             text: Tr.tr("Keep awake")
         }
 
@@ -208,24 +238,33 @@ PageBase {
             label: Tr.tr("Power mode")
             subtext: Tr.tr("Trade speed against power use and heat")
             menuItems: profileItems.instances
-            active: profileItems.instances.find(i => i.value === root.powerProfile) ?? null
-            onSelected: item => {
-                root.powerProfile = item.value;
-                Quickshell.execDetached(["powerprofilesctl", "set", item.value]);
-            }
+            active: profileItems.instances.find(i => i.value === PowerProfiles.profile) ?? null
+            onSelected: item => PowerProfiles.profile = item.value
 
             Variants {
                 id: profileItems
 
-                model: root.powerProfiles
+                model: [
+                    { name: "power-saver", profile: PowerProfile.PowerSaver },
+                    { name: "balanced", profile: PowerProfile.Balanced },
+                    { name: "performance", profile: PowerProfile.Performance },
+                ].filter(mode => root.powerProfiles.includes(mode.name))
 
                 MenuItem {
-                    required property string modelData
+                    required property var modelData
 
-                    text: root.profileLabel(modelData)
-                    value: modelData
+                    text: root.profileLabel(modelData.profile)
+                    value: modelData.profile
                 }
             }
+        }
+
+        ToggleRow {
+            visible: root.laptopBattery && root.powerProfiles.includes("power-saver")
+            text: Tr.tr("Use Power Saver on battery")
+            subtext: Tr.tr("Selects Power Saver when unplugged and Balanced when plugged in. You can change modes manually until the next power change.")
+            checked: GlobalConfig.general.battery.powerSaverOnBattery
+            onToggled: GlobalConfig.general.battery.powerSaverOnBattery = checked
         }
 
         RequirementRow {
@@ -272,6 +311,30 @@ PageBase {
             onSelected: item => root.setPowerKey(item.value)
         }
 
+        Timer {
+            id: lidRefresh
+
+            interval: 250
+            onTriggered: lidProc.running = true
+        }
+
+        Process {
+            id: lidProc
+
+            running: root.laptopBattery
+            command: ["busctl", "--json=short", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "HandleLidSwitch", "HandleLidSwitchDocked"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    try {
+                        root.lidActions = text.trim().split("\n").map(line => JSON.parse(line).data);
+                    } catch (error) {
+                        root.lidActions = [];
+                    }
+                }
+            }
+            onExited: root.lidPending = false
+        }
+
         Process {
             id: powerKeyProc
 
@@ -309,14 +372,6 @@ PageBase {
         }
 
         Process {
-            running: true
-            command: ["powerprofilesctl", "get"]
-            stdout: StdioCollector {
-                onStreamFinished: root.powerProfile = text.trim()
-            }
-        }
-
-        Process {
             id: inhibitProc
 
             running: true
@@ -347,6 +402,30 @@ PageBase {
     // (One list for all three: a Variants inside each row's menu broke the
     // menus of the rows after the first.) A time that's not one of these shows
     // as the row's text.
+    component LidRow: SelectRow {
+        required property string condition
+        required property int actionIndex
+
+        visible: root.lidActions.length === 2
+        enabled: !root.lidPending
+        menuItems: [
+            MenuItem {
+                text: Tr.tr("Sleep")
+                value: "suspend"
+            },
+            MenuItem {
+                text: Tr.tr("Lock")
+                value: "lock"
+            },
+            MenuItem {
+                text: Tr.tr("Do nothing")
+                value: "ignore"
+            }
+        ]
+        active: menuItems.find(item => item.value === root.lidActions[actionIndex]) ?? null
+        onSelected: item => root.setLidAction(condition, item.value)
+    }
+
     component TimeoutRow: SelectRow {
         required property string kind
         readonly property int current: Math.round((root.timeoutFor(kind)?.timeout ?? 0) / 60)

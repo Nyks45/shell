@@ -91,6 +91,21 @@ def act_power_key(args):
     run("systemctl", "kill", "-s", "HUP", "systemd-logind")
 
 
+LID_SWITCH_KEYS = {"undocked": "HandleLidSwitch", "docked": "HandleLidSwitchDocked"}
+LID_SWITCH_ACTIONS = {"suspend", "lock", "ignore"}
+
+
+def act_lid_switch(args):
+    """lid-switch CONDITION ACTION: what logind does when the lid closes."""
+    need(args, 2, "lid-switch undocked|docked suspend|lock|ignore")
+    condition, action = args
+    if condition not in LID_SWITCH_KEYS or action not in LID_SWITCH_ACTIONS:
+        raise Refused("unknown lid switch condition or action")
+    key = LID_SWITCH_KEYS[condition]
+    write_file(f"/etc/systemd/logind.conf.d/90-caelestia-lid-{condition}.conf", f"[Login]\n{key}={action}\n")
+    run("systemctl", "kill", "-s", "HUP", "systemd-logind")
+
+
 def act_install(args):
     """install PKG...: from the repositories (never a local file)."""
     run("pacman", "-S", "--needed", "--noconfirm", "--", *check_pkgs(args))
@@ -2010,6 +2025,7 @@ def act_vpn_tailscale_operator(args):
 
 ACTIONS = {
     "power-key": act_power_key,
+    "lid-switch": act_lid_switch,
     "install": act_install,
     "upgrade": act_upgrade,
     "remove": act_remove,
