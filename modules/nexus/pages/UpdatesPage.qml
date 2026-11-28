@@ -13,6 +13,7 @@ import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 import qs.modules.nexus.pages.apps
+import "PacmanProgress.js" as PacmanProgress
 
 // Updates: system packages (pacman, always updated together cleanly with a
 // Btrfs snapshot first), the AUR (paru) and Flatpak apps; packages kept at
@@ -207,12 +208,20 @@ PageBase {
             disabled: Packages.checking || Packages.updating || root.chosen === 0
             icon: "download"
             text: Packages.updating ? Tr.tr("Updating…") : root.chosen === Packages.total ? Tr.tr("Update everything") : Tr.tr("Update the %1 chosen").arg(root.chosen)
+            readonly property string statusLine: Admin.latestLineOf(Packages.updateWhat)
+            readonly property var pacmanProgress: Packages.updateStep === "repo" ? PacmanProgress.parse(statusLine) : null
+
+            subLabel.textFormat: Text.PlainText
+            showProgress: Packages.updating
+            progress: pacmanProgress?.fraction ?? -1
             subtext: {
                 if (!Packages.updating)
                     return Tr.tr("Asks for your password, then shows the progress here");
-                const last = (Admin.outputOf(Packages.updateWhat).trim().split("\n").pop() ?? "").replace(/^\$ /, "").slice(0, 110);
+                if (pacmanProgress)
+                    return pacmanProgress.text;
                 const step = Packages.updateStep === "repo" ? Tr.tr("System packages") : Packages.updateStep === "aur" ? Tr.tr("AUR packages") : Tr.tr("Flatpak apps");
-                return last ? `${step}: ${last}` : step;
+                const last = statusLine.replace(/^::\s*/, "").slice(0, 160);
+                return last ? `${step} · ${last}` : step;
             }
             onClicked: root.updateChosen()
         }

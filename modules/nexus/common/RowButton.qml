@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import qs.components
+import qs.components.controls
 import qs.services
 
 ConnectedRect {
@@ -13,6 +14,8 @@ ConnectedRect {
     property alias text: label.text
     property alias subtext: subLabel.text
     property string trailingIcon
+    property bool showProgress
+    property real progress: -1
     property alias disabled: stateLayer.disabled
 
     readonly property alias iconLabel: iconLabel
@@ -39,7 +42,7 @@ ConnectedRect {
         anchors.margins: Tokens.padding.largeIncreased
 
         spacing: Tokens.spacing.medium
-        opacity: root.disabled ? 0.5 : 1
+        opacity: root.disabled && !root.showProgress ? 0.5 : 1
 
         Behavior on opacity {
             Anim {}
@@ -80,6 +83,41 @@ ConnectedRect {
                 color: Colours.palette.m3outline
                 font: Tokens.font.label.small
                 wrapMode: Text.WordWrap
+            }
+
+            Loader {
+                active: root.showProgress
+                visible: active
+                width: parent.width
+
+                sourceComponent: Item {
+                    implicitHeight: Tokens.spacing.small + bar.implicitHeight
+
+                    Loader {
+                        id: bar
+
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        sourceComponent: root.progress < 0 ? busyBar : measuredBar
+                    }
+                }
+            }
+
+            Component {
+                id: busyBar
+
+                StyledProgressBar {
+                    indeterminate: true
+                }
+            }
+
+            Component {
+                id: measuredBar
+
+                StyledProgressBar {
+                    value: Math.max(0, root.progress)
+                }
             }
         }
 
