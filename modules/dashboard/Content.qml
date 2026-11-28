@@ -89,14 +89,14 @@ Item {
         return allTabs.filter(tab => tab.enabled);
     }
 
-    readonly property real nonAnimWidth: view.implicitWidth + viewWrapper.anchors.margins * 2
+    readonly property real nonAnimWidth: view.implicitWidth > 0 ? view.implicitWidth + viewWrapper.anchors.margins * 2 : 0
     // The page shown, and whether it has the page tabs (all but the settings)
     readonly property string pageKey: dashboardTabs[screenState.dashboardTab]?.key ?? ""
     readonly property bool showJump: pageKey !== "" && pageKey !== "settings"
     // Its own size and page-slide animations, only once fully open (while the island grows or
     // shrinks, it heads straight for its size: set by Wrapper)
     property bool animateSize: true
-    readonly property real nonAnimHeight: (showJump ? jump.implicitHeight + Tokens.padding.medium : 0) + view.implicitHeight + viewWrapper.anchors.margins * 2
+    readonly property real nonAnimHeight: view.implicitHeight > 0 ? (showJump ? jump.implicitHeight + Tokens.padding.medium : 0) + view.implicitHeight + viewWrapper.anchors.margins * 2 : 0
 
     implicitWidth: nonAnimWidth
     implicitHeight: nonAnimHeight

@@ -33,7 +33,7 @@ Item {
     // For the drawers that still read it (1 hidden .. 0 shown)
     readonly property real offsetScale: 1 - Math.min(1, Math.max(0, morph))
 
-    readonly property real fullWidth: content.implicitWidth || 854 // Hard coded fallback for first open
+    readonly property real fullWidth: content.implicitWidth > 0 ? content.implicitWidth : 854 // Hard coded fallback for first open
     readonly property real fullHeight: content.implicitHeight
     // The top-edge target follows the pill until a dashboard page opens.
     readonly property real hoverWidth: (shouldBeActive ? fullWidth : pillWidth) + Config.border.rounding * 2
@@ -45,7 +45,7 @@ Item {
     // It floats this far below the top edge, as an island (its shape stays apart from the frame)
     readonly property real floatGap: Tokens.spacing.medium
     // The pill: the time, with buttons that open one page alone either side
-    readonly property real pillWidth: Math.min(fullWidth, face.implicitWidth + Tokens.padding.medium * 2)
+    readonly property real pillWidth: shouldBeActive ? Math.min(fullWidth, face.implicitWidth + Tokens.padding.medium * 2) : face.implicitWidth + Tokens.padding.medium * 2
     readonly property real pillHeight: face.implicitHeight + Tokens.padding.small * 2
 
     // The pages (as the dashboard lists them: its tab order, the ones turned on)
