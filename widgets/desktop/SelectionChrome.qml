@@ -85,7 +85,7 @@ Item {
         height: root.height + root.pad * 2
         sourceItem: !root.shown ? null : root.kind.bare ? frame : root.target
         sourceRect: Qt.rect(-root.pad, -root.pad, width, height)
-        live: true
+        live: root.shown
         visible: false
     }
 

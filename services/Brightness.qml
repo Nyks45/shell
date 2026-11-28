@@ -57,7 +57,8 @@ Singleton {
 
     onMonitorsChanged: {
         ddcMonitors = [];
-        ddcProc.running = true;
+        if (monitors.some(m => !m.hasBacklight))
+            ddcProc.running = true;
     }
 
     Variants {
