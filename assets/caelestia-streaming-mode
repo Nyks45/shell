@@ -16,23 +16,52 @@ import tty
 STATE_DIR = "/run/caelestia-streaming-mode"
 STATE_FILE = f"{STATE_DIR}/state.json"
 REQ_FILE = f"{STATE_DIR}/request.json"
+EXTRA_KEEP_CONF = "/etc/caelestia/streaming-keep-services.conf"
 INHIBIT_UNIT = "caelestia-streaming-inhibit.service"
 STREAMING_UNIT = "caelestia-streaming-mode.service"
 LOGIN_UNIT = "caelestia-login.service"
 HUAWEI_THRESH = "/sys/devices/platform/huawei-wmi/charge_control_thresholds"
 CHARGE_PRESETS = {60: (40, 60), 70: (50, 70), 80: (70, 80)}
 VALID_LIMITS = {0, 60, 70, 80}
-USER_STOP_UNITS = [
-    "pipewire-pulse.service",
-    "pipewire.service",
-    "wireplumber.service",
-    "ydotool.service",
-    "gvfs-daemon.service",
-    "xdg-desktop-portal.service",
-    "xdg-desktop-portal-gtk.service",
+
+# Explicit "services to keep" allowlist for headless Streaming mode:
+# every other running service is stopped and restored on exit.
+KEEP_SYSTEM_SERVICES = {
+    "dbus-broker.service",
+    "dbus.service",
+    "NetworkManager.service",
+    "wpa_supplicant.service",
+    "iwd.service",
+    "dhcpcd.service",
+    "warp-svc.service",
+    "caelestia-adblock.service",
+    "tailscaled.service",
+    "sshd.service",
+    "power-profiles-daemon.service",
+    "thermald.service",
+    "intel_lpmd.service",
+    "scx.service",
+    "upower.service",
+    "polkit.service",
+    STREAMING_UNIT,
+    INHIBIT_UNIT,
+}
+KEEP_SYSTEM_PREFIXES = ("systemd-", "user@")
+
+KEEP_USER_SERVICES = {
+    "dbus-broker.service",
+    "dbus.service",
+    "holyarrs.service",
+}
+KEEP_USER_PREFIXES = ("holyarrs-", "dbus-:")
+
+# User services that depend on an active Wayland compositor and should be
+# brought back by caelestia-login.service rather than restarted before login.
+SESSION_USER_SERVICES = {
     "xdg-desktop-portal-hyprland.service",
-    "at-spi-dbus-bus.service",
-]
+    "xdg-desktop-portal-gtk.service",
+    "xdg-desktop-portal.service",
+}
 
 
 def run_cmd(*cmd, check=False):
@@ -140,6 +169,89 @@ def validate_args(charge_limit, disable_bt):
         raise SystemExit(f"invalid disable-bt: {disable_bt}")
 
 
+def load_extra_keep():
+    extra_sys = set()
+    extra_user = set()
+    try:
+        with open(EXTRA_KEEP_CONF, "r", encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("user:"):
+                    unit = line.split(":", 1)[1].strip()
+                    if unit:
+                        extra_user.add(unit if unit.endswith(".service") else f"{unit}.service")
+                else:
+                    extra_sys.add(line if line.endswith(".service") else f"{line}.service")
+    except OSError:
+        pass
+    return extra_sys, extra_user
+
+
+def list_running_services(user=None):
+    base = ["systemctl"]
+    if user:
+        base.extend([f"--machine={user}@.host", "--user"])
+    res = run_cmd(*base, "list-units", "--type=service", "--state=running", "--no-legend", "--plain")
+    if res.returncode != 0:
+        return []
+    units = []
+    for line in res.stdout.splitlines():
+        fields = line.split()
+        if fields and fields[0].endswith(".service"):
+            units.append(fields[0])
+    return units
+
+
+def can_stop_unit(unit, user=None):
+    base = ["systemctl"]
+    if user:
+        base.extend([f"--machine={user}@.host", "--user"])
+    res = run_cmd(*base, "show", "-p", "RefuseManualStop", "-p", "Type", "--value", unit)
+    if res.returncode != 0:
+        return False
+    lines = [l.strip() for l in res.stdout.splitlines()]
+    refuse = lines[0] if len(lines) > 0 else "no"
+    utype = lines[1] if len(lines) > 1 else ""
+    if refuse == "yes" or utype == "oneshot":
+        return False
+    return True
+
+
+def compute_stop_lists(user, disable_bt):
+    extra_sys, extra_user = load_extra_keep()
+    keep_sys = set(KEEP_SYSTEM_SERVICES) | extra_sys
+    if not disable_bt:
+        keep_sys.add("bluetooth.service")
+    keep_user = set(KEEP_USER_SERVICES) | extra_user
+
+    sys_kept = []
+    sys_stop = []
+    for unit in list_running_services():
+        if unit == LOGIN_UNIT:
+            continue
+        if unit in keep_sys or unit.startswith(KEEP_SYSTEM_PREFIXES):
+            sys_kept.append(unit)
+        elif can_stop_unit(unit):
+            sys_stop.append(unit)
+        else:
+            sys_kept.append(unit)
+
+    user_kept = []
+    user_stop = []
+    if user:
+        for unit in list_running_services(user=user):
+            if unit in keep_user or unit.startswith(KEEP_USER_PREFIXES):
+                user_kept.append(unit)
+            elif can_stop_unit(unit, user=user):
+                user_stop.append(unit)
+            else:
+                user_kept.append(unit)
+
+    return sys_kept, sys_stop, user_kept, user_stop
+
+
 def apply_charge_limit(charge_limit):
     if charge_limit in CHARGE_PRESETS and os.path.exists(HUAWEI_THRESH):
         start, end = CHARGE_PRESETS[charge_limit]
@@ -161,13 +273,22 @@ def restore_common(state):
         set_power_profile(state["power_profile"])
     if state.get("charge_thresholds") and os.path.exists(HUAWEI_THRESH):
         write_sysfs(HUAWEI_THRESH, state["charge_thresholds"] + "\n")
-    if state.get("disable_bt"):
-        if not state.get("bt_was_blocked", False):
-            run_cmd("rfkill", "unblock", "bluetooth")
-        if state.get("bt_was_active", False):
+    if state.get("disable_bt") and not state.get("bt_was_blocked", False):
+        run_cmd("rfkill", "unblock", "bluetooth")
+
+    stopped_sys = state.get("stopped_system_units") or []
+    for unit in stopped_sys:
+        run_cmd("systemctl", "start", unit)
+    if not stopped_sys:
+        if state.get("disable_bt") and state.get("bt_was_active", False):
             run_cmd("systemctl", "start", "bluetooth.service")
-    if state.get("avahi_was_active", False):
-        run_cmd("systemctl", "start", "avahi-daemon.service")
+        if state.get("avahi_was_active", False):
+            run_cmd("systemctl", "start", "avahi-daemon.service")
+
+    user = state.get("user")
+    stopped_user = [u for u in (state.get("stopped_user_units") or []) if u not in SESSION_USER_SERVICES]
+    if user and stopped_user:
+        user_unit_ctl(user, "start", *stopped_user)
 
 
 def cmd_status():
@@ -176,6 +297,20 @@ def cmd_status():
         print(json.dumps({"active": True, "mode": state["mode"]}))
     else:
         print(json.dumps({"active": False, "mode": ""}))
+    return 0
+
+
+def cmd_preview(args):
+    validate_user(args.user)
+    if args.disable_bt not in (0, 1):
+        raise SystemExit(f"invalid disable-bt: {args.disable_bt}")
+    sys_kept, sys_stop, user_kept, user_stop = compute_stop_lists(args.user, bool(args.disable_bt))
+    print(json.dumps({
+        "keep_system": sys_kept,
+        "stop_system": sys_stop,
+        "keep_user": user_kept,
+        "stop_user": user_stop,
+    }, indent=2))
     return 0
 
 
@@ -326,11 +461,18 @@ def get_holyarrs_line(user):
 def render_vt_status(tty_fd, user):
     lines = [
         "\033[2J\033[H",
-        "=== Caelestia Headless Streaming Mode ===\r\n",
-        f"{get_holyarrs_line(user)}\r\n",
-        f"{get_tailscale_line()}\r\n",
-        f"{read_battery_line()}\r\n\r\n",
-        "[Enter] Return to Hyprland desktop   [Space] Turn screen off\r\n",
+        "============================================================\r\n",
+        "         CAELESTIA HEADLESS STREAMING MODE ACTIVE\r\n",
+        "============================================================\r\n\r\n",
+        f"  {get_holyarrs_line(user)}\r\n",
+        f"  {get_tailscale_line()}\r\n",
+        f"  {read_battery_line()}\r\n\r\n",
+        "  HOW TO RESTORE YOUR DESKTOP:\r\n",
+        "    * Press [Enter]  -> Exit Streaming Mode & restore Hyprland\r\n",
+        "    * Press [Space]  -> Turn screen back off now\r\n",
+        "    * Or reboot      -> Always boots back into normal desktop\r\n",
+        "    * Over SSH       -> sudo /usr/lib/caelestia/caelestia-admin streaming-mode off\r\n\r\n",
+        "  (Screen turns off again automatically in 15 seconds)\r\n",
     ]
     try:
         os.write(tty_fd, "".join(lines).encode("utf-8", errors="replace"))
@@ -383,6 +525,7 @@ def cmd_headless_run():
     )
 
     backlights = read_backlights()
+    _, stop_sys, _, stop_user = compute_stop_lists(user, bool(disable_bt))
     state = {
         "mode": "headless",
         "user": user,
@@ -390,8 +533,9 @@ def cmd_headless_run():
         "charge_thresholds": read_text(HUAWEI_THRESH) if os.path.exists(HUAWEI_THRESH) else None,
         "bt_was_active": unit_active("bluetooth.service"),
         "bt_was_blocked": get_bt_soft_blocked(),
-        "avahi_was_active": unit_active("avahi-daemon.service"),
         "disable_bt": bool(disable_bt),
+        "stopped_system_units": stop_sys,
+        "stopped_user_units": stop_user,
     }
 
     tty_fd = None
@@ -404,16 +548,17 @@ def cmd_headless_run():
             run_cmd("loginctl", "enable-linger", user)
 
         run_cmd("systemctl", "stop", LOGIN_UNIT)
-        if user:
-            user_unit_ctl(user, "stop", *USER_STOP_UNITS)
+
+        if user and stop_user:
+            user_unit_ctl(user, "stop", *stop_user)
+
+        for unit in stop_sys:
+            run_cmd("systemctl", "stop", unit)
+
+        if disable_bt:
+            run_cmd("rfkill", "block", "bluetooth")
 
         start_streaming_services(user)
-
-        if state["avahi_was_active"]:
-            run_cmd("systemctl", "stop", "avahi-daemon.service")
-        if disable_bt:
-            run_cmd("systemctl", "stop", "bluetooth.service")
-            run_cmd("rfkill", "block", "bluetooth")
 
         set_power_profile("power-saver")
         apply_charge_limit(charge_limit)
@@ -512,6 +657,10 @@ def main():
 
     sub.add_parser("status")
 
+    p_prev = sub.add_parser("preview")
+    p_prev.add_argument("--user", required=True)
+    p_prev.add_argument("--disable-bt", type=int, default=1)
+
     for name in ("soft-on", "headless-on"):
         p = sub.add_parser(name)
         p.add_argument("--user", required=True)
@@ -524,6 +673,8 @@ def main():
     args = parser.parse_args()
     if args.cmd == "status":
         return cmd_status()
+    if args.cmd == "preview":
+        return cmd_preview(args)
     if args.cmd == "soft-on":
         return cmd_soft_on(args)
     if args.cmd == "headless-on":

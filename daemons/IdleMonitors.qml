@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
+import Caelestia.State
 import qs.services
 import qs.modules.lock
 
@@ -23,6 +24,11 @@ Scope {
         if (GlobalConfig.general.idle.inhibitWhenCharging && isCharging)
             return false;
         return true;
+    }
+
+    function isSleepAction(action: var): bool {
+        const a = String((typeof action === "string" ? action : action?.[0]) ?? "").toLowerCase();
+        return a.includes("suspend") || a.includes("hibernate");
     }
 
     function handleIdleAction(action: var): void {
@@ -102,6 +108,8 @@ Scope {
 
             enabled: {
                 if (!root.enabled || !(modelData.enabled ?? true))
+                    return false;
+                if (RuntimeState.streamingMode && root.isSleepAction(modelData.idleAction))
                     return false;
                 if (modelData.inhibitWhenAudio && root.hasPlayer)
                     return false;

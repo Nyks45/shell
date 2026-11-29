@@ -283,8 +283,8 @@ PageBase {
             enabled: !StreamingMode.busy
             text: Tr.tr("Streaming mode")
             subtext: StreamingMode.busy ? Tr.tr("Applying…") : GlobalConfig.general.streamingMode.stopDesktop
-                ? Tr.tr("Stops Hyprland and unnecessary services, turns off the screen, enables Power Saver, and keeps HolyArrs + Tailscale online")
-                : Tr.tr("Enables Power Saver, ignores lid close, and keeps HolyArrs + Tailscale online while keeping your desktop open")
+                ? Tr.tr("Stops Hyprland and all non-essential services, turns off the screen, never sleeps (even on battery), enables Power Saver, and keeps HolyArrs + Tailscale online")
+                : Tr.tr("Enables Power Saver, never sleeps or suspends on lid close (even on battery), and keeps HolyArrs + Tailscale online while keeping your desktop open")
             checked: StreamingMode.active
             onToggled: {
                 if (!checked)
@@ -292,8 +292,8 @@ PageBase {
                 else if (GlobalConfig.general.streamingMode.stopDesktop)
                     confirmDialog.ask({
                         header: Tr.tr("Enter headless streaming mode?"),
-                        body: Tr.tr("Hyprland and all open desktop apps will close to minimize power draw. HolyArrs and Tailscale stay running with the screen off."),
-                        warning: Tr.tr("Save any open work first. Press any key then Enter on the laptop (or reboot) to return to the desktop."),
+                        body: Tr.tr("Hyprland, open desktop apps, and non-essential services will stop to minimize power draw. HolyArrs, networking, and Tailscale stay running with the screen off (never sleeps, even on battery)."),
+                        warning: Tr.tr("Save any open work first. Press any key to see restore instructions, then Enter (or reboot) to return to the desktop."),
                         confirmLabel: Tr.tr("Enter streaming mode"),
                         icon: "cast",
                         onConfirm: () => StreamingMode.enable()
@@ -305,7 +305,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("Stop Hyprland & desktop (lowest power)")
-            subtext: Tr.tr("Closes the graphical session and unnecessary services (audio, portals, Avahi) while in Streaming mode")
+            subtext: Tr.tr("Closes Hyprland and stops every service not on the keep allowlist (keeps HolyArrs, Tailscale, networking, and power daemons)")
             checked: GlobalConfig.general.streamingMode.stopDesktop
             onToggled: GlobalConfig.general.streamingMode.stopDesktop = checked
         }
