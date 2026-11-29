@@ -2023,9 +2023,33 @@ def act_vpn_tailscale_operator(args):
     run("tailscale", "set", f"--operator={user}")
 
 
+def act_streaming_mode(args):
+    """streaming-mode off | (soft-on|headless-on CHARGE_LIMIT DISABLE_BT)."""
+    if not args:
+        raise Refused("usage: streaming-mode off | soft-on|headless-on CHARGE_LIMIT DISABLE_BT")
+    mode = args[0]
+    helper = "/usr/lib/caelestia/caelestia-streaming-mode"
+    if mode == "off":
+        need(args, 1, "streaming-mode off")
+        run(helper, "off")
+        return
+    if mode in ("soft-on", "headless-on"):
+        need(args, 3, f"streaming-mode {mode} CHARGE_LIMIT DISABLE_BT")
+        charge_limit, disable_bt = args[1], args[2]
+        if charge_limit not in {"0", "60", "70", "80"}:
+            raise Refused(f"invalid charge limit {charge_limit!r}")
+        if disable_bt not in {"0", "1"}:
+            raise Refused(f"invalid disable-bt {disable_bt!r}")
+        user = caller()
+        run(helper, mode, "--user", user, "--charge-limit", charge_limit, "--disable-bt", disable_bt)
+        return
+    raise Refused(f"unknown streaming-mode action {mode!r}")
+
+
 ACTIONS = {
     "power-key": act_power_key,
     "lid-switch": act_lid_switch,
+    "streaming-mode": act_streaming_mode,
     "install": act_install,
     "upgrade": act_upgrade,
     "remove": act_remove,

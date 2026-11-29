@@ -27,6 +27,7 @@ Scope {
         Players;
         HyprSettings;
         LiveWallpaper;
+        StreamingMode;
         Weather.reload();
         Packages;
         BluetoothAgent;

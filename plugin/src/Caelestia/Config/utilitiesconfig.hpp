@@ -89,6 +89,7 @@ class UtilitiesConfig : public settings::ObjectNode {
             LIST_ENTRY(vpn, true),
             LIST_ENTRY(wallpaperPlaying, true),
             LIST_ENTRY(keepAwake, true),
+            LIST_ENTRY(streamingMode, true),
             LIST_ENTRY(recorder, true),
         }))
 };

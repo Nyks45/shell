@@ -36,7 +36,7 @@ QtObject {
             label: Tr.tr("Power & sleep"),
             icon: "bedtime",
             description: Tr.tr("Screen lock, sleep, power button"),
-            keywords: "power sleep suspend idle lock screen off timeout button mode &"
+            keywords: "power sleep suspend idle lock screen off timeout button mode & streaming holyarrs headless battery charge"
         },
         {
             id: "storage",

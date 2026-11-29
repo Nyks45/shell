@@ -100,6 +100,14 @@ class GeneralBattery : public settings::ObjectNode {
     CONFIG_PROPERTY(bool, powerSaverOnBattery, false)
 };
 
+class GeneralStreamingMode : public settings::ObjectNode {
+    CONFIG_NODE(GeneralStreamingMode, settings::ObjectNode)
+
+    CONFIG_PROPERTY(bool, stopDesktop, true)
+    CONFIG_PROPERTY(int, chargeLimit, 70)
+    CONFIG_PROPERTY(bool, disableBluetooth, true)
+};
+
 class GeneralConfig : public settings::ObjectNode {
     CONFIG_NODE(GeneralConfig, settings::ObjectNode)
 
@@ -111,6 +119,7 @@ class GeneralConfig : public settings::ObjectNode {
     CONFIG_GLOBAL_SUBOBJECT(GeneralApps, apps)
     CONFIG_GLOBAL_SUBOBJECT(GeneralIdle, idle)
     CONFIG_GLOBAL_SUBOBJECT(GeneralBattery, battery)
+    CONFIG_GLOBAL_SUBOBJECT(GeneralStreamingMode, streamingMode)
 };
 
 } // namespace caelestia::shell::config

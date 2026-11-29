@@ -5,6 +5,7 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
+import Caelestia.State
 
 Scope {
     id: root
@@ -20,7 +21,7 @@ Scope {
     }
 
     onAutomaticPowerModeChanged: {
-        if (automaticPowerMode !== "")
+        if (automaticPowerMode !== "" && !RuntimeState.streamingMode)
             PowerProfiles.profile = automaticPowerMode === "battery" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
     }
 

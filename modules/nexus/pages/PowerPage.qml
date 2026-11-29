@@ -275,6 +275,74 @@ PageBase {
             subtext: Tr.tr("power-profiles-daemon isn't running or isn't installed.")
         }
 
+        SectionHeader {
+            text: Tr.tr("Streaming mode")
+        }
+
+        ToggleRow {
+            enabled: !StreamingMode.busy
+            text: Tr.tr("Streaming mode")
+            subtext: StreamingMode.busy ? Tr.tr("Applying…") : GlobalConfig.general.streamingMode.stopDesktop
+                ? Tr.tr("Stops Hyprland and unnecessary services, turns off the screen, enables Power Saver, and keeps HolyArrs + Tailscale online")
+                : Tr.tr("Enables Power Saver, ignores lid close, and keeps HolyArrs + Tailscale online while keeping your desktop open")
+            checked: StreamingMode.active
+            onToggled: {
+                if (!checked)
+                    StreamingMode.disable();
+                else if (GlobalConfig.general.streamingMode.stopDesktop)
+                    confirmDialog.ask({
+                        header: Tr.tr("Enter headless streaming mode?"),
+                        body: Tr.tr("Hyprland and all open desktop apps will close to minimize power draw. HolyArrs and Tailscale stay running with the screen off."),
+                        warning: Tr.tr("Save any open work first. Press any key then Enter on the laptop (or reboot) to return to the desktop."),
+                        confirmLabel: Tr.tr("Enter streaming mode"),
+                        icon: "cast",
+                        onConfirm: () => StreamingMode.enable()
+                    });
+                else
+                    StreamingMode.enable();
+            }
+        }
+
+        ToggleRow {
+            text: Tr.tr("Stop Hyprland & desktop (lowest power)")
+            subtext: Tr.tr("Closes the graphical session and unnecessary services (audio, portals, Avahi) while in Streaming mode")
+            checked: GlobalConfig.general.streamingMode.stopDesktop
+            onToggled: GlobalConfig.general.streamingMode.stopDesktop = checked
+        }
+
+        SelectRow {
+            visible: StreamingMode.hasChargeThresholds
+            label: Tr.tr("Battery charge limit in streaming mode")
+            subtext: Tr.tr("Caps Huawei battery charging while plugged in during Streaming mode, then restores your previous limit")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Off (keep current)")
+                    value: 0
+                },
+                MenuItem {
+                    text: Tr.tr("40–60% (best battery health)")
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("50–70% (balanced)")
+                    value: 70
+                },
+                MenuItem {
+                    text: Tr.tr("70–80% (ready to unplug)")
+                    value: 80
+                }
+            ]
+            active: menuItems.find(i => i.value === GlobalConfig.general.streamingMode.chargeLimit) ?? null
+            onSelected: item => GlobalConfig.general.streamingMode.chargeLimit = item.value
+        }
+
+        ToggleRow {
+            text: Tr.tr("Turn off Bluetooth in streaming mode")
+            subtext: Tr.tr("Disables Bluetooth radio while Streaming mode is active and restores it afterward")
+            checked: GlobalConfig.general.streamingMode.disableBluetooth
+            onToggled: GlobalConfig.general.streamingMode.disableBluetooth = checked
+        }
+
         // The power button: logind handles it (shut down, sleep, nothing);
         // "the power menu" has logind ignore it and Hyprland open the menu
         SectionHeader {
@@ -396,6 +464,21 @@ PageBase {
                 inhibitProc.running = false;
                 inhibitProc.running = true;
             }
+        }
+
+        Connections {
+            function onActiveChanged(): void {
+                inhibitProc.running = false;
+                inhibitProc.running = true;
+            }
+
+            target: StreamingMode
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+
+            hostFlickable: root.flickable
         }
     }
 

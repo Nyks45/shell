@@ -22,6 +22,7 @@ PageBase {
             vpn: Tr.tr("VPN"),
             wallpaperPlaying: Tr.tr("Live wallpaper playback"),
             keepAwake: Tr.tr("Keep awake"),
+            streamingMode: Tr.tr("Streaming mode"),
             recorder: Tr.tr("Screen recorder")
         })
     // The pill's own toggles (utilities.pillQuickToggles; the full style's

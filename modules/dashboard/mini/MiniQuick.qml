@@ -33,7 +33,7 @@ Item {
     }
     readonly property Brightness.Monitor brightnessMonitor: Brightness.getMonitorForScreen((QsWindow.window as QsWindow)?.screen)
     readonly property var notifs: Notifs.notClosed
-    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder"]
+    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "streamingMode", "recorder"]
     // The pill's own toggles (Config.utilities.pillQuickToggles, not the full
     // style's quickToggles): known ids once each, missing ones shown at the end
     readonly property list<string> enabledRoundIds: {
@@ -254,6 +254,8 @@ Item {
                                             return "smart_display";
                                         case "keepAwake":
                                             return "coffee";
+                                        case "streamingMode":
+                                            return "cast";
                                         case "recorder":
                                             return Recorder.running ? "stop_circle" : "screen_record";
                                         default:
@@ -276,6 +278,8 @@ Item {
                                             return Tr.tr("Live");
                                         case "keepAwake":
                                             return Tr.tr("Awake");
+                                        case "streamingMode":
+                                            return Tr.tr("Stream");
                                         case "recorder":
                                             return Recorder.running ? Tr.tr("Stop") : Tr.tr("Record");
                                         default:
@@ -298,6 +302,8 @@ Item {
                                             return PersistentState.wallpaperPlaying;
                                         case "keepAwake":
                                             return RuntimeState.inhibitIdle;
+                                        case "streamingMode":
+                                            return StreamingMode.active;
                                         case "recorder":
                                             return Recorder.running;
                                         default:
@@ -330,6 +336,14 @@ Item {
                                             break;
                                         case "keepAwake":
                                             RuntimeState.inhibitIdle = !RuntimeState.inhibitIdle;
+                                            break;
+                                        case "streamingMode":
+                                            if (StreamingMode.active)
+                                                StreamingMode.disable();
+                                            else if (GlobalConfig.general.streamingMode.stopDesktop)
+                                                root.openSettings("power");
+                                            else
+                                                StreamingMode.enable();
                                             break;
                                         case "recorder":
                                             Recorder.running ? Recorder.stop() : Recorder.start(["-s"]);

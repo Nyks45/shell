@@ -1,0 +1,15 @@
+[Unit]
+Description=Caelestia Headless Streaming Mode
+After=network-online.target systemd-logind.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/caelestia/caelestia-streaming-mode headless-run
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+KillMode=mixed
+TimeoutStopSec=15s
