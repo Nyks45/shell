@@ -40,16 +40,14 @@ Scope {
         ]);
     }
 
-    // The startup apps (~/.config/autostart), once the boot lock opens; not when Settings >
-    // Apps > Startup apps is off (the Lua autostart is skipped under the boot lock)
-    function runBootAutostart(): void {
+    function completeBootUnlock(): void {
+        if (CUtils.fileExists(bootSentinel))
+            return;
+        // Restarts inherit the boot environment even when startup apps are disabled.
+        bootMarker.setText("unlocked\n");
         if (HyprSettings.saved.autostart === false)
             return;
-        const sentinel = root.bootSentinel;
         Quickshell.execDetached(["sh", "-c", `
-SENT="$1"
-[ -e "$SENT" ] && exit 0
-touch "$SENT"
 # A keyring prompt left from before the unlock (only on this first run)
 pkill -x gcr-prompter >/dev/null 2>&1 || true
 python3 - <<'PY'
@@ -69,7 +67,15 @@ for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
     if cmd:
         subprocess.Popen(["sh", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 PY
-`, "sh", sentinel]);
+`]);
+    }
+
+    FileView {
+        id: bootMarker
+
+        path: root.bootSentinel
+        preload: false
+        blockWrites: true
     }
 
     WlSessionLock {
@@ -79,17 +85,17 @@ PY
 
         locked: root.startLocked
 
-        onLockedChanged: {
-            if (!locked && root.bootLockActive) {
-                root.bootLockActive = false;
-                root.runBootAutostart();
-            }
-        }
-
         LockSurface {
             lock: lock
             pam: pam
             bootLock: root.bootLockActive
+            onUnlocked: {
+                if (root.bootLockActive) {
+                    root.bootLockActive = false;
+                    root.completeBootUnlock();
+                }
+                lock.locked = false;
+            }
             onFirstFrameDrawn: {
                 root.hideBootSplash();
                 if (!root.bootLockActive)

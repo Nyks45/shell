@@ -13,6 +13,7 @@ WlSessionLockSurface {
 
     signal firstFrameDrawn()
     signal bootLoadingFinished()
+    signal unlocked()
 
     readonly property alias unlocking: scene.closing
 
@@ -37,7 +38,7 @@ WlSessionLockSurface {
         pam: root.pam
         screen: root.screen
         bootLock: root.bootLock
-        onUnlocked: root.lock.locked = false
+        onUnlocked: root.unlocked()
         onFirstFrameDrawn: root.firstFrameDrawn()
         onBootLoadingFinished: root.bootLoadingFinished()
     }
