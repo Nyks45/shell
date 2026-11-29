@@ -9,6 +9,7 @@ import pwd
 import re
 import select
 import signal
+import socket
 import subprocess
 import sys
 import termios
@@ -18,6 +19,7 @@ import tty
 STATE_DIR = "/run/caelestia-streaming-mode"
 STATE_FILE = f"{STATE_DIR}/state.json"
 REQ_FILE = f"{STATE_DIR}/request.json"
+SLEEP_SOCK = f"{STATE_DIR}/sleep.sock"
 EXTRA_KEEP_CONF = "/etc/caelestia/streaming-keep-services.conf"
 INHIBIT_UNIT = "caelestia-streaming-inhibit.service"
 STREAMING_UNIT = "caelestia-streaming-mode.service"
@@ -822,9 +824,23 @@ def cmd_headless_run():
 
     tty_fd = None
     old_termios = None
+    sleep_srv = None
 
     try:
         write_json_atomic(STATE_FILE, state, mode=0o644)
+
+        try:
+            os.remove(SLEEP_SOCK)
+        except OSError:
+            pass
+        sleep_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sleep_srv.bind(SLEEP_SOCK)
+        if user:
+            pw = pwd.getpwnam(user)
+            os.chown(SLEEP_SOCK, pw.pw_uid, pw.pw_gid)
+            os.chmod(SLEEP_SOCK, 0o600)
+        sleep_srv.listen(4)
+        sleep_srv.setblocking(False)
 
         if user:
             run_cmd("loginctl", "enable-linger", user)
@@ -885,7 +901,7 @@ def cmd_headless_run():
             screen_on = False
 
         while not stop_flag:
-            watch_fds = [wake_r] + ([tty_fd] if tty_fd is not None else [])
+            watch_fds = [wake_r] + ([tty_fd] if tty_fd is not None else []) + ([sleep_srv.fileno()] if sleep_srv is not None else [])
             if screen_on:
                 timeout = 15.0
             elif auto_sleep_min > 0:
@@ -907,6 +923,31 @@ def cmd_headless_run():
                     break
                 if sleep_requested:
                     sleep_requested = False
+                    do_suspend_and_resume()
+                continue
+
+            if sleep_srv is not None and sleep_srv.fileno() in readable:
+                conn = None
+                trigger_sleep = False
+                try:
+                    conn, _ = sleep_srv.accept()
+                    conn.settimeout(1.0)
+                    data = conn.recv(64)
+                    if data.strip() == b"sleep":
+                        conn.sendall(b"ok\n")
+                        trigger_sleep = True
+                    else:
+                        conn.sendall(b"err\n")
+                except OSError:
+                    pass
+                finally:
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except OSError:
+                            pass
+                if trigger_sleep:
+                    time.sleep(1.5)
                     do_suspend_and_resume()
                 continue
 
@@ -972,7 +1013,13 @@ def cmd_headless_run():
             except subprocess.TimeoutExpired:
                 inhibit_proc.kill()
 
-        for path in (STATE_FILE, REQ_FILE):
+        if sleep_srv is not None:
+            try:
+                sleep_srv.close()
+            except OSError:
+                pass
+
+        for path in (STATE_FILE, REQ_FILE, SLEEP_SOCK):
             try:
                 os.remove(path)
             except OSError:
