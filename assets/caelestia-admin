@@ -2024,17 +2024,21 @@ def act_vpn_tailscale_operator(args):
 
 
 def act_streaming_mode(args):
-    """streaming-mode off | (soft-on|headless-on CHARGE_LIMIT DISABLE_BT)."""
+    """streaming-mode off | sleep | (soft-on CHARGE_LIMIT DISABLE_BT) | (headless-on CHARGE_LIMIT DISABLE_BT [AUTO_SLEEP_MIN])."""
     if not args:
-        raise Refused("usage: streaming-mode off | soft-on|headless-on CHARGE_LIMIT DISABLE_BT")
+        raise Refused("usage: streaming-mode off | sleep | soft-on|headless-on CHARGE_LIMIT DISABLE_BT [AUTO_SLEEP_MIN]")
     mode = args[0]
     helper = "/usr/lib/caelestia/caelestia-streaming-mode"
     if mode == "off":
         need(args, 1, "streaming-mode off")
         run(helper, "off")
         return
-    if mode in ("soft-on", "headless-on"):
-        need(args, 3, f"streaming-mode {mode} CHARGE_LIMIT DISABLE_BT")
+    if mode == "sleep":
+        need(args, 1, "streaming-mode sleep")
+        run(helper, "sleep-now")
+        return
+    if mode == "soft-on":
+        need(args, 3, "streaming-mode soft-on CHARGE_LIMIT DISABLE_BT")
         charge_limit, disable_bt = args[1], args[2]
         if charge_limit not in {"0", "60", "70", "80"}:
             raise Refused(f"invalid charge limit {charge_limit!r}")
@@ -2042,6 +2046,20 @@ def act_streaming_mode(args):
             raise Refused(f"invalid disable-bt {disable_bt!r}")
         user = caller()
         run(helper, mode, "--user", user, "--charge-limit", charge_limit, "--disable-bt", disable_bt)
+        return
+    if mode == "headless-on":
+        if len(args) not in (3, 4):
+            raise Refused("usage: streaming-mode headless-on CHARGE_LIMIT DISABLE_BT [AUTO_SLEEP_MIN]")
+        charge_limit, disable_bt = args[1], args[2]
+        auto_sleep = args[3] if len(args) == 4 else "35"
+        if charge_limit not in {"0", "60", "70", "80"}:
+            raise Refused(f"invalid charge limit {charge_limit!r}")
+        if disable_bt not in {"0", "1"}:
+            raise Refused(f"invalid disable-bt {disable_bt!r}")
+        if auto_sleep not in {"0", "15", "30", "35", "45", "60"}:
+            raise Refused(f"invalid auto-sleep minutes {auto_sleep!r}")
+        user = caller()
+        run(helper, mode, "--user", user, "--charge-limit", charge_limit, "--disable-bt", disable_bt, "--auto-sleep-min", auto_sleep)
         return
     raise Refused(f"unknown streaming-mode action {mode!r}")
 

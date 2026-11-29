@@ -106,6 +106,7 @@ class GeneralStreamingMode : public settings::ObjectNode {
     CONFIG_PROPERTY(bool, stopDesktop, true)
     CONFIG_PROPERTY(int, chargeLimit, 70)
     CONFIG_PROPERTY(bool, disableBluetooth, true)
+    CONFIG_PROPERTY(int, autoSleepMinutes, 35)
 };
 
 class GeneralConfig : public settings::ObjectNode {

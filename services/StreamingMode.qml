@@ -28,7 +28,7 @@ Singleton {
 
         if (cfg.stopDesktop) {
             busy = true;
-            Admin.run("streaming-mode", ["headless-on", chargeLimit, disableBt], Tr.tr("Start headless streaming mode"), ok => {
+            Admin.run("streaming-mode", ["headless-on", chargeLimit, disableBt, String(cfg.autoSleepMinutes)], Tr.tr("Start headless streaming mode"), ok => {
                 busy = false;
             });
             return;

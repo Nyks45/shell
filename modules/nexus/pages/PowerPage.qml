@@ -311,6 +311,40 @@ PageBase {
         }
 
         SelectRow {
+            visible: GlobalConfig.general.streamingMode.stopDesktop
+            label: Tr.tr("Auto-sleep when idle")
+            subtext: Tr.tr("Sleeps the laptop (with Wake-on-WLAN) after HolyArrs is unused for this long, waking back into Streaming mode")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Off (stay awake)")
+                    value: 0
+                },
+                MenuItem {
+                    text: Tr.tr("15 minutes")
+                    value: 15
+                },
+                MenuItem {
+                    text: Tr.tr("30 minutes")
+                    value: 30
+                },
+                MenuItem {
+                    text: Tr.tr("35 minutes")
+                    value: 35
+                },
+                MenuItem {
+                    text: Tr.tr("45 minutes")
+                    value: 45
+                },
+                MenuItem {
+                    text: Tr.tr("60 minutes")
+                    value: 60
+                }
+            ]
+            active: menuItems.find(i => i.value === GlobalConfig.general.streamingMode.autoSleepMinutes) ?? null
+            onSelected: item => GlobalConfig.general.streamingMode.autoSleepMinutes = item.value
+        }
+
+        SelectRow {
             visible: StreamingMode.hasChargeThresholds
             label: Tr.tr("Battery charge limit in streaming mode")
             subtext: Tr.tr("Caps Huawei battery charging while plugged in during Streaming mode, then restores your previous limit")
