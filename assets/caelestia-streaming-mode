@@ -6,11 +6,13 @@ import glob
 import json
 import os
 import pwd
+import re
 import select
 import signal
 import subprocess
 import sys
 import termios
+import time
 import tty
 
 STATE_DIR = "/run/caelestia-streaming-mode"
@@ -21,6 +23,14 @@ INHIBIT_UNIT = "caelestia-streaming-inhibit.service"
 STREAMING_UNIT = "caelestia-streaming-mode.service"
 LOGIN_UNIT = "caelestia-login.service"
 HUAWEI_THRESH = "/sys/devices/platform/huawei-wmi/charge_control_thresholds"
+NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+HWP_BOOST = "/sys/devices/system/cpu/intel_pstate/hwp_dynamic_boost"
+MAX_PERF_PCT = "/sys/devices/system/cpu/intel_pstate/max_perf_pct"
+PCIE_ASPM = "/sys/module/pcie_aspm/parameters/policy"
+AUDIO_PS = "/sys/module/snd_hda_intel/parameters/power_save"
+FB_BLANK = "/sys/class/graphics/fb0/blank"
+RAPL_ENERGY = "/sys/class/powercap/intel-rapl:0/energy_uj"
+RAPL_MAX = "/sys/class/powercap/intel-rapl:0/max_energy_range_uj"
 CHARGE_PRESETS = {60: (40, 60), 70: (50, 70), 80: (70, 80)}
 VALID_LIMITS = {0, 60, 70, 80}
 
@@ -252,6 +262,96 @@ def compute_stop_lists(user, disable_bt):
     return sys_kept, sys_stop, user_kept, user_stop
 
 
+def capture_power_tweaks(include_gpu):
+    tweaks = {}
+    for key, path in (("no_turbo", NO_TURBO), ("hwp_boost", HWP_BOOST), ("max_perf_pct", MAX_PERF_PCT), ("audio_ps", AUDIO_PS)):
+        val = read_text(path)
+        if val is not None:
+            tweaks[key] = val
+
+    aspm_raw = read_text(PCIE_ASPM)
+    if aspm_raw:
+        m = re.search(r"\[([A-Za-z0-9_-]+)\]", aspm_raw)
+        if m:
+            tweaks["pcie_aspm"] = m.group(1)
+
+    pci_controls = []
+    for ctrl in sorted(glob.glob("/sys/bus/pci/devices/*/power/control")):
+        if read_text(ctrl) == "on":
+            pci_controls.append(ctrl)
+    tweaks["pci_controls"] = pci_controls
+
+    if include_gpu:
+        gpus = []
+        for card_dir in sorted(glob.glob("/sys/class/drm/card*")):
+            min_p = os.path.join(card_dir, "gt_min_freq_mhz")
+            max_p = os.path.join(card_dir, "gt_max_freq_mhz")
+            boost_p = os.path.join(card_dir, "gt_boost_freq_mhz")
+            rpn_p = os.path.join(card_dir, "gt_RPn_freq_mhz")
+            if not (os.path.exists(min_p) and os.path.exists(max_p)):
+                continue
+            entry = {
+                "dir": card_dir,
+                "min": read_text(min_p),
+                "max": read_text(max_p),
+                "boost": read_text(boost_p),
+                "rpn": read_text(rpn_p) or "100",
+            }
+            if entry["min"] and entry["max"]:
+                gpus.append(entry)
+        tweaks["gpus"] = gpus
+
+    return tweaks
+
+
+def apply_power_tweaks(tweaks, include_gpu):
+    if "no_turbo" in tweaks:
+        write_sysfs(NO_TURBO, "1\n")
+    if "hwp_boost" in tweaks:
+        write_sysfs(HWP_BOOST, "0\n")
+    if "max_perf_pct" in tweaks:
+        write_sysfs(MAX_PERF_PCT, "50\n")
+    if "pcie_aspm" in tweaks:
+        if not write_sysfs(PCIE_ASPM, "powersupersave\n"):
+            write_sysfs(PCIE_ASPM, "powersave\n")
+    if "audio_ps" in tweaks:
+        write_sysfs(AUDIO_PS, "1\n")
+    for ctrl in tweaks.get("pci_controls", []):
+        write_sysfs(ctrl, "auto\n")
+    if include_gpu:
+        for gpu in tweaks.get("gpus", []):
+            d = gpu["dir"]
+            write_sysfs(os.path.join(d, "gt_min_freq_mhz"), f"{gpu['rpn']}\n")
+            write_sysfs(os.path.join(d, "gt_max_freq_mhz"), "300\n")
+            if gpu.get("boost") is not None:
+                write_sysfs(os.path.join(d, "gt_boost_freq_mhz"), "300\n")
+
+
+def restore_power_tweaks(tweaks):
+    if not tweaks:
+        return
+    for gpu in tweaks.get("gpus", []):
+        d = gpu["dir"]
+        if gpu.get("max"):
+            write_sysfs(os.path.join(d, "gt_max_freq_mhz"), f"{gpu['max']}\n")
+        if gpu.get("boost"):
+            write_sysfs(os.path.join(d, "gt_boost_freq_mhz"), f"{gpu['boost']}\n")
+        if gpu.get("min"):
+            write_sysfs(os.path.join(d, "gt_min_freq_mhz"), f"{gpu['min']}\n")
+    for ctrl in tweaks.get("pci_controls", []):
+        write_sysfs(ctrl, "on\n")
+    if "audio_ps" in tweaks:
+        write_sysfs(AUDIO_PS, f"{tweaks['audio_ps']}\n")
+    if "pcie_aspm" in tweaks:
+        write_sysfs(PCIE_ASPM, f"{tweaks['pcie_aspm']}\n")
+    if "max_perf_pct" in tweaks:
+        write_sysfs(MAX_PERF_PCT, f"{tweaks['max_perf_pct']}\n")
+    if "hwp_boost" in tweaks:
+        write_sysfs(HWP_BOOST, f"{tweaks['hwp_boost']}\n")
+    if "no_turbo" in tweaks:
+        write_sysfs(NO_TURBO, f"{tweaks['no_turbo']}\n")
+
+
 def apply_charge_limit(charge_limit):
     if charge_limit in CHARGE_PRESETS and os.path.exists(HUAWEI_THRESH):
         start, end = CHARGE_PRESETS[charge_limit]
@@ -269,6 +369,7 @@ def start_streaming_services(user):
 def restore_common(state):
     if not state:
         return
+    restore_power_tweaks(state.get("power_tweaks"))
     if state.get("power_profile"):
         set_power_profile(state["power_profile"])
     if state.get("charge_thresholds") and os.path.exists(HUAWEI_THRESH):
@@ -318,6 +419,7 @@ def cmd_soft_on(args):
     validate_user(args.user)
     validate_args(args.charge_limit, args.disable_bt)
 
+    power_tweaks = capture_power_tweaks(include_gpu=False)
     state = {
         "mode": "soft",
         "user": args.user,
@@ -326,11 +428,13 @@ def cmd_soft_on(args):
         "bt_was_active": unit_active("bluetooth.service"),
         "bt_was_blocked": get_bt_soft_blocked(),
         "disable_bt": bool(args.disable_bt),
+        "power_tweaks": power_tweaks,
     }
 
     start_streaming_services(args.user)
     set_power_profile("power-saver")
     apply_charge_limit(args.charge_limit)
+    apply_power_tweaks(power_tweaks, include_gpu=False)
 
     if args.disable_bt:
         run_cmd("systemctl", "stop", "bluetooth.service")
@@ -411,20 +515,48 @@ def read_backlights():
     return saved
 
 
-def set_backlights_off(backlights):
+def blank_display(backlights):
     for bl in backlights:
         write_sysfs(bl["path"], "0\n")
+    if os.path.exists(FB_BLANK):
+        if not write_sysfs(FB_BLANK, "4\n"):
+            write_sysfs(FB_BLANK, "1\n")
 
 
-def set_backlights_dim(backlights):
+def wake_display(backlights):
+    if os.path.exists(FB_BLANK):
+        write_sysfs(FB_BLANK, "0\n")
     for bl in backlights:
         dim = max(1, bl["max"] // 4)
         write_sysfs(bl["path"], f"{dim}\n")
 
 
-def restore_backlights(backlights):
+def restore_display(backlights):
+    if os.path.exists(FB_BLANK):
+        write_sysfs(FB_BLANK, "0\n")
     for bl in backlights:
         write_sysfs(bl["path"], f"{bl['brightness']}\n")
+
+
+def read_rapl_line():
+    e1_s = read_text(RAPL_ENERGY)
+    if not e1_s or not e1_s.isdigit():
+        return None
+    t1 = time.monotonic()
+    time.sleep(0.25)
+    e2_s = read_text(RAPL_ENERGY)
+    t2 = time.monotonic()
+    if not e2_s or not e2_s.isdigit() or t2 <= t1:
+        return None
+    e1, e2 = int(e1_s), int(e2_s)
+    if e2 < e1:
+        max_s = read_text(RAPL_MAX)
+        if max_s and max_s.isdigit():
+            e2 += int(max_s)
+        else:
+            return None
+    watts = ((e2 - e1) / 1_000_000.0) / (t2 - t1)
+    return f"CPU+iGPU Package (RAPL): {watts:.2f} W"
 
 
 def read_battery_line():
@@ -434,10 +566,12 @@ def read_battery_line():
     cap = read_text(f"{bat_dir}/capacity") or "?"
     status = read_text(f"{bat_dir}/status") or "?"
     p_raw = read_text(f"{bat_dir}/power_now")
-    watts = ""
-    if p_raw and p_raw.isdigit():
-        watts = f" | {int(p_raw) / 1_000_000:.2f} W"
-    return f"Battery: {cap}% ({status}){watts}"
+    watts = int(p_raw) / 1_000_000.0 if p_raw and p_raw.isdigit() else None
+    if status == "Discharging" and watts is not None:
+        return f"Battery: {cap}% (Discharging) | System draw: {watts:.2f} W"
+    if status == "Charging" and watts is not None:
+        return f"Battery: {cap}% (Charging at +{watts:.2f} W into battery)"
+    return f"Battery: {cap}% ({status} - AC passthrough)"
 
 
 def get_tailscale_line():
@@ -459,6 +593,7 @@ def get_holyarrs_line(user):
 
 
 def render_vt_status(tty_fd, user):
+    rapl = read_rapl_line()
     lines = [
         "\033[2J\033[H",
         "============================================================\r\n",
@@ -466,14 +601,19 @@ def render_vt_status(tty_fd, user):
         "============================================================\r\n\r\n",
         f"  {get_holyarrs_line(user)}\r\n",
         f"  {get_tailscale_line()}\r\n",
-        f"  {read_battery_line()}\r\n\r\n",
+        f"  {read_battery_line()}\r\n",
+    ]
+    if rapl:
+        lines.append(f"  {rapl}\r\n")
+    lines.extend([
+        "\r\n",
         "  HOW TO RESTORE YOUR DESKTOP:\r\n",
         "    * Press [Enter]  -> Exit Streaming Mode & restore Hyprland\r\n",
         "    * Press [Space]  -> Turn screen back off now\r\n",
         "    * Or reboot      -> Always boots back into normal desktop\r\n",
         "    * Over SSH       -> sudo /usr/lib/caelestia/caelestia-admin streaming-mode off\r\n\r\n",
         "  (Screen turns off again automatically in 15 seconds)\r\n",
-    ]
+    ])
     try:
         os.write(tty_fd, "".join(lines).encode("utf-8", errors="replace"))
     except OSError:
@@ -525,6 +665,7 @@ def cmd_headless_run():
     )
 
     backlights = read_backlights()
+    power_tweaks = capture_power_tweaks(include_gpu=True)
     _, stop_sys, _, stop_user = compute_stop_lists(user, bool(disable_bt))
     state = {
         "mode": "headless",
@@ -536,6 +677,7 @@ def cmd_headless_run():
         "disable_bt": bool(disable_bt),
         "stopped_system_units": stop_sys,
         "stopped_user_units": stop_user,
+        "power_tweaks": power_tweaks,
     }
 
     tty_fd = None
@@ -562,9 +704,10 @@ def cmd_headless_run():
 
         set_power_profile("power-saver")
         apply_charge_limit(charge_limit)
+        apply_power_tweaks(power_tweaks, include_gpu=True)
 
         run_cmd("chvt", "1")
-        set_backlights_off(backlights)
+        blank_display(backlights)
 
         try:
             tty_fd = os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY)
@@ -588,8 +731,7 @@ def cmd_headless_run():
                 break
 
             if not readable:
-                # 15s inactivity timeout while status screen was visible
-                set_backlights_off(backlights)
+                blank_display(backlights)
                 screen_on = False
                 continue
 
@@ -601,14 +743,14 @@ def cmd_headless_run():
                 if not data:
                     continue
                 if not screen_on:
-                    set_backlights_dim(backlights)
+                    wake_display(backlights)
                     render_vt_status(tty_fd, user)
                     screen_on = True
                 else:
                     if b"\r" in data or b"\n" in data:
                         break
                     if b" " in data:
-                        set_backlights_off(backlights)
+                        blank_display(backlights)
                         screen_on = False
                     else:
                         render_vt_status(tty_fd, user)
@@ -630,7 +772,7 @@ def cmd_headless_run():
             except OSError:
                 pass
 
-        restore_backlights(backlights)
+        restore_display(backlights)
         restore_common(state)
 
         if inhibit_proc.poll() is None:
