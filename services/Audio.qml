@@ -15,6 +15,8 @@ Singleton {
     property string previousSinkName: ""
     property string previousSourceName: ""
 
+    property list<PwNode> _allSinks: []
+    property list<PwNode> _allSources: []
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
@@ -454,6 +456,22 @@ Singleton {
         setProfileProc.running = true;
     }
 
+    function isNodeAvailable(node: PwNode, metaMap: var, currentDefault: PwNode): bool {
+        if (!node)
+            return false;
+        if (currentDefault && node.id === currentDefault.id)
+            return true;
+        const meta = metaMap?.[node.name];
+        if (!meta || !Array.isArray(meta.ports) || meta.ports.length === 0)
+            return true;
+        return meta.ports.some(p => p.availability !== "not available");
+    }
+
+    function applyAvailableNodes(): void {
+        root.sinks = root._allSinks.filter(n => isNodeAvailable(n, root.sinkMeta, root.sink));
+        root.sources = root._allSources.filter(n => isNodeAvailable(n, root.sourceMeta, root.source));
+    }
+
     function refreshNodes(): void {
         const newSinks = [];
         const newSources = [];
@@ -476,13 +494,17 @@ Singleton {
             }
         }
 
-        root.sinks = newSinks;
-        root.sources = newSources;
+        root._allSinks = newSinks;
+        root._allSources = newSources;
+        applyAvailableNodes();
         root.streams = newStreams;
         root.recordingStreams = newRec;
+        if (newSinks.some(n => !(n.name in root.sinkMeta)) || newSources.some(n => !(n.name in root.sourceMeta)))
+            cardsRefreshTimer.restart();
     }
 
     onSinkChanged: {
+        applyAvailableNodes();
         if (!sink?.ready)
             return;
 
@@ -495,6 +517,7 @@ Singleton {
     }
 
     onSourceChanged: {
+        applyAvailableNodes();
         if (!source?.ready)
             return;
 
@@ -510,6 +533,7 @@ Singleton {
     // lazily-loaded singleton is created, so onValuesChanged would never fire.
     Component.onCompleted: {
         refreshNodes();
+        refreshCards();
         previousSinkName = sink?.description || sink?.name || Tr.trCtx("Unknown device", "unknown audio device");
         previousSourceName = source?.description || source?.name || Tr.trCtx("Unknown device", "unknown audio device");
     }
@@ -549,6 +573,9 @@ Singleton {
 
         property int capturedGen: 0
 
+        environment: ({
+                LC_ALL: "C.UTF-8"
+            })
         command: ["sh", "-c", "printf '{\"cards\":'; pactl -f json list cards 2>/dev/null || printf '[]'; printf ',\"sinks\":'; pactl -f json list sinks 2>/dev/null || printf '[]'; printf ',\"sources\":'; pactl -f json list sources 2>/dev/null || printf '[]'; printf ',\"sinkInputs\":'; pactl -f json list sink-inputs 2>/dev/null || printf '[]'; printf ',\"sourceOutputs\":'; pactl -f json list source-outputs 2>/dev/null || printf '[]'; printf '}'"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -671,6 +698,9 @@ Singleton {
                         };
                         if (isMonitor) {
                             const targetSink = monOf || sname.replace(/\.monitor$/, "");
+                            const targetPorts = nextSinkMeta[targetSink]?.ports;
+                            if (Array.isArray(targetPorts) && targetPorts.length > 0 && targetSink !== root.sink?.name && !targetPorts.some(p => p.availability !== "not available"))
+                                continue;
                             const vols = Object.values(src.volume ?? {});
                             const pctStr = vols.length > 0 ? String(vols[0].value_percent ?? "100%") : "100%";
                             const pct = Math.max(0, (parseInt(pctStr, 10) || 0) / 100);
@@ -721,6 +751,7 @@ Singleton {
                         root.sinkMeta = nextSinkMeta;
                     if (JSON.stringify(nextSourceMeta) !== JSON.stringify(root.sourceMeta))
                         root.sourceMeta = nextSourceMeta;
+                    root.applyAvailableNodes();
                     if (JSON.stringify(nextMonitors) !== JSON.stringify(root.monitorSources))
                         root.monitorSources = nextMonitors;
                     if (JSON.stringify(nextSinkInputs) !== JSON.stringify(root.sinkInputMeta))
@@ -730,6 +761,22 @@ Singleton {
                 } catch (e) {
                     console.warn("Audio: failed to parse pactl snapshot:", e);
                 }
+            }
+        }
+    }
+
+    Process {
+        id: pactlSubProc
+
+        running: root.cardsUsers > 0
+        command: ["pactl", "subscribe"]
+        environment: ({
+                LC_ALL: "C.UTF-8"
+            })
+        stdout: SplitParser {
+            onRead: line => {
+                if (/^Event '(?:new|remove|change)' on (?:card|sink|source) #/.test(line))
+                    cardsRefreshTimer.restart();
             }
         }
     }
