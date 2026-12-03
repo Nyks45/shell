@@ -15,6 +15,8 @@ Singleton {
     property var request: null
     readonly property bool active: !!request
     readonly property bool interactive: !!request && request.kind !== "displayPasskey" && request.kind !== "displayPin"
+    property BluetoothAdapter _pendingEnableAdapter: null
+    property int _enableRetries: 0
 
     // Focused Nexus window can host the prompt inline; otherwise BluetoothAgentOverlay shows it.
     property list<Item> hosts: []
@@ -23,6 +25,26 @@ Singleton {
 
     // Never register an agent on the real system D-Bus in test sessions (private-test).
     readonly property bool testSession: Quickshell.env("CAELESTIA_POLKIT_DEMO") === "1"
+
+    function setAdapterEnabled(adapter: BluetoothAdapter, enable: bool): void {
+        if (!adapter)
+            return;
+        if (!enable) {
+            _pendingEnableAdapter = null;
+            unblockRetryTimer.stop();
+            adapter.enabled = false;
+            return;
+        }
+        if (adapter.state === BluetoothAdapterState.Blocked) {
+            _pendingEnableAdapter = adapter;
+            _enableRetries = 0;
+            unblockRetryTimer.stop();
+            if (!rfkillUnblockProc.running)
+                rfkillUnblockProc.running = true;
+            return;
+        }
+        adapter.enabled = true;
+    }
 
     function addHost(item: Item): void {
         if (!hosts.includes(item))
@@ -158,6 +180,46 @@ Singleton {
         interval: 5000
         onTriggered: if (!root.testSession)
             agentProc.running = true
+    }
+
+    Process {
+        id: rfkillUnblockProc
+
+        command: ["rfkill", "unblock", "bluetooth"]
+        onExited: code => {
+            if (code !== 0 || !root._pendingEnableAdapter) {
+                root._pendingEnableAdapter = null;
+                return;
+            }
+            if (root._pendingEnableAdapter.state !== BluetoothAdapterState.Blocked) {
+                root._pendingEnableAdapter.enabled = true;
+                root._pendingEnableAdapter = null;
+            } else {
+                root._enableRetries = 0;
+                unblockRetryTimer.start();
+            }
+        }
+    }
+
+    Timer {
+        id: unblockRetryTimer
+
+        interval: 150
+        repeat: true
+        onTriggered: {
+            const a = root._pendingEnableAdapter;
+            if (!a || a.enabled || root._enableRetries >= 15) {
+                root._pendingEnableAdapter = null;
+                stop();
+                return;
+            }
+            root._enableRetries++;
+            if (a.state !== BluetoothAdapterState.Blocked) {
+                a.enabled = true;
+                root._pendingEnableAdapter = null;
+                stop();
+            }
+        }
     }
 
     IpcHandler {

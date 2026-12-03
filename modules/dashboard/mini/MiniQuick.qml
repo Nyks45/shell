@@ -146,6 +146,7 @@ Item {
             clip: true
 
             WheelHandler {
+                enabled: root.fixedPane < 0
                 acceptedDevices: PointerDevice.TouchPad
                 orientation: Qt.Horizontal
                 onWheel: event => {
@@ -157,7 +158,7 @@ Item {
             }
 
             Row {
-                x: -root.pane * parent.width
+                x: root.fixedPane >= 0 ? 0 : -root.pane * parent.width
                 height: parent.height
 
                 Behavior on x {
@@ -217,7 +218,7 @@ Item {
                                 onToggled: {
                                     const a = Bluetooth.defaultAdapter;
                                     if (a)
-                                        a.enabled = !a.enabled;
+                                        BluetoothAgent.setAdapterEnabled(a, !a.enabled);
                                 }
                                 onExpand: detail.open("bluetooth", btTile)
                             }
