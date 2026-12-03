@@ -28,8 +28,8 @@ ColumnLayout {
         void repeater.count;
         let h = 0, n = 0;
         for (let i = 0; i < repeater.count; i++) {
-            const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.implicitHeight > 0) {
+            const it = repeater.itemAt(i) as EntryWrapper;
+            if (it && !it.isSpacer && it.implicitHeight > 0) {
                 h += it.implicitHeight;
                 n++;
             }
@@ -41,8 +41,8 @@ ColumnLayout {
     readonly property real pillTop: {
         void repeater.count;
         for (let i = 0; i < repeater.count; i++) {
-            const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.implicitHeight > 0)
+            const it = repeater.itemAt(i) as EntryWrapper;
+            if (it && !it.isSpacer && it.implicitHeight > 0)
                 return it.y - vPadding;
         }
         return height / 2;
@@ -50,8 +50,8 @@ ColumnLayout {
     readonly property real pillBottom: {
         void repeater.count;
         for (let i = repeater.count - 1; i >= 0; i--) {
-            const it = repeater.itemAt(i) as Item;
-            if (it && it.entryId !== "spacer" && it.implicitHeight > 0)
+            const it = repeater.itemAt(i) as EntryWrapper;
+            if (it && !it.isSpacer && it.implicitHeight > 0)
                 return it.y + it.height + vPadding;
         }
         return height / 2;
@@ -135,25 +135,14 @@ ColumnLayout {
         for (const id of known)
             if (!seen[id])
                 order.push(id);
+        const hasTray = SystemTray.items.values.some(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id)) || LiveWallpaper.setting("showTrayIcon", false);
         const items = [];
         for (const id of order)
-            if (id !== "tray" || SystemTray.items.values.length > 0 || LiveWallpaper.setting("showTrayIcon", false))
-                items.push({
-                    id
-                });
+            if (id !== "tray" || hasTray)
+                items.push(id);
         if (items.length === 0)
-            items.push({
-                id: "logo"
-            });
-        return [
-            {
-                id: "spacer"
-            },
-            ...items,
-            {
-                id: "spacer"
-            }
-        ];
+            items.push("logo");
+        return ["spacer-top", ...items, "spacer-bottom"];
     }
 
     spacing: Tokens.spacing.medium
@@ -166,14 +155,19 @@ ColumnLayout {
         }
 
         DelegateChooser {
-            role: "id"
+            role: "modelData"
 
             DelegateChoice {
-                roleValue: "spacer"
+                roleValue: "spacer-top"
                 delegate: EntryWrapper {
                     // (the pill's first spacer sets its height on the edge)
-                    Layout.fillHeight: index !== 0
-                    Layout.preferredHeight: index === 0 ? Math.max(0, root.pillLead) : -1
+                    Layout.preferredHeight: Math.max(0, root.pillLead)
+                }
+            }
+            DelegateChoice {
+                roleValue: "spacer-bottom"
+                delegate: EntryWrapper {
+                    Layout.fillHeight: true
                 }
             }
             DelegateChoice {
@@ -206,10 +200,11 @@ ColumnLayout {
     }
 
     component EntryWrapper: Item {
-        required property var modelData
+        required property string modelData
         required property int index
         default property Item item
-        readonly property string entryId: modelData.id
+        readonly property string entryId: modelData
+        readonly property bool isSpacer: entryId === "spacer-top" || entryId === "spacer-bottom"
 
         Layout.topMargin: index === 0 ? root.vPadding : 0
         Layout.bottomMargin: index === repeater.count - 1 ? root.vPadding : 0
@@ -218,7 +213,7 @@ ColumnLayout {
         implicitWidth: item?.implicitWidth ?? 0
         implicitHeight: item?.implicitHeight ?? 0
         // An empty entry (no apps open, an empty tray) takes no gap either
-        visible: entryId === "spacer" || implicitHeight > 0
+        visible: isSpacer || implicitHeight > 0
 
         children: item
     }
