@@ -15,6 +15,8 @@ Singleton {
     property string previousSinkName: ""
     property string previousSourceName: ""
 
+    property list<PwNode> _allSinks: []
+    property list<PwNode> _allSources: []
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
@@ -40,7 +42,8 @@ Singleton {
     property var sourceMeta: ({})
     property var sinkInputMeta: ({})
     property var sourceOutputMeta: ({})
-    property var monitorSources: []
+    property var _allMonitorSources: []
+    readonly property var monitorSources: _allMonitorSources.filter(m => isNodeAvailable(m.sinkName, sinkMeta, sink?.name))
     property var _pendingMonVol: ({})
     property int _mutationGen: 0
     // Pages showing the cards (openCards/closeCards): only then are they read
@@ -296,7 +299,7 @@ Singleton {
     function setMonitorMuted(sourceName: string, muted: bool): void {
         if (!sourceName)
             return;
-        monitorSources = (monitorSources ?? []).map(m => m.name === sourceName ? Object.assign({}, m, {
+        _allMonitorSources = _allMonitorSources.map(m => m.name === sourceName ? Object.assign({}, m, {
                 mute: !!muted
             }) : m);
         runPactlAction(["set-source-mute", sourceName, muted ? "1" : "0"]);
@@ -308,7 +311,7 @@ Singleton {
         const maxVol = Math.max(1, GlobalConfig.services.maxVolume);
         const clamped = Math.max(0, Math.min(maxVol, newVolume));
         const pct = Math.round(clamped * 100);
-        monitorSources = (monitorSources ?? []).map(m => m.name === sourceName ? Object.assign({}, m, {
+        _allMonitorSources = _allMonitorSources.map(m => m.name === sourceName ? Object.assign({}, m, {
                 volume: clamped,
                 mute: false
             }) : m);
@@ -454,6 +457,21 @@ Singleton {
         setProfileProc.running = true;
     }
 
+    function isNodeAvailable(name: string, metaMap: var, defaultName: var): bool {
+        const ports = metaMap[name]?.ports;
+        return name === defaultName || !ports?.length || ports.some(p => p.availability !== "not available");
+    }
+
+    function applyAvailableNodes(): void {
+        const sinks = root._allSinks.filter(n => n && isNodeAvailable(n.name, root.sinkMeta, root.sink?.name));
+        const sources = root._allSources.filter(n => n && isNodeAvailable(n.name, root.sourceMeta, root.source?.name));
+        // Replacing an unchanged list rebuilds the mixer rows and closes open menus.
+        if (sinks.length !== root.sinks.length || sinks.some((n, i) => n !== root.sinks[i]))
+            root.sinks = sinks;
+        if (sources.length !== root.sources.length || sources.some((n, i) => n !== root.sources[i]))
+            root.sources = sources;
+    }
+
     function refreshNodes(): void {
         const newSinks = [];
         const newSources = [];
@@ -476,13 +494,17 @@ Singleton {
             }
         }
 
-        root.sinks = newSinks;
-        root.sources = newSources;
+        root._allSinks = newSinks;
+        root._allSources = newSources;
+        applyAvailableNodes();
         root.streams = newStreams;
         root.recordingStreams = newRec;
+        if (newSinks.some(n => !(n.name in root.sinkMeta)) || newSources.some(n => !(n.name in root.sourceMeta)))
+            cardsRefreshTimer.restart();
     }
 
     onSinkChanged: {
+        applyAvailableNodes();
         if (!sink?.ready)
             return;
 
@@ -495,6 +517,7 @@ Singleton {
     }
 
     onSourceChanged: {
+        applyAvailableNodes();
         if (!source?.ready)
             return;
 
@@ -510,6 +533,7 @@ Singleton {
     // lazily-loaded singleton is created, so onValuesChanged would never fire.
     Component.onCompleted: {
         refreshNodes();
+        refreshCards();
         previousSinkName = sink?.description || sink?.name || Tr.trCtx("Unknown device", "unknown audio device");
         previousSourceName = source?.description || source?.name || Tr.trCtx("Unknown device", "unknown audio device");
     }
@@ -549,6 +573,9 @@ Singleton {
 
         property int capturedGen: 0
 
+        environment: ({
+                LC_ALL: "C.UTF-8"
+            })
         command: ["sh", "-c", "printf '{\"cards\":'; pactl -f json list cards 2>/dev/null || printf '[]'; printf ',\"sinks\":'; pactl -f json list sinks 2>/dev/null || printf '[]'; printf ',\"sources\":'; pactl -f json list sources 2>/dev/null || printf '[]'; printf ',\"sinkInputs\":'; pactl -f json list sink-inputs 2>/dev/null || printf '[]'; printf ',\"sourceOutputs\":'; pactl -f json list source-outputs 2>/dev/null || printf '[]'; printf '}'"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -721,8 +748,9 @@ Singleton {
                         root.sinkMeta = nextSinkMeta;
                     if (JSON.stringify(nextSourceMeta) !== JSON.stringify(root.sourceMeta))
                         root.sourceMeta = nextSourceMeta;
-                    if (JSON.stringify(nextMonitors) !== JSON.stringify(root.monitorSources))
-                        root.monitorSources = nextMonitors;
+                    root.applyAvailableNodes();
+                    if (JSON.stringify(nextMonitors) !== JSON.stringify(root._allMonitorSources))
+                        root._allMonitorSources = nextMonitors;
                     if (JSON.stringify(nextSinkInputs) !== JSON.stringify(root.sinkInputMeta))
                         root.sinkInputMeta = nextSinkInputs;
                     if (JSON.stringify(nextSourceOutputs) !== JSON.stringify(root.sourceOutputMeta))
@@ -730,6 +758,22 @@ Singleton {
                 } catch (e) {
                     console.warn("Audio: failed to parse pactl snapshot:", e);
                 }
+            }
+        }
+    }
+
+    Process {
+        id: pactlSubProc
+
+        running: root.cardsUsers > 0
+        command: ["pactl", "subscribe"]
+        environment: ({
+                LC_ALL: "C.UTF-8"
+            })
+        stdout: SplitParser {
+            onRead: line => {
+                if (/^Event '(?:new|remove|change)' on (?:card|sink|source) #/.test(line))
+                    cardsRefreshTimer.restart();
             }
         }
     }
