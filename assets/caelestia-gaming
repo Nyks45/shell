@@ -2336,14 +2336,62 @@ def c_mfg_fetch(args):
     if zname not in sums or "MFGUnlocker.dll" not in sums:
         sys.exit("no checksum published for it: not downloaded")
     s = mfg_state()
-    os.makedirs(MFG_DIR, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="mfg-", dir=MFG_DIR) as tmp:
+    dest = os.path.join(MFG_DIR, tag)
+    dll = os.path.join(dest, "MFGUnlocker.dll")
+    checksum = sums["MFGUnlocker.dll"]
+    cached = os.path.isfile(dll) and sha256(dll) == checksum
+    if not cached:
+        os.makedirs(dest, exist_ok=True)
+        download_mfg(assets[zname], sums[zname], dll, checksum)
+        print(f"Checksum OK: MFG Unlocker {tag}", flush=True)
+
+    old = s.get("tag")
+    state_changed = old != tag or s.get("sha256") != checksum
+    s["tag"], s["sha256"] = tag, checksum
+    updated = skipped = 0
+    for key, inst in s["games"].items():
+        p = os.path.join(inst["dir"], inst["name"])
+        if not os.path.isfile(p) or os.path.islink(p):
+            skipped += 1
+            continue
+        current = sha256(p)
+        if current != checksum:
+            if current != inst.get("sha256"):
+                skipped += 1
+                continue
+            with tempfile.NamedTemporaryFile(prefix=".mfg-", dir=inst["dir"], delete_on_close=False) as tmp:
+                shutil.copyfile(dll, tmp.name)
+                shutil.copymode(p, tmp.name)
+                os.replace(tmp.name, p)
+            updated += 1
+            print(f"Updated in {key}", flush=True)
+        if inst.get("tag") != tag or inst.get("sha256") != checksum:
+            inst["tag"], inst["sha256"] = tag, checksum
+            state_changed = True
+    if state_changed:
+        mfg_save(s)
+    if old and old != tag and not any(i.get("tag") == old for i in s["games"].values()):
+        shutil.rmtree(os.path.join(MFG_DIR, old), ignore_errors=True)
+    if updated:
+        summary = f"MFG Unlocker {tag} updated in {updated} {'game' if updated == 1 else 'games'}."
+    elif cached:
+        summary = f"MFG Unlocker {tag} is up to date."
+    else:
+        summary = f"MFG Unlocker {tag} is ready."
+    if skipped:
+        summary += f" {skipped} missing or modified {'game copy was' if skipped == 1 else 'game copies were'} left unchanged."
+    print(summary, flush=True)
+
+
+def download_mfg(asset, archive_checksum, destination, dll_checksum):
+    zname = asset["name"]
+    with tempfile.TemporaryDirectory(prefix="mfg-", dir=os.path.dirname(destination)) as tmp:
         arch = os.path.join(tmp, zname)
-        print(f"Downloading {zname} ({assets[zname]['size'] // 1048576} MB)", flush=True)
-        req = urllib.request.Request(assets[zname]["browser_download_url"], headers={"User-Agent": UA})
+        print(f"Downloading {zname} ({asset['size'] // 1048576} MB)", flush=True)
+        req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=60) as r, open(arch, "wb") as f:
             shutil.copyfileobj(r, f)
-        if sha256(arch) != sums[zname]:
+        if sha256(arch) != archive_checksum:
             sys.exit("the download doesn't match its checksum: not used")
         import zipfile
         with zipfile.ZipFile(arch) as z:
@@ -2353,24 +2401,9 @@ def c_mfg_fetch(args):
             dll = os.path.join(tmp, "MFGUnlocker.dll")
             with z.open(member) as src, open(dll, "wb") as dst:
                 shutil.copyfileobj(src, dst)
-        if sha256(dll) != sums["MFGUnlocker.dll"]:
+        if sha256(dll) != dll_checksum:
             sys.exit("the DLL doesn't match its checksum: not used")
-        dest = os.path.join(MFG_DIR, tag)
-        os.makedirs(dest, exist_ok=True)
-        os.replace(dll, os.path.join(dest, "MFGUnlocker.dll"))
-    print(f"Checksum OK: MFG Unlocker {tag}", flush=True)
-    old = s.get("tag")
-    s["tag"], s["sha256"] = tag, sums["MFGUnlocker.dll"]
-    # Games that have it get the new one (only where the file is still the one put there)
-    for key, inst in s["games"].items():
-        p = os.path.join(inst["dir"], inst["name"])
-        if os.path.exists(p) and sha256(p) == inst.get("sha256"):
-            shutil.copyfile(os.path.join(MFG_DIR, tag, "MFGUnlocker.dll"), p)
-            inst["sha256"], inst["tag"] = s["sha256"], tag
-            print(f"Updated in {key}", flush=True)
-    mfg_save(s)
-    if old and old != tag and not any(i.get("tag") == old for i in s["games"].values()):
-        shutil.rmtree(os.path.join(MFG_DIR, old), ignore_errors=True)
+        os.replace(dll, destination)
 
 
 def c_mfg_set(args):

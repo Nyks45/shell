@@ -23,7 +23,9 @@ PageBase {
     property var mfg: null
     readonly property var values: env?.values ?? {}
     property bool changed
-    readonly property string mfgFetchWhat: Tr.tr("Download MFG Unlocker")
+    property string mfgResult
+    property bool mfgFailed
+    readonly property string mfgFetchWhat: Tr.tr("Check for an MFG Unlocker update")
     readonly property bool mfgFetching: Admin.jobs.some(j => j.what === mfgFetchWhat)
     readonly property var mfgModes: [["follow", Tr.tr("Follow game")], ["2", "2x"], ["3", "3x"], ["4", "4x"]]
 
@@ -43,6 +45,15 @@ PageBase {
     function setVar(key: string, value: string): void {
         changed = true;
         Admin.exec([`${Paths.libdir}/caelestia-gaming`, "env-set", key, value], Tr.tr("Change a game option"), () => root.load());
+    }
+
+    function fetchMfg(): void {
+        mfgResult = "";
+        Admin.exec([`${Paths.libdir}/caelestia-gaming`, "mfg-fetch"], mfgFetchWhat, (ok, output) => {
+            root.mfgFailed = !ok;
+            root.mfgResult = output.trim().split("\n").pop() || Tr.tr("The update check did not finish.");
+            root.load();
+        });
     }
 
     function isOn(o: var): bool {
@@ -165,13 +176,22 @@ PageBase {
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.label.small
                     }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: root.mfgFetching || !!root.mfgResult
+                        text: root.mfgFetching ? Admin.latestLineOf(root.mfgFetchWhat) || Tr.tr("Checking for updates…") : root.mfgResult
+                        wrapMode: Text.WordWrap
+                        color: !root.mfgFetching && root.mfgFailed ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.label.small
+                    }
                 }
 
                 TextButton {
                     enabled: !root.mfgFetching
-                    text: root.mfgFetching ? Tr.tr("Downloading…") : root.mfg?.tag ? Tr.tr("Update") : Tr.tr("Download")
+                    text: root.mfgFetching ? Tr.tr("Checking…") : root.mfg?.tag ? Tr.tr("Check for updates") : Tr.tr("Download")
                     type: root.mfg?.tag ? TextButton.Tonal : TextButton.Filled
-                    onClicked: Admin.exec([`${Paths.libdir}/caelestia-gaming`, "mfg-fetch"], root.mfgFetchWhat, () => root.load())
+                    onClicked: root.fetchMfg()
                 }
             }
         }
