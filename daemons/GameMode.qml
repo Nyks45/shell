@@ -6,9 +6,43 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.State
 import qs.services
+import qs.utils
 
 Scope {
     id: root
+
+    property bool gameRunning: false
+    property bool enabledAutomatically: false
+
+    readonly property string gameWindows: {
+        const pids = new Set();
+        for (const toplevel of Hypr.toplevels.values) {
+            const window = toplevel.lastIpcObject;
+            if (!window?.mapped)
+                continue;
+            const appClass = window.class ?? "";
+            if (window.tags?.some(tag => tag === "game" || tag === "game*")
+                || /^(?:steam_app_(?:[0-9]+|default)|gamescope)$/i.test(appClass))
+                return "game";
+            // Faugus can start the Steam client with its own launch environment.
+            if (window.pid > 0 && !/^steam(?:webhelper)?$/i.test(appClass))
+                pids.add(window.pid);
+        }
+        return Array.from(pids).sort((a, b) => a - b).join(",");
+    }
+
+    function updateGameSession(running: bool): void {
+        if (gameRunning === running)
+            return;
+        gameRunning = running;
+        if (running && !RuntimeState.gameMode) {
+            enabledAutomatically = true;
+            RuntimeState.gameMode = true;
+        } else if (!running && enabledAutomatically) {
+            enabledAutomatically = false;
+            RuntimeState.gameMode = false;
+        }
+    }
 
     function applyGameMode(): void {
         Hypr.extras.applyOptions({
@@ -35,10 +69,47 @@ Scope {
         }
     }
 
-    Component.onCompleted: syncState(false)
+    onGameWindowsChanged: gameWindowTimer.restart()
+
+    Component.onCompleted: {
+        syncState(false);
+        gameWindowTimer.restart();
+    }
+
+    Timer {
+        id: gameWindowTimer
+
+        interval: 150
+        onTriggered: {
+            if (root.gameWindows === "game" || !root.gameWindows) {
+                root.updateGameSession(root.gameWindows === "game");
+            } else if (gameWindowProbe.running) {
+                restart();
+            } else {
+                gameWindowProbe.windows = root.gameWindows;
+                gameWindowProbe.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: gameWindowProbe
+
+        property string windows
+
+        command: [`${Paths.libdir}/caelestia-gaming`, "game-windows", ...windows.split(",")]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (gameWindowProbe.windows === root.gameWindows)
+                    root.updateGameSession(text.trim() === "true");
+            }
+        }
+    }
 
     Connections {
         function onGameModeChanged(): void {
+            if (!RuntimeState.gameMode)
+                root.enabledAutomatically = false;
             root.syncState(true);
         }
 

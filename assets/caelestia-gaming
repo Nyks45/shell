@@ -17,6 +17,7 @@
     caelestia-gaming game-set                  one game's Proton, options, overlay (JSON on stdin)
     caelestia-gaming game-add                  add a game to Steam (non-Steam game), Faugus or Lutris (JSON on stdin)
     caelestia-gaming game-remove KEY           take an added game off its launcher's list (files kept)
+    caelestia-gaming game-windows PID ...      whether any of these windows' processes was launched as a game
     caelestia-gaming mfg                       DLSS multi frame generation unlock: downloaded version, mode, games with DLSS FG
     caelestia-gaming mfg-fetch                 download the newest MFG Unlocker (checksum checked); updates installed copies
     caelestia-gaming mfg-set KEY on|off        put it next to a game's exe (with the Wine DLL override), or take it away
@@ -1949,6 +1950,26 @@ def c_runtimes(args):
          "games": [s for s in (runtimes_status(g) for g in games) if s]})
 
 
+def c_game_windows(args):
+    for pid in args:
+        if not re.fullmatch(r"[1-9][0-9]*", pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as proc:
+                env = dict(entry.split(b"=", 1) for entry in proc.read().split(b"\0") if b"=" in entry)
+        except OSError:
+            continue
+        app_id = env.get(b"SteamAppId", b"")
+        if ((app_id.isdigit() and app_id.lstrip(b"0"))
+                or env.get(b"LUTRIS_GAME_UUID")
+                or env.get(b"UMU_ID", b"").startswith(b"umu-")
+                or env.get(b"FAUGUSID")
+                or (env.get(b"HEROIC_APP_NAME") and env.get(b"HEROIC_APP_RUNNER"))):
+            out(True)
+            return
+    out(False)
+
+
 def prefix_in_use(p):
     """A process of the game (or its launcher's wine) running in this prefix."""
     targets = {os.path.realpath(p["pfx"]), os.path.realpath(p["compat"])}
@@ -2524,6 +2545,7 @@ COMMANDS = {"game-log": c_game_log, "game-logs-collect": c_game_logs_collect, "g
             "install": c_install, "remove": c_remove, "set-default": c_set_default, "mangohud": c_mangohud,
             "mangohud-set": c_mangohud_set, "scx": c_scx, "library": c_library,
             "library-stamp": c_library_stamp, "game-set": c_game_set, "game-add": c_game_add, "game-remove": c_game_remove,
+            "game-windows": c_game_windows,
             "runtimes": c_runtimes, "runtimes-install": c_runtimes_install}
 
 
