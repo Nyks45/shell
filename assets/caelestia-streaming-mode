@@ -826,6 +826,28 @@ def cmd_headless_run():
     old_termios = None
     sleep_srv = None
 
+    def close_console():
+        nonlocal tty_fd, old_termios
+        if tty_fd is None:
+            return
+        if old_termios is not None:
+            try:
+                termios.tcsetattr(tty_fd, termios.TCSANOW, old_termios)
+            except termios.error:
+                pass
+        os.close(tty_fd)
+        tty_fd = None
+        old_termios = None
+
+    def open_console():
+        nonlocal tty_fd, old_termios
+        try:
+            tty_fd = os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            old_termios = termios.tcgetattr(tty_fd)
+            tty.setcbreak(tty_fd, termios.TCSAFLUSH)
+        except (OSError, termios.error):
+            close_console()
+
     try:
         write_json_atomic(STATE_FILE, state, mode=0o644)
 
@@ -865,18 +887,7 @@ def cmd_headless_run():
 
         run_cmd("chvt", "1")
         blank_display(backlights)
-
-        try:
-            tty_fd = os.open("/dev/tty1", os.O_RDWR | os.O_NOCTTY)
-        except OSError:
-            tty_fd = sys.stdin.fileno() if sys.stdin.isatty() else None
-
-        if tty_fd is not None and os.isatty(tty_fd):
-            old_termios = termios.tcgetattr(tty_fd)
-            tty.setcbreak(tty_fd)
-            attrs = termios.tcgetattr(tty_fd)
-            attrs[3] &= ~termios.ECHO
-            termios.tcsetattr(tty_fd, termios.TCSANOW, attrs)
+        open_console()
 
         screen_on = False
         last_active = time.monotonic()
@@ -887,9 +898,31 @@ def cmd_headless_run():
             nonlocal screen_on, last_active, prev_bytes, prev_mtimes
             enable_wowlan()
             blank_display(backlights)
-            run_cmd("systemctl", "suspend", "--ignore-inhibitors")
-            # Resumed via Wake-on-LAN (or power button): stay in Headless Streaming Mode
+            screen_on = False
+            res = run_cmd("systemctl", "suspend", "--ignore-inhibitors")
+            if res.returncode != 0:
+                sys.stderr.write(res.stderr or "could not suspend in streaming mode\n")
+                last_active = time.monotonic()
+                return
+
+            # systemctl returns once logind accepts the request, before the sleep cycle ends.
+            while not stop_flag:
+                res = run_cmd(
+                    "busctl", "--timeout=2s", "get-property", "org.freedesktop.login1",
+                    "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PreparingForSleep",
+                )
+                if res.returncode != 0:
+                    sys.stderr.write(res.stderr or "could not check streaming mode sleep state\n")
+                    break
+                if res.stdout.strip() == "b false":
+                    break
+                time.sleep(0.25)
+            if stop_flag:
+                return
+
             blank_display(backlights)
+            close_console()
+            open_console()  # Discard input queued during wake and refresh the VT handle.
             set_power_profile("power-saver")
             apply_charge_limit(charge_limit)
             apply_power_tweaks(power_tweaks, include_gpu=True)
@@ -898,7 +931,6 @@ def cmd_headless_run():
             last_active = time.monotonic()
             prev_bytes = read_net_bytes()
             prev_mtimes = read_holyarrs_state_mtimes(user)
-            screen_on = False
 
         while not stop_flag:
             watch_fds = [wake_r] + ([tty_fd] if tty_fd is not None else []) + ([sleep_srv.fileno()] if sleep_srv is not None else [])
@@ -906,6 +938,8 @@ def cmd_headless_run():
                 timeout = 15.0
             elif auto_sleep_min > 0:
                 timeout = 30.0
+            elif tty_fd is None:
+                timeout = 5.0
             else:
                 timeout = None
 
@@ -952,6 +986,8 @@ def cmd_headless_run():
                 continue
 
             if not readable:
+                if tty_fd is None:
+                    open_console()
                 if screen_on:
                     blank_display(backlights)
                     screen_on = False
@@ -966,9 +1002,15 @@ def cmd_headless_run():
             if tty_fd is not None and tty_fd in readable:
                 try:
                     data = os.read(tty_fd, 64)
+                except BlockingIOError:
+                    continue
                 except OSError:
-                    break
+                    data = b""
                 if not data:
+                    sys.stderr.write("streaming mode console disconnected; waiting to reopen VT1\n")
+                    close_console()
+                    blank_display(backlights)
+                    screen_on = False
                     continue
                 last_active = time.monotonic()
                 if not screen_on:
@@ -977,6 +1019,7 @@ def cmd_headless_run():
                     screen_on = True
                 else:
                     if b"\r" in data or b"\n" in data:
+                        sys.stderr.write("streaming mode exit requested from VT1\n")
                         break
                     if b"s" in data or b"S" in data:
                         do_suspend_and_resume()
@@ -986,16 +1029,7 @@ def cmd_headless_run():
                     else:
                         render_vt_status(tty_fd, user, auto_sleep_min, time.monotonic() - last_active)
     finally:
-        if tty_fd is not None and old_termios is not None:
-            try:
-                termios.tcsetattr(tty_fd, termios.TCSADRAIN, old_termios)
-            except OSError:
-                pass
-        if tty_fd is not None and tty_fd != sys.stdin.fileno():
-            try:
-                os.close(tty_fd)
-            except OSError:
-                pass
+        close_console()
 
         for fd in (wake_r, wake_w):
             try:
