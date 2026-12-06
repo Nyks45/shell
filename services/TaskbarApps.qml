@@ -27,6 +27,30 @@ Singleton {
             next: 0,
             keys: {}
         })
+    readonly property var _entryCache: ({})
+
+    function clearEntryCache(): void {
+        for (const k of Object.keys(_entryCache))
+            delete _entryCache[k];
+    }
+
+    function lookupEntry(cls: string): DesktopEntry {
+        if (!cls)
+            return null;
+        if (Object.prototype.hasOwnProperty.call(_entryCache, cls))
+            return _entryCache[cls];
+        const entry = DesktopEntries.heuristicLookup(cls) ?? null;
+        _entryCache[cls] = entry;
+        return entry;
+    }
+
+    Connections {
+        function onValuesChanged(): void {
+            root.clearEntryCache();
+        }
+
+        target: DesktopEntries.applications
+    }
 
     function isPinned(id: string): bool {
         return pinned.includes(id);
@@ -51,7 +75,7 @@ Singleton {
     // (some X11 programs) is an app of its own.
     function keyFor(t: HyprlandToplevel): string {
         const cls = t.lastIpcObject.class ?? "";
-        return cls ? DesktopEntries.heuristicLookup(cls)?.id ?? cls : `window:${t.address}`;
+        return cls ? lookupEntry(cls)?.id ?? cls : `window:${t.address}`;
     }
 
     function appsFor(wsId: int, withPinned: bool): var {
@@ -61,8 +85,8 @@ Singleton {
         const shown = Hypr.toplevels.values.filter(t => t.workspace?.id === wsId && t.lastIpcObject.mapped && !(t.lastIpcObject.tags?.some(tag => ignored.includes(tag.replace(/\*$/, ""))) ?? false));
         for (const t of shown) {
             const cls = t.lastIpcObject.class ?? "";
-            const entry = cls ? DesktopEntries.heuristicLookup(cls) : null;
-            const key = keyFor(t);
+            const entry = lookupEntry(cls);
+            const key = cls ? entry?.id ?? cls : `window:${t.address}`;
             if (!groups.has(key))
                 groups.set(key, {
                     key: key,
@@ -137,7 +161,7 @@ Singleton {
     }
 
     function launch(app: var): void {
-        const entry = app?.entry ?? (app?.cls ? DesktopEntries.heuristicLookup(app.cls) : null);
+        const entry = app?.entry ?? lookupEntry(app?.cls ?? "");
         if (!entry)
             return;
         if (entry.runInTerminal)

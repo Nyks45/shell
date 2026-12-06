@@ -2,10 +2,11 @@
 
 #include <qfuture.h>
 #include <qfuturewatcher.h>
+#include <qhash.h>
+#include <qlist.h>
 #include <qobject.h>
 #include <qpointer.h>
 #include <qqmlintegration.h>
-#include <qhash.h>
 #include <qquickitem.h>
 #include <qquickitemgrabresult.h>
 
@@ -29,6 +30,7 @@ class ImageAnalyser : public QObject {
 
 public:
     explicit ImageAnalyser(QObject* parent = nullptr);
+    ~ImageAnalyser() override;
 
     [[nodiscard]] QString source() const;
     void setSource(const QString& source);
@@ -81,6 +83,8 @@ private:
     QSharedPointer<const QQuickItemGrabResult> m_grab;
     QString m_grabKey;
     bool m_grabDone = true;
+    bool m_grabInFlight = false;
+    bool m_grabQueued = false;
     bool m_updateQueued = false;
     int m_blankRetries = 0;
 
@@ -92,9 +96,15 @@ private:
 
     void update();
     void requestUpdateNow();
+    void enqueueGrab();
+    void finishInFlightGrab();
+    void startItemGrab(const QString& key);
     [[nodiscard]] QString fullKey() const;
     void applyResult(const AnalyseResult& result);
     static QHash<QString, AnalyseResult>& cache();
+    static QList<QPointer<ImageAnalyser>>& grabQueue();
+    static int& activeGrabCount();
+    static void flushGrabQueue();
     static void analyse(QPromise<AnalyseResult>& promise, const QImage& image, int rescaleSize);
 };
 

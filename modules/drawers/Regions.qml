@@ -35,22 +35,20 @@ Region {
         intersection: Intersection.Subtract
     }
 
-    // The pill itself, as big as it's drawn at the moment (it grows from its middle), with the
-    // edge beside it; with one of its menus open, the gap to that menu too, along the menu's height
+    // The pill itself, settled at its full bounds while open (avoids 60 Hz set_input_region
+    // commits during reveal); with one of its menus open, the gap to that menu too
     Region {
-        readonly property real fullH: Math.max(0, root.bar.pillBottom - root.bar.pillTop)
-        readonly property real r: Math.min(1, Math.max(0, root.bar.reveal))
-        readonly property real grow: (0.45 + 0.55 * r) * Math.min(1, r / 0.25)
+        readonly property bool open: root.bar.reveal > 0.002
         readonly property bool menu: root.panels.popouts.hasCurrent && root.panels.popoutsWrapper.width > 1
         readonly property real menuTop: root.panels.popoutsWrapper.y + root.borderThickness
         readonly property real menuBottom: menuTop + root.panels.popoutsWrapper.height
-        readonly property real top: root.bar.pillTop + fullH * (1 - grow) / 2
-        readonly property real bottom: top + fullH * grow
+        readonly property real top: root.bar.pillTop
+        readonly property real bottom: root.bar.pillBottom
 
         x: 0
         y: menu ? Math.min(top, menuTop) : top
-        width: root.bar.reveal > 0.002 ? (menu ? root.bar.implicitWidth : root.bar.pillX + root.bar.contentWidth * (0.5 + grow / 2)) : 0
-        height: root.bar.reveal > 0.002 ? (menu ? Math.max(bottom, menuBottom) : bottom) - y : 0
+        width: open ? (menu ? root.bar.implicitWidth : root.bar.pillX + root.bar.contentWidth) : 0
+        height: open ? (menu ? Math.max(bottom, menuBottom) : bottom) - y : 0
         intersection: Intersection.Subtract
     }
 
@@ -70,13 +68,13 @@ Region {
         panel: root.panels.launcher
         // (the centred styles: just the island)
         y: root.panels.launcher.centred ? panel.y + root.borderThickness : root.win.height - height
-        height: root.panels.launcher.centred ? panel.height : panel.height * (1 - root.panels.launcher.offsetScale) + root.borderThickness
+        height: root.panels.launcher.centred ? panel.height : (panel.width > 1 ? panel.height + root.borderThickness : 0)
     }
 
     R {
         panel: root.panels.osdWrapper
         x: root.win.width - width
-        width: panel.width * (1 - root.panels.osd.offsetScale) + root.borderThickness
+        width: root.panels.osd.width > 1 ? panel.width + root.borderThickness : 0
     }
 
     R {
@@ -87,7 +85,7 @@ Region {
 
     R {
         panel: root.panels.popoutsWrapper
-        width: panel.width * (1 - root.panels.popoutsWrapper.offsetScale)
+        width: panel.width > 1 ? panel.width : 0
     }
 
     // The taskbar's right-click menu: everything takes input while it's open.

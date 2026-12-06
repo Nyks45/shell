@@ -14,6 +14,7 @@
 namespace {
 
 Q_LOGGING_CATEGORY(lcImageAnalyser, "caelestia.imageanalyser", QtInfoMsg)
+constexpr int k_maxActiveGrabs = 2;
 
 } // namespace
 
@@ -56,10 +57,105 @@ ImageAnalyser::ImageAnalyser(QObject* parent)
     });
 }
 
+ImageAnalyser::~ImageAnalyser() {
+    finishInFlightGrab();
+}
+
 QHash<QString, ImageAnalyser::AnalyseResult>& ImageAnalyser::cache() {
     // GUI thread only (filled in the watcher's finished handler)
     static QHash<QString, AnalyseResult> results;
     return results;
+}
+
+QList<QPointer<ImageAnalyser>>& ImageAnalyser::grabQueue() {
+    static QList<QPointer<ImageAnalyser>> queue;
+    return queue;
+}
+
+int& ImageAnalyser::activeGrabCount() {
+    static int count = 0;
+    return count;
+}
+
+void ImageAnalyser::finishInFlightGrab() {
+    if (!m_grabInFlight) {
+        return;
+    }
+    m_grabInFlight = false;
+    if (activeGrabCount() > 0) {
+        --activeGrabCount();
+    }
+    flushGrabQueue();
+}
+
+void ImageAnalyser::enqueueGrab() {
+    if (m_grabQueued) {
+        return;
+    }
+    m_grabQueued = true;
+    grabQueue().append(QPointer<ImageAnalyser>(this));
+}
+
+void ImageAnalyser::flushGrabQueue() {
+    auto& queue = grabQueue();
+    while (activeGrabCount() < k_maxActiveGrabs && !queue.isEmpty()) {
+        ImageAnalyser* const next = queue.takeFirst().data();
+        if (!next) {
+            continue;
+        }
+        next->m_grabQueued = false;
+        QQuickItem* const item = next->m_sourceItem.data();
+        if (!item || !item->window() || !item->window()->isVisible() ||
+            item->width() <= 0 || item->height() <= 0) {
+            next->requestUpdate();
+            continue;
+        }
+        const QString key = next->fullKey();
+        if (!key.isEmpty()) {
+            const auto it = cache().constFind(key);
+            if (it != cache().constEnd()) {
+                next->applyResult(*it);
+                continue;
+            }
+        }
+        next->startItemGrab(key);
+    }
+}
+
+void ImageAnalyser::startItemGrab(const QString& key) {
+    if (!m_sourceItem) {
+        return;
+    }
+    // The same image is already being grabbed
+    if (m_grab && !m_grabDone && !key.isEmpty() && key == m_grabKey) {
+        return;
+    }
+    if (m_futureWatcher->isRunning()) {
+        m_futureWatcher->cancel();
+    }
+    m_grab = m_sourceItem->grabToImage();
+    if (!m_grab) {
+        QObject::connect(m_sourceItem, &QQuickItem::windowChanged, this, &ImageAnalyser::requestUpdate,
+            static_cast<Qt::ConnectionType>(Qt::SingleShotConnection | Qt::UniqueConnection));
+        return;
+    }
+    m_grabKey = key;
+    m_grabDone = false;
+    if (!m_grabInFlight) {
+        m_grabInFlight = true;
+        ++activeGrabCount();
+    }
+    // A raw pointer: capturing the shared pointer kept every grab alive
+    const QQuickItemGrabResult* grab = m_grab.data();
+    QObject::connect(grab, &QQuickItemGrabResult::ready, this, [this, grab] {
+        finishInFlightGrab();
+        if (m_grab.data() != grab) {
+            return;
+        }
+        m_grabDone = true;
+        m_jobKey = m_grabKey;
+        m_futureWatcher->setFuture(QtConcurrent::run(&ImageAnalyser::analyse, grab->image(), m_rescaleSize));
+    });
 }
 
 QString ImageAnalyser::fullKey() const {
@@ -252,31 +348,14 @@ void ImageAnalyser::update() {
     }
 
     if (m_sourceItem) {
-        // The same image is already being grabbed
-        if (m_grab && !m_grabDone && !key.isEmpty() && key == m_grabKey) {
+        if (!key.isEmpty() && key == m_grabKey && !m_grabDone) {
             return;
         }
-        if (m_futureWatcher->isRunning()) {
-            m_futureWatcher->cancel();
-        }
-        m_grab = m_sourceItem->grabToImage();
-        if (!m_grab) {
-            QObject::connect(m_sourceItem, &QQuickItem::windowChanged, this, &ImageAnalyser::requestUpdate,
-                static_cast<Qt::ConnectionType>(Qt::SingleShotConnection | Qt::UniqueConnection));
+        if (activeGrabCount() >= k_maxActiveGrabs) {
+            enqueueGrab();
             return;
         }
-        m_grabKey = key;
-        m_grabDone = false;
-        // A raw pointer: capturing the shared pointer kept every grab alive
-        const QQuickItemGrabResult* grab = m_grab.data();
-        QObject::connect(grab, &QQuickItemGrabResult::ready, this, [this, grab] {
-            if (m_grab.data() != grab) {
-                return;
-            }
-            m_grabDone = true;
-            m_jobKey = m_grabKey;
-            m_futureWatcher->setFuture(QtConcurrent::run(&ImageAnalyser::analyse, grab->image(), m_rescaleSize));
-        });
+        startItemGrab(key);
     } else {
         if (m_futureWatcher->isRunning()) {
             m_futureWatcher->cancel();

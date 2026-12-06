@@ -73,6 +73,27 @@ StyledWindow {
     }
 
     name: "drawers"
+    readonly property bool needsLayerBlur: panels.dashboard.peeking
+        || panels.dashboard.shouldBeActive
+        || panels.dashboard.peek > 0.002
+        || panels.dashboard.morph > 0.002
+        || panels.dashboard.width > 1
+        || screenState.launcher
+        || panels.launcher.width > 1
+        || screenState.osd
+        || panels.osd.width > 1
+        || bar.shouldBeVisible
+        || bar.reveal > 0.002
+        || panels.popouts.hasCurrent
+        || panels.popoutsWrapper.width > 1
+        || panels.notifications.height > 1
+        || TaskbarApps.menuOpen
+        || openMenus > 0
+
+    onNeedsLayerBlurChanged: Colours.setDrawersBlurActive(screen?.name ?? "", needsLayerBlur)
+    Component.onCompleted: Colours.setDrawersBlurActive(screen?.name ?? "", needsLayerBlur)
+    Component.onDestruction: Colours.setDrawersBlurActive(screen?.name ?? "", false)
+
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || (screenState.dashboard && screenState.dashboardSticky) || (screenState.osd && screenState.osdExpanded) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
@@ -103,7 +124,7 @@ StyledWindow {
         Region {
             x: root.width - width
             y: panels.osdWrapper.y + panels.osd.y + root.borderThickness
-            width: panels.osdWrapper.width * (1 - panels.osd.offsetScale) + root.borderThickness
+            width: panels.osd.width > 1 ? panels.osdWrapper.width + root.borderThickness : 0
             height: panels.osd.height
         }
     }
@@ -149,13 +170,6 @@ StyledWindow {
 
     Item {
         anchors.fill: parent
-        opacity: root.surfaceColour.a
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            blurMax: 15
-            shadowColor: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity))
-        }
 
         // The islands' own groups, never melted into each other (the top island, the launcher and
         // the volume island; the pill bar; its menus)
@@ -180,12 +194,34 @@ StyledWindow {
             smoothing: root.contentItem.Config.border.smoothing
         }
 
+        IslandShadow {
+            target: dashBg
+        }
+
+        IslandShadow {
+            target: launcherBg
+        }
+
+        IslandShadow {
+            target: osdBg
+        }
+
+        IslandShadow {
+            target: barPillBg
+        }
+
+        IslandShadow {
+            target: popoutBg
+        }
+
         PanelBg {
             id: dashBg
 
             group: islandGroup
+            visible: panels.dashboard.width > 1 && panels.dashboard.height > 1
             panel: panels.dashboard
             deformAmount: 0.1
+            opacity: root.surfaceColour.a
             radius: Math.min(Tokens.rounding.extraLarge, height / 2)
 
             IslandEdge {}
@@ -198,6 +234,7 @@ StyledWindow {
             visible: panels.launcher.width > 1
             panel: panels.launcher
             deformAmount: 0.1
+            opacity: root.surfaceColour.a
             radius: Math.min(Tokens.rounding.extraLarge, height / 2)
 
             IslandEdge {}
@@ -211,6 +248,7 @@ StyledWindow {
             panel: panels.osdWrapper
             deformAmount: (root.screenState.osdExpanded || panels.osd.width > 120) ? 0 : 0.25
             damping: 29
+            opacity: root.surfaceColour.a
             x: panels.osdWrapper.x + panels.osd.x + bar.implicitWidth
             y: panels.osdWrapper.y + panels.osd.y + root.borderThickness
             implicitWidth: panels.osd.width
@@ -222,6 +260,8 @@ StyledWindow {
 
         // The bar, a pill: an island of its own on the left edge
         BlobRect {
+            id: barPillBg
+
             readonly property real fullH: Math.max(0, bar.pillBottom - bar.pillTop)
             readonly property real r: Math.min(1, Math.max(0, bar.reveal))
             // grows in place from its centre, like the top island out of its pill
@@ -233,6 +273,7 @@ StyledWindow {
 
             visible: bar.reveal > 0.002
             group: pillGroup
+            opacity: root.surfaceColour.a
             x: bar.pillX + bar.contentWidth * (1 - growW) / 2
             y: bar.pillTop + fullH * (1 - growH) / 2
             implicitWidth: bar.contentWidth * growW
@@ -261,6 +302,7 @@ StyledWindow {
             visible: panels.popoutsWrapper.width > 1 && m > 0.01
             panel: panels.popoutsWrapper
             deformAmount: panels.popouts.hasCurrent ? 0.15 : 0.1
+            opacity: root.surfaceColour.a
 
             // Grows out of the hovered icon (a small capsule on the pill) to its place a gap away,
             // and shrinks back into it
@@ -385,6 +427,26 @@ StyledWindow {
                     color: "transparent"
                 }
             }
+        }
+    }
+
+    component IslandShadow: RectangularShadow {
+        required property BlobRect target
+        property real shadowRadius: target.radius
+
+        z: -1
+        visible: target.visible && target.width > 4 && target.height > 4 && root.shadowOpacity > 0.01
+        x: target.x
+        y: target.y
+        width: target.width
+        height: target.height
+        radius: Math.min(shadowRadius, Math.min(width, height) / 2)
+        blur: 18
+        spread: 0
+        offset: Qt.vector2d(0, 3)
+        color: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity) * 0.65)
+        transform: Matrix4x4 {
+            matrix: target.deformMatrix
         }
     }
 

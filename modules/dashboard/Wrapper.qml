@@ -264,7 +264,7 @@ Item {
 
                 StyledText {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Time.format("ddd d MMM")
+                    text: Time.formatMinute("ddd d MMM")
                     font: Tokens.font.label.small
                     color: Colours.palette.m3onSurfaceVariant
                 }

@@ -133,10 +133,20 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         anchors.centerIn: parent
 
         asynchronous: false
-        active: root.shouldBeActive || root.visible
+        active: Config.osd.enabled && (root.shouldBeActive || root.visible || warm)
+        visible: root.visible
+        enabled: root.shouldBeActive
+
+        Timer {
+            interval: 900
+            running: root.Config.osd.enabled
+            onTriggered: content.warm = true
+        }
 
         sourceComponent: Content {
             monitor: root.monitor

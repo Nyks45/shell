@@ -61,7 +61,7 @@ PageBase {
             checked: root.btEnabled
             onToggled: {
                 if (root.adapter)
-                    root.adapter.enabled = checked;
+                    BluetoothAgent.setAdapterEnabled(root.adapter, checked);
             }
         }
 

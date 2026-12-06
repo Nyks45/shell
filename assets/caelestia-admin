@@ -1871,8 +1871,7 @@ def _adblock_write_units(adguard_bin):
         ADBLOCK_UNIT,
         "[Unit]\n"
         "Description=Caelestia settings: headless DNS ad blocker (AdGuard Home)\n"
-        "After=network-online.target systemd-resolved.service\n"
-        "Wants=network-online.target\n"
+        "After=network.target systemd-resolved.service\n"
         "OnFailure=caelestia-adblock-fallback.service\n"
         "StartLimitIntervalSec=30\n"
         "StartLimitBurst=5\n\n"

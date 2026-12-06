@@ -23,7 +23,7 @@ PanelWindow {
     // shows, and reading it here made a loop through `visible` (binding loop on fullscreenHere)
     readonly property HyprlandMonitor monitor: Shell.Hypr.monitorFor(modelData)
     readonly property bool fullscreenHere: monitor?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false
-    visible: !fullscreenHere
+    visible: !fullscreenHere && (open || card.opacity > 0.01)
     anchors {
         top: true
         bottom: true

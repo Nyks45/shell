@@ -116,7 +116,7 @@ Item {
                     } else {
                         const a = Bluetooth.defaultAdapter;
                         if (a)
-                            a.enabled = !a.enabled;
+                            BluetoothAgent.setAdapterEnabled(a, !a.enabled);
                     }
                 }
             }
