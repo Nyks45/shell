@@ -6,11 +6,13 @@
 
 use std::path::Path;
 
-const APPLETS: [&str; 4] = [
+const APPLETS: [&str; 6] = [
     "caelestia-bt-agent",
     "caelestia-netd",
     "caelestia-fans",
     "caelestia-vpn-split",
+    "caelestia-disks",
+    "caelestia-spotify",
 ];
 
 fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
@@ -19,6 +21,8 @@ fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
         "caelestia-netd" => Some(caelestia_netd::run(args)),
         "caelestia-fans" => Some(caelestia_fans::run(args)),
         "caelestia-vpn-split" => Some(caelestia_vpn_split::run(args)),
+        "caelestia-disks" => Some(caelestia_disks::run(args)),
+        "caelestia-spotify" => Some(caelestia_spotify::run(args)),
         _ => None,
     }
 }
