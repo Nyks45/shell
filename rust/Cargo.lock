@@ -173,6 +173,7 @@ dependencies = [
  "caelestia-spotify",
  "caelestia-system",
  "caelestia-vpn-split",
+ "caelestia-wpe",
 ]
 
 [[package]]
@@ -228,6 +229,17 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "caelestia-wpe"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "libc",
+ "percent-encoding",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

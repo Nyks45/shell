@@ -77,7 +77,17 @@ Singleton {
 
     readonly property string configPath: `${Paths.config}/live-wallpaper.json`
     readonly property string scanner: `${Quickshell.shellDir}/assets/live-wallpaper-scan.py`
-    readonly property string scriptBin: `${Quickshell.shellDir}/assets/live-wallpaper`
+    readonly property string scannerBin: `${Paths.libdir}/caelestia-wpe-scan`
+    readonly property string steamBin: `${Paths.libdir}/caelestia-wpe-steam`
+    readonly property string scriptBin: CUtils.fileExists(`${Paths.libdir}/live-wallpaper`) ? `${Paths.libdir}/live-wallpaper` : `${Quickshell.shellDir}/assets/live-wallpaper`
+
+    function scannerCmd(args: var): var {
+        return CUtils.fileExists(scannerBin) ? [scannerBin, ...args] : ["python3", "-I", scanner, ...args];
+    }
+
+    function steamCmd(args: var): var {
+        return CUtils.fileExists(steamBin) ? [steamBin, ...args] : ["python3", "-I", steamHelper, ...args];
+    }
 
     function runScript(arg: string): void {
         Quickshell.execDetached(["sh", "-c", `s=$(command -v live-wallpaper || echo '${root.scriptBin}'); exec "$s" "$1"`, "sh", arg]);
@@ -1014,7 +1024,7 @@ Singleton {
             return;
         testDone = 0;
         testTotal = paths.length;
-        testProc.command = ["python3", "-I", scanner, "test", ...paths];
+        testProc.command = scannerCmd(["test", ...paths]);
         testProc.running = true;
     }
 
@@ -1068,13 +1078,14 @@ Singleton {
         if (key === workshopKey && (workshopProc.running || (workshopPage.items ?? []).length > 0))
             return;
         workshopKey = key;
-        const cmd = ["python3", "-I", scanner, "workshop", "--sort", q.sort ?? "trend", "--days", String(q.days ?? 7), "--page", String(q.page ?? 1)];
+        const args = ["workshop", "--sort", q.sort ?? "trend", "--days", String(q.days ?? 7), "--page", String(q.page ?? 1)];
         if (q.search)
-            cmd.push("--search", q.search);
+            args.push("--search", q.search);
         for (const t of q.tags ?? [])
-            cmd.push("--tag", t);
+            args.push("--tag", t);
         if (q.mature)
-            cmd.push("--mature");
+            args.push("--mature");
+        const cmd = scannerCmd(args);
         workshopProc.running = false;
         workshopProc.command = cmd;
         workshopLoading = true;
@@ -1100,7 +1111,7 @@ Singleton {
     }
 
     function steamLogout(): void {
-        Quickshell.execDetached(["python3", "-I", steamHelper, "logout"]);
+        Quickshell.execDetached(steamCmd(["logout"]));
         steamSignedIn = false;
         steamAccount = "";
     }
@@ -1109,7 +1120,7 @@ Singleton {
         steamError = "";
         steamSubProc.item = id;
         steamSubProc.on = on;
-        steamSubProc.command = ["python3", "-I", steamHelper, on ? "subscribe" : "unsubscribe", id];
+        steamSubProc.command = steamCmd([on ? "subscribe" : "unsubscribe", id]);
         steamSubProc.running = true;
     }
 
@@ -1123,7 +1134,7 @@ Singleton {
             state: "starting"
         };
         downloadProc.running = false;
-        downloadProc.command = ["python3", "-I", steamHelper, "download", id];
+        downloadProc.command = steamCmd(["download", id]);
         downloadProc.running = true;
     }
 
@@ -1176,7 +1187,7 @@ Singleton {
     function removeWallpaper(id: string): void {
         if (steamSignedIn)
             steamSubscribe(id, false);
-        removeProc.command = ["python3", "-I", steamHelper, "remove", id];
+        removeProc.command = steamCmd(["remove", id]);
         removeProc.running = true;
     }
 
@@ -1184,7 +1195,7 @@ Singleton {
         workshopItem = null;
         workshopItemLoading = true;
         workshopItemProc.running = false;
-        workshopItemProc.command = ["python3", "-I", scanner, "workshop-item", id];
+        workshopItemProc.command = scannerCmd(["workshop-item", id]);
         workshopItemProc.running = true;
     }
 
@@ -1399,7 +1410,7 @@ Singleton {
     Process {
         id: scanProc
 
-        command: ["env", `LIVE_WALLPAPER_ASSETS=${root.setting("assetsDir", "")}`, "python3", "-I", root.scanner, ...[].concat(...Array.from(root.setting("extraFolders", [])).map(d => ["--extra", d]))]
+        command: ["env", `LIVE_WALLPAPER_ASSETS=${root.setting("assetsDir", "")}`, ...root.scannerCmd([].concat(...Array.from(root.setting("extraFolders", [])).map(d => ["--extra", d])))]
         onRunningChanged: root.scanning = running
         stdout: StdioCollector {
             onStreamFinished: {
@@ -1425,7 +1436,7 @@ Singleton {
     Process {
         id: statusProc
 
-        command: ["sh", "-c", `(command -v live-wallpaper >/dev/null || [ -x '${root.scriptBin}' ]) && echo script; command -v linux-wallpaperengine >/dev/null && echo engine; (pacman -Q linux-wallpaperengine-nyks-git 2>/dev/null || pacman -Q linux-wallpaperengine-git 2>/dev/null) | cut -d' ' -f2; p=$(cat "\${XDG_STATE_HOME:-$HOME/.local/state}/live-wallpaper/pid" 2>/dev/null); [ -n "$p" ] && [ "$(cat /proc/$p/comm 2>/dev/null)" = linux-wallpaper ] && { [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ] || tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null | grep -qx "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"; } && echo running; echo "assets=$(python3 -I '${root.scanner}' assets)"`]
+        command: ["sh", "-c", `(command -v live-wallpaper >/dev/null || [ -x '${root.scriptBin}' ]) && echo script; command -v linux-wallpaperengine >/dev/null && echo engine; (pacman -Q linux-wallpaperengine-nyks-git 2>/dev/null || pacman -Q linux-wallpaperengine-git 2>/dev/null) | cut -d' ' -f2; p=$(cat "\${XDG_STATE_HOME:-$HOME/.local/state}/live-wallpaper/pid" 2>/dev/null); [ -n "$p" ] && [ "$(cat /proc/$p/comm 2>/dev/null)" = linux-wallpaper ] && { [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ] || tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null | grep -qx "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"; } && echo running; echo "assets=$([ -x '${root.scannerBin}' ] && '${root.scannerBin}' assets || python3 -I '${root.scanner}' assets)"`]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split("\n");
@@ -1592,7 +1603,7 @@ Singleton {
     Process {
         id: steamStatusProc
 
-        command: ["python3", "-I", root.steamHelper, "status"]
+        command: root.steamCmd(["status"])
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -1607,7 +1618,7 @@ Singleton {
     Process {
         id: steamLoginProc
 
-        command: ["python3", "-I", root.steamHelper, "login"]
+        command: root.steamCmd(["login"])
         stdout: SplitParser {
             onRead: line => {
                 try {
@@ -1703,7 +1714,7 @@ Singleton {
     Process {
         id: workshopUpdatesProc
 
-        command: ["python3", "-I", root.scanner, "workshop-updates"]
+        command: root.scannerCmd(["workshop-updates"])
         stdout: StdioCollector {
             onStreamFinished: {
                 root.checkingWorkshopUpdates = false;

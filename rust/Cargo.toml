@@ -12,6 +12,7 @@ members = [
     "crates/caelestia-spotify",
     "crates/caelestia-system",
     "crates/caelestia-vpn-split",
+    "crates/caelestia-wpe",
 ]
 
 [profile.release]
