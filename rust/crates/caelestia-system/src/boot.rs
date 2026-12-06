@@ -492,10 +492,13 @@ pub fn cmd_boot() -> i32 {
 }
 
 fn uname_release() -> String {
+    // SAFETY: `libc::utsname` is a plain C byte struct; zero-initialization is valid.
     let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
+    // SAFETY: `uts` is valid initialized stack storage for `libc::uname`.
     if unsafe { libc::uname(&mut uts) } != 0 {
         return String::new();
     }
+    // SAFETY: `libc::uname` returned 0, so `uts.release` is a valid NUL-terminated buffer.
     unsafe { std::ffi::CStr::from_ptr(uts.release.as_ptr()) }
         .to_string_lossy()
         .into_owned()

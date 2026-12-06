@@ -43,7 +43,10 @@ const USAGE: &str = "Caelestia settings: apps and packages, read as JSON for the
     caelestia-packages pkgbuild NAME            AUR metadata + PKGBUILD recipe text for review
 ";
 
-const POPULAR: &[(&str, &str, &[(&str, &str)])] = &[
+type PopularCategory = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+type RepoRankKey = (bool, bool, bool, bool, bool, usize);
+
+const POPULAR: &[PopularCategory] = &[
     (
         "Browsers",
         "language",
@@ -430,10 +433,10 @@ fn search_repo(alpm: &Alpm, apps: &HashMap<String, Vec<AppEntry>>, q: &str) -> V
     for db in alpm.sync_dbs() {
         for p in alpm.db_search(db, &escaped) {
             let name = alpm.pkg_name(p);
-            if !found_map.contains_key(&name) {
-                found_order.push(name.clone());
-                found_map.insert(name, p);
-            }
+            found_map.entry(name).or_insert_with(|| {
+                found_order.push(alpm.pkg_name(p));
+                p
+            });
         }
     }
 
@@ -454,7 +457,7 @@ fn search_repo(alpm: &Alpm, apps: &HashMap<String, Vec<AppEntry>>, q: &str) -> V
     }
 
     let ql = q.to_lowercase();
-    let mut ranked: Vec<(*mut AlpmPkgRaw, (bool, bool, bool, bool, bool, usize))> = found_order
+    let mut ranked: Vec<(*mut AlpmPkgRaw, RepoRankKey)> = found_order
         .into_iter()
         .filter_map(|n| found_map.get(&n).copied())
         .map(|p| {
@@ -1185,10 +1188,13 @@ fn cmd_popular(alpm: &Alpm) -> i32 {
 }
 
 fn uname_release() -> Option<String> {
+    // SAFETY: `libc::utsname` is a plain C byte struct; all-zero bitpattern is valid.
     let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
+    // SAFETY: `uts` is valid initialized stack storage for `libc::uname`.
     if unsafe { libc::uname(&mut uts) } != 0 {
         return None;
     }
+    // SAFETY: `libc::uname` returned 0, so `uts.release` is a NUL-terminated string.
     let rel = unsafe { std::ffi::CStr::from_ptr(uts.release.as_ptr()) };
     Some(rel.to_string_lossy().into_owned())
 }
@@ -1255,6 +1261,7 @@ fn own_builds() -> Vec<serde_json::Value> {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
+    // SAFETY: `libc::geteuid` has no preconditions and always succeeds.
     let uid = unsafe { libc::geteuid() };
     let dbpath = tmpdir.join(format!("checkup-db-{uid}"));
     let dbpath_str = dbpath.display().to_string();
@@ -1589,6 +1596,7 @@ fn is_readable(path: &Path) -> bool {
     let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
+    // SAFETY: `cpath` is a valid NUL-terminated path string for `libc::access`.
     unsafe { libc::access(cpath.as_ptr(), libc::R_OK) == 0 }
 }
 
@@ -1929,7 +1937,7 @@ fn cmd_pkgbuild(args: &[String]) -> i32 {
         "truncated": false,
         "error": "",
     });
-    let info_map = match aur_info(&[name.clone()]) {
+    let info_map = match aur_info(std::slice::from_ref(name)) {
         Ok(m) => m,
         Err(e) => {
             d["error"] = serde_json::json!(format!("Couldn't reach the AUR: {e}"));

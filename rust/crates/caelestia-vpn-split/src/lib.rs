@@ -731,16 +731,18 @@ fn cmd_status() -> i32 {
     0
 }
 
+type ApplySig = (String, Option<SystemTime>, String, String, String, String, String);
+
 fn cmd_daemon() -> i32 {
     RUNNING.store(true, Ordering::SeqCst);
+    // SAFETY: `handle_stop` only stores `false` into `RUNNING` (`AtomicBool`), which is async-signal-safe.
     unsafe {
         libc::signal(libc::SIGTERM, handle_stop as *const () as libc::sighandler_t);
         libc::signal(libc::SIGINT, handle_stop as *const () as libc::sighandler_t);
     }
 
     let mut orig_cgroups = HashMap::new();
-    let mut last_sig: Option<(String, Option<SystemTime>, String, String, String, String, String)> =
-        None;
+    let mut last_sig: Option<ApplySig> = None;
     let _ = fs::create_dir_all(CGROUP_DIR);
 
     while RUNNING.load(Ordering::SeqCst) {

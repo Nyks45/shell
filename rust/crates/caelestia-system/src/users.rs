@@ -43,12 +43,16 @@ pub fn cmd_users() -> i32 {
     let mut existing: HashSet<String> = HashSet::new();
     let mut admins: HashSet<String> = HashSet::new();
 
+    // SAFETY: `libc::getgrent`/`setgrent`/`endgrent` iterate the local group database sequentially on this thread.
     unsafe {
         libc::setgrent();
         loop {
             let g = libc::getgrent();
             if g.is_null() {
                 break;
+            }
+            if (*g).gr_name.is_null() {
+                continue;
             }
             let gname = CStr::from_ptr((*g).gr_name).to_string_lossy().into_owned();
             let mut members = Vec::new();
@@ -71,14 +75,19 @@ pub fn cmd_users() -> i32 {
         libc::endgrent();
     }
 
+    // SAFETY: `libc::getuid` has no preconditions and always succeeds.
     let my_uid = unsafe { libc::getuid() };
     let mut users = Vec::new();
+    // SAFETY: `libc::getpwent`/`setpwent`/`endpwent` iterate passwd entries sequentially on this thread.
     unsafe {
         libc::setpwent();
         loop {
             let p = libc::getpwent();
             if p.is_null() {
                 break;
+            }
+            if (*p).pw_name.is_null() || (*p).pw_shell.is_null() || (*p).pw_dir.is_null() {
+                continue;
             }
             let uid = (*p).pw_uid;
             let shell = CStr::from_ptr((*p).pw_shell).to_string_lossy();
@@ -89,7 +98,11 @@ pub fn cmd_users() -> i32 {
                 )
             {
                 let name = CStr::from_ptr((*p).pw_name).to_string_lossy().into_owned();
-                let gecos = CStr::from_ptr((*p).pw_gecos).to_string_lossy();
+                let gecos = if (*p).pw_gecos.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr((*p).pw_gecos).to_string_lossy().into_owned()
+                };
                 let full_name = gecos.split(',').next().unwrap_or("");
                 let home = CStr::from_ptr((*p).pw_dir).to_string_lossy().into_owned();
                 let mut groups: Vec<String> = all_groups
@@ -141,11 +154,13 @@ fn lookup_uid(name: &str) -> Result<u32, i32> {
         eprintln!("usage: see caelestia-system --help");
         return Err(2);
     };
+    // SAFETY: `cname` is a valid NUL-terminated string for `libc::getpwnam`.
     let pw = unsafe { libc::getpwnam(cname.as_ptr()) };
     if pw.is_null() {
         eprintln!("usage: see caelestia-system --help");
         return Err(2);
     }
+    // SAFETY: `pw` was checked non-null immediately above.
     Ok(unsafe { (*pw).pw_uid })
 }
 
@@ -172,17 +187,34 @@ fn hash_yescrypt(password: &str) -> Result<String, (i32, String)> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+struct DynLib(*mut c_void);
+
+impl Drop for DynLib {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was opened via `libc::dlopen` and has not yet been closed.
+            unsafe {
+                libc::dlclose(self.0);
+            }
+        }
+    }
+}
+
 fn try_libcrypt_yescrypt(password: &str) -> Option<String> {
     let cso = CString::new("libcrypt.so.2").ok()?;
-    let lib = unsafe { libc::dlopen(cso.as_ptr(), libc::RTLD_LAZY) };
-    if lib.is_null() {
+    let cpw = CString::new(password).ok()?;
+    // SAFETY: `cso` is NUL-terminated; `RTLD_LAZY` needs no other preconditions.
+    let raw_lib = unsafe { libc::dlopen(cso.as_ptr(), libc::RTLD_LAZY) };
+    if raw_lib.is_null() {
         return None;
     }
+    let lib = DynLib(raw_lib);
+    // SAFETY: Symbols `crypt_gensalt_rn` and `crypt_r` come from `libcrypt.so.2` (`<crypt.h>`)
+    // and match those exact C ABI signatures; `salt` (256B) and `data` (64KiB) are valid buffers.
     unsafe {
-        let s_gensalt = libc::dlsym(lib, c"crypt_gensalt_rn".as_ptr());
-        let s_crypt = libc::dlsym(lib, c"crypt_r".as_ptr());
+        let s_gensalt = libc::dlsym(lib.0, c"crypt_gensalt_rn".as_ptr());
+        let s_crypt = libc::dlsym(lib.0, c"crypt_r".as_ptr());
         if s_gensalt.is_null() || s_crypt.is_null() {
-            libc::dlclose(lib);
             return None;
         }
         let crypt_gensalt_rn: unsafe extern "C" fn(
@@ -209,24 +241,20 @@ fn try_libcrypt_yescrypt(password: &str) -> Option<String> {
             256,
         );
         if gs.is_null() {
-            libc::dlclose(lib);
             return None;
         }
-        let cpw = CString::new(password).ok()?;
         let mut data = vec![0u8; 65536];
         let out = crypt_r(
             cpw.as_ptr(),
             salt.as_ptr() as *const c_char,
             data.as_mut_ptr() as *mut c_void,
         );
-        let res = if out.is_null() {
+        if out.is_null() {
             None
         } else {
             let s = CStr::from_ptr(out).to_string_lossy().into_owned();
             if s.starts_with("$y$") { Some(s) } else { None }
-        };
-        libc::dlclose(lib);
-        res
+        }
     }
 }
 
@@ -354,6 +382,7 @@ pub fn cmd_user_delete(args: &[String]) -> Result<i32, (i32, String)> {
         return Err((2, "usage: see caelestia-system --help (user-delete)".to_string()));
     };
     let uid = lookup_uid(name).map_err(|c| (c, String::new()))?;
+    // SAFETY: `libc::getuid` has no preconditions and always succeeds.
     if uid == unsafe { libc::getuid() } {
         return Err((1, "not your own account".to_string()));
     }
@@ -390,6 +419,7 @@ pub fn cmd_user_type(args: &[String]) -> Result<i32, (i32, String)> {
         return Err((1, "admin or standard".to_string()));
     }
     let uid = lookup_uid(name).map_err(|c| (c, String::new()))?;
+    // SAFETY: `libc::getuid` has no preconditions and always succeeds.
     if uid == unsafe { libc::getuid() } && kind == "standard" {
         return Err((
             1,

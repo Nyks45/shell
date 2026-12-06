@@ -164,11 +164,11 @@ fn url_decode_component(s: &str) -> String {
         } else if bytes[i] == b'%'
             && i + 2 < bytes.len()
             && let (Some(h), Some(l)) = (
-                (bytes[i + 1] as char).to_digit(16),
-                (bytes[i + 2] as char).to_digit(16),
+                (bytes[i + 1] as char).to_digit(16).and_then(|v| u8::try_from(v).ok()),
+                (bytes[i + 2] as char).to_digit(16).and_then(|v| u8::try_from(v).ok()),
             )
         {
-            out.push(((h << 4) | l) as u8);
+            out.push((h << 4) | l);
             i += 3;
         } else {
             out.push(bytes[i]);

@@ -56,12 +56,8 @@ fn hwmon(name: &str) -> Option<PathBuf> {
     let entries = fs::read_dir("/sys/class/hwmon").ok()?;
     let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     dirs.sort();
-    for dir in dirs {
-        if read_trimmed(&dir.join("name")).as_deref() == Some(name) {
-            return Some(dir);
-        }
-    }
-    None
+    dirs.into_iter()
+        .find(|dir| read_trimmed(&dir.join("name")).as_deref() == Some(name))
 }
 
 fn cpu_temp() -> Option<f64> {
@@ -104,8 +100,21 @@ type NvmlGetTempFn = unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint) -> c
 type NvmlSetFanSpeedFn = unsafe extern "C" fn(*mut c_void, c_uint, c_uint) -> c_int;
 type NvmlSetDefaultFanFn = unsafe extern "C" fn(*mut c_void, c_uint) -> c_int;
 
+struct DynLib(*mut c_void);
+
+impl Drop for DynLib {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was opened via `libc::dlopen` and has not yet been closed.
+            unsafe {
+                libc::dlclose(self.0);
+            }
+        }
+    }
+}
+
 struct NvmlApi {
-    _lib: *mut c_void,
+    _lib: DynLib,
     dev: *mut c_void,
     fans: u32,
     lo: u32,
@@ -115,11 +124,16 @@ struct NvmlApi {
     set_default: NvmlSetDefaultFanFn,
 }
 
-unsafe fn load_sym<T>(lib: *mut c_void, name: &CStr) -> Option<T> {
-    let ptr = unsafe { libc::dlsym(lib, name.as_ptr() as *const c_char) };
+/// # Safety
+///
+/// `T` must be an `extern "C"` function pointer matching `name`'s ABI signature in `lib`.
+unsafe fn load_sym<T>(lib: &DynLib, name: &CStr) -> Option<T> {
+    // SAFETY: `lib.0` is a live `dlopen` handle and `name` is NUL-terminated.
+    let ptr = unsafe { libc::dlsym(lib.0, name.as_ptr() as *const c_char) };
     if ptr.is_null() {
         None
     } else {
+        // SAFETY: Caller guarantees `T` matches the symbol's C function pointer ABI.
         Some(unsafe { std::mem::transmute_copy(&ptr) })
     }
 }
@@ -127,35 +141,43 @@ unsafe fn load_sym<T>(lib: *mut c_void, name: &CStr) -> Option<T> {
 impl NvmlApi {
     fn open() -> Option<Self> {
         let lib_name = CString::new("libnvidia-ml.so.1").ok()?;
-        let lib = unsafe { libc::dlopen(lib_name.as_ptr(), libc::RTLD_LAZY) };
-        if lib.is_null() {
+        // SAFETY: `lib_name` is NUL-terminated; `RTLD_LAZY` has no extra preconditions.
+        let raw_lib = unsafe { libc::dlopen(lib_name.as_ptr(), libc::RTLD_LAZY) };
+        if raw_lib.is_null() {
             return None;
         }
+        let lib = DynLib(raw_lib);
 
-        let init: NvmlInitFn = unsafe { load_sym(lib, c"nvmlInit_v2") }?;
-        let by_idx: NvmlDeviceByIndexFn =
-            unsafe { load_sym(lib, c"nvmlDeviceGetHandleByIndex_v2") }?;
-        let num_fans_fn: NvmlGetNumFansFn = unsafe { load_sym(lib, c"nvmlDeviceGetNumFans") }?;
-        let min_max_fn: NvmlGetMinMaxFn =
-            unsafe { load_sym(lib, c"nvmlDeviceGetMinMaxFanSpeed") }?;
-        let get_temp: NvmlGetTempFn = unsafe { load_sym(lib, c"nvmlDeviceGetTemperature") }?;
-        let set_speed: NvmlSetFanSpeedFn =
-            unsafe { load_sym(lib, c"nvmlDeviceSetFanSpeed_v2") }?;
-        let set_default: NvmlSetDefaultFanFn =
-            unsafe { load_sym(lib, c"nvmlDeviceSetDefaultFanSpeed_v2") }?;
+        // SAFETY: Each symbol name and `extern "C"` signature matches NVIDIA NVML C headers.
+        let (init, by_idx, num_fans_fn, min_max_fn, get_temp, set_speed, set_default) = unsafe {
+            let init: NvmlInitFn = load_sym(&lib, c"nvmlInit_v2")?;
+            let by_idx: NvmlDeviceByIndexFn =
+                load_sym(&lib, c"nvmlDeviceGetHandleByIndex_v2")?;
+            let num_fans_fn: NvmlGetNumFansFn = load_sym(&lib, c"nvmlDeviceGetNumFans")?;
+            let min_max_fn: NvmlGetMinMaxFn = load_sym(&lib, c"nvmlDeviceGetMinMaxFanSpeed")?;
+            let get_temp: NvmlGetTempFn = load_sym(&lib, c"nvmlDeviceGetTemperature")?;
+            let set_speed: NvmlSetFanSpeedFn = load_sym(&lib, c"nvmlDeviceSetFanSpeed_v2")?;
+            let set_default: NvmlSetDefaultFanFn =
+                load_sym(&lib, c"nvmlDeviceSetDefaultFanSpeed_v2")?;
+            (init, by_idx, num_fans_fn, min_max_fn, get_temp, set_speed, set_default)
+        };
 
+        // SAFETY: `nvmlInit_v2` initializes NVML state; on failure `DynLib` closes `lib` on return.
         if unsafe { init() } != 0 {
             return None;
         }
         let mut dev: *mut c_void = std::ptr::null_mut();
+        // SAFETY: `nvmlInit_v2` succeeded and `dev` is initialized stack storage.
         if unsafe { by_idx(0, &mut dev) } != 0 || dev.is_null() {
             return None;
         }
 
         let mut fans: c_uint = 0;
+        // SAFETY: `dev` and `fans` are valid.
         let _ = unsafe { num_fans_fn(dev, &mut fans) };
         let mut lo: c_uint = 30;
         let mut hi: c_uint = 100;
+        // SAFETY: `dev`, `lo`, and `hi` are valid stack locals.
         if unsafe { min_max_fn(dev, &mut lo, &mut hi) } != 0 {
             lo = 30;
             hi = 100;
@@ -175,6 +197,7 @@ impl NvmlApi {
 
     fn temp(&self) -> Option<f64> {
         let mut t: c_uint = 0;
+        // SAFETY: `self.dev` is a valid NVML device handle for `&_self` (`_lib` kept live).
         if unsafe { (self.get_temp)(self.dev, 0, &mut t) } == 0 {
             Some(f64::from(t))
         } else {
@@ -183,8 +206,11 @@ impl NvmlApi {
     }
 
     fn set(&self, pct: f64) {
-        let clamped = (pct.round() as i64).clamp(i64::from(self.lo), i64::from(self.hi)) as u32;
+        let rounded = if pct.is_finite() { pct.round() } else { 100.0 };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let clamped = (rounded.clamp(f64::from(self.lo), f64::from(self.hi))) as u32;
         for i in 0..self.fans {
+            // SAFETY: `self.dev` is live and `i < self.fans`.
             let rc = unsafe { (self.set_speed)(self.dev, i, clamped) };
             if rc != 0 {
                 println!("gpu fan {i}: NVML error {rc}");
@@ -194,6 +220,7 @@ impl NvmlApi {
 
     fn auto(&self) {
         for i in 0..self.fans {
+            // SAFETY: `self.dev` is live and `i < self.fans`.
             let _ = unsafe { (self.set_default)(self.dev, i) };
         }
     }
@@ -382,10 +409,10 @@ impl Service {
                 } else {
                     smooth(self.current.get(&fid).copied(), raw_pct)
                 };
-                if !self.manual.contains(&ch) || reassert {
-                    if write_sys(&board.join(format!("pwm{ch}_enable")), "1") {
-                        self.manual.insert(ch);
-                    }
+                if (!self.manual.contains(&ch) || reassert)
+                    && write_sys(&board.join(format!("pwm{ch}_enable")), "1")
+                {
+                    self.manual.insert(ch);
                 }
                 let need_pwm = reassert
                     || self
@@ -393,7 +420,9 @@ impl Service {
                         .get(&fid)
                         .is_none_or(|prev| (*prev - pct).abs() >= 1.0);
                 if need_pwm {
-                    let pwm = (pct * 255.0 / 100.0).round() as i64;
+                    let scaled = (pct * 255.0 / 100.0).clamp(0.0, 255.0).round();
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let pwm = scaled as u8;
                     write_sys(&board.join(format!("pwm{ch}")), &pwm.to_string());
                     self.current.insert(fid, pct);
                 }
@@ -497,6 +526,7 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
 
+    // SAFETY: `libc::geteuid` has no preconditions and always succeeds.
     if unsafe { libc::geteuid() } != 0 {
         eprintln!("caelestia-fans runs as root (caelestia-fans.service)");
         return 1;
@@ -508,6 +538,7 @@ pub fn run(args: &[String]) -> i32 {
         .unwrap_or_else(|| "/etc/caelestia/fans.json".to_string());
 
     STOP_FLAG.store(false, Ordering::SeqCst);
+    // SAFETY: `handle_signal` only performs an atomic store (`STOP_FLAG.store`), which is async-signal-safe.
     unsafe {
         libc::signal(libc::SIGTERM, handle_signal as *const () as libc::sighandler_t);
         libc::signal(libc::SIGINT, handle_signal as *const () as libc::sighandler_t);

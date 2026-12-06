@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -11,7 +12,8 @@ use crate::{MOUSE_PATH, load_json, read_trimmed, save_json, sh};
 
 pub const RATES: [&str; 7] = ["8ms", "4ms", "2ms", "1ms", "500us", "250us", "125us"];
 
-fn hidpp(fd: i32, dev: u8, feat: u8, func_id: u8, params: &[u8], wait_secs: f64) -> Option<Vec<u8>> {
+fn hidpp(fd: BorrowedFd<'_>, dev: u8, feat: u8, func_id: u8, params: &[u8], wait_secs: f64) -> Option<Vec<u8>> {
+    let raw_fd = fd.as_raw_fd();
     let sw: u8 = 0x0C;
     let mut msg = [0u8; 20];
     msg[0] = 0x11;
@@ -21,29 +23,32 @@ fn hidpp(fd: i32, dev: u8, feat: u8, func_id: u8, params: &[u8], wait_secs: f64)
     let copy_len = params.len().min(msg.len() - 4);
     msg[4..4 + copy_len].copy_from_slice(&params[..copy_len]);
 
-    let written = unsafe { libc::write(fd, msg.as_ptr() as *const libc::c_void, msg.len()) };
+    // SAFETY: `fd` is a valid open descriptor and `msg` is a 20-byte readable buffer.
+    let written = unsafe { libc::write(raw_fd, msg.as_ptr() as *const libc::c_void, msg.len()) };
     if written < 0 {
         return None;
     }
 
     let deadline = Instant::now() + Duration::from_secs_f64(wait_secs);
     let mut pfd = libc::pollfd {
-        fd,
+        fd: raw_fd,
         events: libc::POLLIN,
         revents: 0,
     };
     let mut buf = [0u8; 64];
     while Instant::now() < deadline {
         pfd.revents = 0;
+        // SAFETY: `pfd` points to a valid initialized `pollfd` struct of length 1.
         let ready = unsafe { libc::poll(&mut pfd, 1, 200) };
         if ready <= 0 {
             continue;
         }
-        let n = unsafe { libc::read(fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
+        // SAFETY: `raw_fd` is readable per `poll`, and `buf` is a 64-byte writable buffer.
+        let n = unsafe { libc::read(raw_fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
         if n <= 0 {
             continue;
         }
-        let d = &buf[..n as usize];
+        let d = &buf[..n.cast_unsigned()];
         if d.len() >= 5 && d[1] == dev && d[2] == 0xFF && d[3] == feat {
             return None;
         }
@@ -91,17 +96,9 @@ pub fn parse_dpi_reply(d: &[u8]) -> Option<(u16, u8)> {
 }
 
 pub struct Mouse {
-    pub fd: Option<i32>,
+    pub fd: Option<OwnedFd>,
     dev: u8,
     idx: HashMap<u16, u8>,
-}
-
-impl Drop for Mouse {
-    fn drop(&mut self) {
-        if let Some(fd) = self.fd.take() {
-            unsafe { libc::close(fd) };
-        }
-    }
 }
 
 impl Mouse {
@@ -132,39 +129,41 @@ impl Mouse {
             let Ok(cpath) = CString::new(dev_path.as_os_str().as_bytes()) else {
                 continue;
             };
-            let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK) };
-            if fd < 0 {
+            // SAFETY: `cpath` is a valid NUL-terminated path and flags do not require a mode arg.
+            let raw_fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK) };
+            if raw_fd < 0 {
                 continue;
             }
+            // SAFETY: `raw_fd >= 0` is a freshly opened owned descriptor; closing is managed by `OwnedFd`.
+            let owned_fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
             for dev in 1u8..=6 {
-                if let Some(r) = hidpp(fd, dev, 0x00, 0x00, &[0x22, 0x02], 0.3)
+                if let Some(r) = hidpp(owned_fd.as_fd(), dev, 0x00, 0x00, &[0x22, 0x02], 0.3)
                     && r.len() > 4
                     && r[4] != 0
                 {
-                    me.fd = Some(fd);
                     me.dev = dev;
                     me.idx.insert(0x2202, r[4]);
                     for fid in [0x1004u16, 0x8061, 0x8100] {
                         let params = [(fid >> 8) as u8, (fid & 0xFF) as u8];
-                        if let Some(x) = hidpp(fd, dev, 0x00, 0x00, &params, 0.4)
+                        if let Some(x) = hidpp(owned_fd.as_fd(), dev, 0x00, 0x00, &params, 0.4)
                             && x.len() > 4
                             && x[4] != 0
                         {
                             me.idx.insert(fid, x[4]);
                         }
                     }
+                    me.fd = Some(owned_fd);
                     return me;
                 }
             }
-            unsafe { libc::close(fd) };
         }
         me
     }
 
     fn req(&self, fid: u16, func_id: u8, params: &[u8]) -> Option<Vec<u8>> {
-        let fd = self.fd?;
+        let fd = self.fd.as_ref()?;
         let feat = *self.idx.get(&fid)?;
-        let r = hidpp(fd, self.dev, feat, func_id, params, 1.0)?;
+        let r = hidpp(fd.as_fd(), self.dev, feat, func_id, params, 1.0)?;
         if r.len() >= 4 {
             Some(r[4..].to_vec())
         } else {
@@ -223,8 +222,10 @@ impl Mouse {
     }
 
     pub fn set_rate(&self, rate: &str) {
-        if let Some(pos) = RATES.iter().position(|&r| r == rate) {
-            let _ = self.req(0x8061, 0x30, &[pos as u8]);
+        if let Some(pos) = RATES.iter().position(|&r| r == rate)
+            && let Ok(code) = u8::try_from(pos)
+        {
+            let _ = self.req(0x8061, 0x30, &[code]);
         }
     }
 }
@@ -329,10 +330,8 @@ pub fn mouse_info() -> Vec<serde_json::Map<String, serde_json::Value>> {
 fn parse_solaar_dpi_line(line: &str) -> Option<u32> {
     let rest = if let Some(r) = line.strip_prefix("dpi = ") {
         r
-    } else if let Some(r) = line.strip_prefix("dpi_extended = ") {
-        r
     } else {
-        return None;
+        line.strip_prefix("dpi_extended = ")?
     };
     let s = rest.trim_start_matches(['{', 'X', ':', ' ']);
     let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -373,7 +372,10 @@ pub fn mouse_apply(
 ) {
     let mo = Mouse::open();
     let profile_val = st.get("profile").and_then(|v| v.as_str());
-    let dpi_val = st.get("dpi").and_then(|v| v.as_u64()).map(|v| v as u16);
+    let dpi_val = st
+        .get("dpi")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u16::try_from(v).ok());
     let rate_val = st.get("rate").and_then(|v| v.as_str());
 
     if mo.fd.is_none() {

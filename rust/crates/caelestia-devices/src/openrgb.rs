@@ -234,7 +234,7 @@ impl<'a> Parser<'a> {
                 colors.push(self.color()?);
             }
             modes.push(RawMode {
-                index: i as i32,
+                index: i32::try_from(i).map_err(|_| "too many modes".to_string())?,
                 name: mname,
                 value,
                 flags,

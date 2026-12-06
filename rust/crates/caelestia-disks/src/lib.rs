@@ -237,7 +237,11 @@ fn bstr(raw: &[u8]) -> String {
 
 fn kelvin(k: i64) -> Option<i64> {
     if k > 0 {
-        Some(((k as f64) - 273.15).round() as i64)
+        let c = ((k as f64) - 273.15).round();
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            Some(c as i64)
+        }
     } else {
         None
     }
@@ -248,11 +252,15 @@ fn statvfs_usage(mounts: &[String]) -> Option<(u64, u64)> {
         let Ok(cpath) = CString::new(m.as_str()) else {
             continue;
         };
+        // SAFETY: `libc::statvfs` is a plain C struct; zero-initialization is valid.
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `cpath` is NUL-terminated and `st` is valid stack storage.
         if unsafe { libc::statvfs(cpath.as_ptr(), &mut st) } == 0 {
-            let total = (st.f_blocks as u64).saturating_mul(st.f_frsize as u64);
-            let used = (st.f_blocks.saturating_sub(st.f_bfree) as u64)
-                .saturating_mul(st.f_frsize as u64);
+            let total = st.f_blocks.saturating_mul(st.f_frsize);
+            let used = st
+                .f_blocks
+                .saturating_sub(st.f_bfree)
+                .saturating_mul(st.f_frsize);
             return Some((total, used));
         }
     }
@@ -289,12 +297,12 @@ fn val_u64(v: &Value<'_>) -> Option<u64> {
     if let Ok(n) = v.downcast_ref::<i64>()
         && n >= 0
     {
-        return Some(n as u64);
+        return Some(n.cast_unsigned());
     }
     if let Ok(n) = v.downcast_ref::<i32>()
         && n >= 0
     {
-        return Some(n as u64);
+        return Some(u64::from(n.cast_unsigned()));
     }
     None
 }
@@ -488,13 +496,13 @@ fn fstab_items(blk: &HashMap<String, OwnedValue>) -> Vec<FstabItem> {
                     }
                 }
                 "freq" => {
-                    if let Some(n) = val_i64(dv) {
-                        freq = n as i32;
+                    if let Some(n) = val_i64(dv).and_then(|v| i32::try_from(v).ok()) {
+                        freq = n;
                     }
                 }
                 "passno" => {
-                    if let Some(n) = val_i64(dv) {
-                        passno = n as i32;
+                    if let Some(n) = val_i64(dv).and_then(|v| i32::try_from(v).ok()) {
+                        passno = n;
                     }
                 }
                 _ => {}
@@ -749,8 +757,11 @@ fn build_snapshot(objs: &ManagedObjects) -> Snapshot {
     let job_iface = format!("{P}Job");
     let nvme_iface = format!("{P}NVMe.Controller");
 
-    let mut blocks: HashMap<&str, (&HashMap<String, HashMap<String, OwnedValue>>, &HashMap<String, OwnedValue>)> =
-        HashMap::new();
+    type BlockEntryPair<'a> = (
+        &'a HashMap<String, HashMap<String, OwnedValue>>,
+        &'a HashMap<String, OwnedValue>,
+    );
+    let mut blocks: HashMap<&str, BlockEntryPair<'_>> = HashMap::new();
     for (path, ifaces) in objs {
         if let Some(blk) = ifaces.get(&block_iface) {
             blocks.insert(path.as_str(), (ifaces, blk));
@@ -864,7 +875,7 @@ fn build_snapshot(objs: &ManagedObjects) -> Snapshot {
             let tguid = prop_str(pt, "Type");
             let flags = prop_u64(pt, "Flags");
             let flag_bits: Vec<u32> = (0..64).filter(|b| (flags >> b) & 1 == 1).collect();
-            pe.number = Some(prop_u64(pt, "Number") as u32);
+            pe.number = u32::try_from(prop_u64(pt, "Number")).ok();
             pe.offset = Some(prop_u64(pt, "Offset"));
             pe.size = prop_u64(pt, "Size");
             pe.name = Some(prop_str(pt, "Name"));
@@ -1147,11 +1158,9 @@ fn guard<'a>(
     whole_drive: bool,
 ) -> Result<(&'a DriveEntry, Option<&'a BlockEntry>), DiskErr> {
     let (d, p) = find_target(snap, path)?;
-    let (target_device, target_system, target_is_part) = if whole_drive || p.is_none() {
-        (&d.device, &d.system, false)
-    } else {
-        let pe = p.expect("checked");
-        (&pe.device, &pe.system, true)
+    let (target_device, target_system, target_part) = match (whole_drive, p) {
+        (false, Some(pe)) => (&pe.device, &pe.system, Some(pe)),
+        _ => (&d.device, &d.system, None),
     };
 
     if !target_system.is_empty() {
@@ -1161,8 +1170,8 @@ fn guard<'a>(
     }
 
     if need_unmounted {
-        let items: Vec<&BlockEntry> = if target_is_part {
-            vec![p.expect("checked")]
+        let items: Vec<&BlockEntry> = if let Some(pe) = target_part {
+            vec![pe]
         } else if let Some(w) = &d.whole {
             vec![w]
         } else {

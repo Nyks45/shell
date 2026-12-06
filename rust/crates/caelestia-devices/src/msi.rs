@@ -2,6 +2,7 @@
 
 use std::ffi::CString;
 use std::fs;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -113,34 +114,35 @@ fn msi_ioctl(write: bool, n: u32) -> libc::Ioctl {
     req as libc::Ioctl
 }
 
-pub fn msi_read(path: &Path) -> Result<[u8; 185], String> {
+fn open_hidraw_rw(path: &Path) -> Result<OwnedFd, String> {
     let cpath = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
-    if fd < 0 {
+    // SAFETY: `cpath` is a valid NUL-terminated path and `O_RDWR` takes no mode argument.
+    let raw = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
+    if raw < 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
+    // SAFETY: `raw >= 0` is a freshly opened owned file descriptor.
+    Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+}
+
+pub fn msi_read(path: &Path) -> Result<[u8; 185], String> {
+    let fd = open_hidraw_rw(path)?;
     let mut buf = [0u8; 185];
     buf[0] = 0x52;
-    let rc = unsafe { libc::ioctl(fd, msi_ioctl(false, 185), buf.as_mut_ptr()) };
-    let err = std::io::Error::last_os_error();
-    unsafe { libc::close(fd) };
+    // SAFETY: `fd` is open for read/write and `buf` is a 185-byte buffer matching `msi_ioctl(false, 185)`.
+    let rc = unsafe { libc::ioctl(fd.as_raw_fd(), msi_ioctl(false, 185), buf.as_mut_ptr()) };
     if rc < 0 {
-        return Err(err.to_string());
+        return Err(std::io::Error::last_os_error().to_string());
     }
     Ok(buf)
 }
 
 pub fn msi_write(path: &Path, buf: &[u8; 185]) -> Result<(), String> {
-    let cpath = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-    let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    let rc = unsafe { libc::ioctl(fd, msi_ioctl(true, 185), buf.as_ptr()) };
-    let err = std::io::Error::last_os_error();
-    unsafe { libc::close(fd) };
+    let fd = open_hidraw_rw(path)?;
+    // SAFETY: `fd` is open for read/write and `buf` is a 185-byte buffer matching `msi_ioctl(true, 185)`.
+    let rc = unsafe { libc::ioctl(fd.as_raw_fd(), msi_ioctl(true, 185), buf.as_ptr()) };
     if rc < 0 {
-        return Err(err.to_string());
+        return Err(std::io::Error::last_os_error().to_string());
     }
     Ok(())
 }
@@ -156,8 +158,8 @@ pub struct MsiState {
 pub fn decode_msi_state(b: &[u8; 185]) -> MsiState {
     let mode = mode_name(b[31]).to_string();
     let sb = b[35];
-    let brightness = ((((sb & 0x7C) >> 2) as f64) * 10.0).round_ties_even() as i64;
-    let speed = (((sb & 0x03) as f64) * 50.0).round_ties_even() as i64;
+    let brightness = i64::from((sb & 0x7C) >> 2) * 10;
+    let speed = i64::from(sb & 0x03) * 50;
     let colors = MSI_ZONES
         .iter()
         .map(|(off, _)| format!("{:02x}{:02x}{:02x}", b[*off + 1], b[*off + 2], b[*off + 3]))
@@ -194,8 +196,12 @@ pub fn encode_msi_apply(
     colors: &[String],
 ) -> Result<(), String> {
     let code = mode_code(mode);
-    let bright = ((brightness_pct / 10.0).round_ties_even() as i64).clamp(0, 10) as u8;
-    let speed = ((speed_pct / 50.0).round_ties_even() as i64).clamp(0, 2) as u8;
+    let bright_pct = brightness_pct.clamp(0.0, 100.0);
+    let speed_pct = speed_pct.clamp(0.0, 100.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let bright = ((bright_pct / 10.0).round_ties_even() as u8).min(10);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let speed = ((speed_pct / 50.0).round_ties_even() as u8).min(2);
     let is_rainbow = MSI_RAINBOW.contains(&mode);
 
     let put = |buf: &mut [u8; 185], off: usize, rgb: [u8; 3]| {

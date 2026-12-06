@@ -41,7 +41,7 @@ struct InterfaceStatus {
     connection: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct DeviceDetails {
     ip_address: String,
@@ -50,19 +50,6 @@ struct DeviceDetails {
     subnet: String,
     mac_address: String,
     speed: String,
-}
-
-impl Default for DeviceDetails {
-    fn default() -> Self {
-        Self {
-            ip_address: String::new(),
-            gateway: String::new(),
-            dns: Vec::new(),
-            subnet: String::new(),
-            mac_address: String::new(),
-            speed: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

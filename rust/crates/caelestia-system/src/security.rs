@@ -714,7 +714,7 @@ pub fn cmd_portal_permission_delete(args: &[String]) -> i32 {
 }
 
 pub fn cmd_portal_permission_reset() -> i32 {
-    block_on_portal(async move {
+    let rc = block_on_portal(async move {
         let conn = match Connection::session().await {
             Ok(c) => c,
             Err(e) => return map_portal_err(e),
@@ -734,16 +734,21 @@ pub fn cmd_portal_permission_reset() -> i32 {
             )
             .await;
         }
-        if Path::new("/usr/bin/flatpak").exists() {
-            let _ = std::process::Command::new("flatpak")
-                .args(["permission-reset", "--all"])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-        }
-        out_json(&serde_json::json!({"ok": true}));
         0
-    })
+    });
+    if rc != 0 {
+        return rc;
+    }
+    // Run blocking `flatpak` CLI outside the async executor.
+    if Path::new("/usr/bin/flatpak").exists() {
+        let _ = std::process::Command::new("flatpak")
+            .args(["permission-reset", "--all"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    out_json(&serde_json::json!({"ok": true}));
+    0
 }
 
 pub fn parse_video_streams(raw: &str) -> Vec<serde_json::Value> {

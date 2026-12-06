@@ -268,7 +268,11 @@ fn apply_controller(
     {
         let b = b.clamp(0.0, 100.0);
         let span = (m.brightness_max.saturating_sub(m.brightness_min)) as f64;
-        m.brightness = (m.brightness_min as f64 + span * b / 100.0).round_ties_even() as u32;
+        let v = (m.brightness_min as f64 + span * b / 100.0).round_ties_even();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            m.brightness = v.max(0.0) as u32;
+        }
     }
     if (m.flags & MODE_HAS_SPEED) != 0
         && let Some(s) = st.get("speed").and_then(|v| v.as_f64())
@@ -276,7 +280,11 @@ fn apply_controller(
         let s = s.clamp(0.0, 100.0);
         let lo = m.speed_min as f64;
         let hi = m.speed_max as f64;
-        m.speed = (lo + (hi - lo) * s / 100.0).round_ties_even() as u32;
+        let v = (lo + (hi - lo) * s / 100.0).round_ties_even();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            m.speed = v.max(0.0) as u32;
+        }
     }
     let mut colors: Vec<String> = Vec::new();
     if let Some(arr) = st.get("colors").and_then(|v| v.as_array()) {
@@ -562,12 +570,10 @@ fn cmd_keep() -> i32 {
             events: libc::POLLIN,
             revents: 0,
         };
+        // SAFETY: `pfd` points to an initialized `pollfd` array of length 1 whose fd stays open.
         let ready = unsafe { libc::poll(&mut pfd, 1, 3000) };
         if ready > 0 {
-            let n = match out_pipe.read(&mut buf) {
-                Ok(n) => n,
-                Err(_) => 0,
-            };
+            let n: usize = out_pipe.read(&mut buf).unwrap_or_default();
             if n == 0 {
                 let _ = mon.wait();
                 return 1;
@@ -686,7 +692,7 @@ mod tests {
         for s in ["Keychron", "Vendor", "Desc", "1.0", "SER123", "HID"] {
             let mut b = s.as_bytes().to_vec();
             b.push(0);
-            body.extend_from_slice(&(b.len() as u16).to_le_bytes());
+            body.extend_from_slice(&u16::try_from(b.len()).unwrap().to_le_bytes());
             body.extend_from_slice(&b);
         }
         body.extend_from_slice(&1u16.to_le_bytes()); // nm = 1
@@ -694,7 +700,7 @@ mod tests {
         body.extend_from_slice(&sample_mode_bytes(3));
         body.extend_from_slice(&1u16.to_le_bytes()); // nz = 1
         let z = b"Keys\0";
-        body.extend_from_slice(&(z.len() as u16).to_le_bytes());
+        body.extend_from_slice(&u16::try_from(z.len()).unwrap().to_le_bytes());
         body.extend_from_slice(z);
         body.extend_from_slice(&1i32.to_le_bytes());
         body.extend_from_slice(&1u32.to_le_bytes());
@@ -703,7 +709,7 @@ mod tests {
         body.extend_from_slice(&0u16.to_le_bytes()); // no matrix
         body.extend_from_slice(&1u16.to_le_bytes()); // nl = 1
         let l = b"Key 1\0";
-        body.extend_from_slice(&(l.len() as u16).to_le_bytes());
+        body.extend_from_slice(&u16::try_from(l.len()).unwrap().to_le_bytes());
         body.extend_from_slice(l);
         body.extend_from_slice(&0u32.to_le_bytes());
         body.extend_from_slice(&1u16.to_le_bytes()); // nc = 1

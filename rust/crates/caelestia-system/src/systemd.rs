@@ -137,12 +137,15 @@ fn parse_realtime_us(e: &serde_json::Value) -> i64 {
 
 fn format_local_time(epoch_secs: i64) -> String {
     let t: libc::time_t = epoch_secs as libc::time_t;
+    // SAFETY: `libc::tm` is a plain C struct; zero-initialization is valid.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: `t` and `tm` are valid stack locals for `localtime_r`.
     if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
         return String::new();
     }
     let fmt = CString::new("%d %b %H:%M:%S").expect("static");
     let mut buf = [0u8; 64];
+    // SAFETY: `buf` is 64 bytes writable, `fmt` is NUL-terminated, and `tm` was initialized above.
     let n = unsafe {
         libc::strftime(
             buf.as_mut_ptr() as *mut libc::c_char,

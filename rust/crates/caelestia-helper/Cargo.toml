@@ -14,3 +14,6 @@ caelestia-packages = { path = "../caelestia-packages" }
 caelestia-spotify = { path = "../caelestia-spotify" }
 caelestia-system = { path = "../caelestia-system" }
 caelestia-vpn-split = { path = "../caelestia-vpn-split" }
+
+[lints]
+workspace = true
