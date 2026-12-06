@@ -28,11 +28,25 @@ Scope {
         HyprSettings;
         LiveWallpaper;
         StreamingMode;
-        Weather.reload();
-        Packages;
-        BluetoothAgent;
-        if (GlobalConfig.utilities.vpn.enabled)
-            VPN;
+    }
+
+    Timer {
+        interval: 1500
+        running: true
+        onTriggered: {
+            BluetoothAgent;
+            if (GlobalConfig.utilities.vpn.enabled)
+                VPN;
+        }
+    }
+
+    Timer {
+        interval: 4000
+        running: true
+        onTriggered: {
+            Weather.reload();
+            Packages;
+        }
     }
 
     Background {}

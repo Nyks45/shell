@@ -13,9 +13,13 @@ Scope {
     required property Bar.BarWrapper bar
 
     // No frame around the screen: only the pill, while it's kept out, takes room from windows
-    ExclusionZone {
-        anchors.left: true
-        exclusiveZone: root.bar.exclusiveZone
+    LazyLoader {
+        active: root.bar.exclusiveZone > 0
+
+        ExclusionZone {
+            anchors.left: true
+            exclusiveZone: root.bar.exclusiveZone
+        }
     }
 
     component ExclusionZone: StyledWindow {
