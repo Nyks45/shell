@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/caelestia-bt-agent"]
+members = [
+    "crates/caelestia-bt-agent",
+    "crates/caelestia-netd",
+]
 
 [profile.release]
 opt-level = "s"

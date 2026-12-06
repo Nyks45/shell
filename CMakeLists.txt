@@ -119,11 +119,16 @@ if("shell" IN_LIST ENABLE_MODULES)
                 --manifest-path "${CMAKE_SOURCE_DIR}/rust/Cargo.toml"
                 --target-dir "${RUST_TARGET_DIR}"
                 -p caelestia-bt-agent
+                -p caelestia-netd
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/rust"
-            COMMENT "Building Rust helper binaries (caelestia-bt-agent)"
+            COMMENT "Building Rust helper binaries (caelestia-bt-agent, caelestia-netd)"
             VERBATIM
         )
-        install(PROGRAMS "${RUST_TARGET_DIR}/release/caelestia-bt-agent" DESTINATION "${INSTALL_LIBDIR}")
+        install(PROGRAMS
+            "${RUST_TARGET_DIR}/release/caelestia-bt-agent"
+            "${RUST_TARGET_DIR}/release/caelestia-netd"
+            DESTINATION "${INSTALL_LIBDIR}"
+        )
     else()
         install(PROGRAMS assets/caelestia-bt-agent DESTINATION "${INSTALL_LIBDIR}")
     endif()
