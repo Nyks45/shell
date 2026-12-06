@@ -645,12 +645,32 @@ fn self_test() -> Result<(), String> {
 
 async fn run_daemon() -> Result<(), Box<dyn std::error::Error>> {
     let (sink, mut out_rx) = EventSink::new();
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
     let writer_handle = tokio::spawn(async move {
-        while let Some(line) = out_rx.recv().await {
-            let stdout = std::io::stdout();
-            let mut handle = stdout.lock();
-            if writeln!(handle, "{line}").is_err() || handle.flush().is_err() {
-                break;
+        loop {
+            tokio::select! {
+                biased;
+                maybe_line = out_rx.recv() => {
+                    let Some(line) = maybe_line else {
+                        break;
+                    };
+                    let stdout = std::io::stdout();
+                    let mut handle = stdout.lock();
+                    if writeln!(handle, "{line}").is_err() || handle.flush().is_err() {
+                        break;
+                    }
+                }
+                _ = &mut stop_rx => {
+                    let stdout = std::io::stdout();
+                    let mut handle = stdout.lock();
+                    while let Ok(line) = out_rx.try_recv() {
+                        if writeln!(handle, "{line}").is_err() {
+                            break;
+                        }
+                    }
+                    let _ = handle.flush();
+                    break;
+                }
             }
         }
     });
@@ -709,9 +729,16 @@ async fn run_daemon() -> Result<(), Box<dyn std::error::Error>> {
 
     agent.clear_pending("Agent shutting down");
     unregister_from_bluez(&connection).await;
-    drop(connection);
+    let _ = connection
+        .object_server()
+        .remove::<BluezAgentInterface, _>(AGENT_PATH)
+        .await;
+    drop(name_changes);
+    drop(dbus_proxy);
     drop(agent);
     drop(sink);
+    drop(connection);
+    let _ = stop_tx.send(());
     let _ = writer_handle.await;
     Ok(())
 }
