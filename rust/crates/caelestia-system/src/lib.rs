@@ -2,8 +2,18 @@
 
 mod boot;
 mod security;
+mod session;
+mod shell_style;
 mod systemd;
 mod users;
+
+pub fn run_session(args: &[String]) -> i32 {
+    session::run(args)
+}
+
+pub fn run_shell_style(args: &[String]) -> i32 {
+    shell_style::run(args)
+}
 
 use std::io::Read;
 use std::path::PathBuf;

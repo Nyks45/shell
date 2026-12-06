@@ -8,7 +8,9 @@
 
 use std::path::Path;
 
-const APPLETS: [&str; 9] = [
+const APPLETS: [&str; 13] = [
+    "caelestia-adblock",
+    "caelestia-dnsd",
     "caelestia-bt-agent",
     "caelestia-netd",
     "caelestia-fans",
@@ -18,10 +20,14 @@ const APPLETS: [&str; 9] = [
     "caelestia-devices",
     "caelestia-packages",
     "caelestia-system",
+    "caelestia-session",
+    "caelestia-shell-style",
 ];
 
 fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
     match applet {
+        "caelestia-adblock" => Some(caelestia_adblock::run_cli(args)),
+        "caelestia-dnsd" => Some(caelestia_adblock::run_daemon(args)),
         "caelestia-bt-agent" => Some(caelestia_bt_agent::run(args)),
         "caelestia-netd" => Some(caelestia_netd::run(args)),
         "caelestia-fans" => Some(caelestia_fans::run(args)),
@@ -31,6 +37,8 @@ fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
         "caelestia-devices" => Some(caelestia_devices::run(args)),
         "caelestia-packages" => Some(caelestia_packages::run(args)),
         "caelestia-system" => Some(caelestia_system::run(args)),
+        "caelestia-session" | "caelestia-session-boot" => Some(caelestia_system::run_session(args)),
+        "caelestia-shell-style" => Some(caelestia_system::run_shell_style(args)),
         _ => None,
     }
 }

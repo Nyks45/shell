@@ -866,7 +866,7 @@ Singleton {
     Process {
         id: availProc
 
-        command: ["sh", "-c", 'python3 -I -c "import json, shutil, subprocess\nbins = {b: bool(shutil.which(b)) for b in (\'wg-quick\', \'nmcli\', \'warp-cli\', \'tailscale\', \'netbird\')}\nsvcs = {s: subprocess.run([\'systemctl\', \'is-active\', s], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip() or \'inactive\' for s in (\'warp-svc\', \'tailscaled\', \'netbird\')}\nprint(json.dumps({\'bins\': bins, \'services\': svcs}))"']
+        command: [`${Paths.libdir}/caelestia-vpn-split`, "probe"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -881,13 +881,12 @@ Singleton {
         }
     }
 
-    Process {
-        id: nmMonitor
+    Connections {
+        target: Nmcli
+        enabled: root.selectedProvider.length > 0
 
-        running: root.selectedProvider.length > 0
-        command: ["nmcli", "monitor"]
-        stdout: SplitParser {
-            onRead: statusCheckTimer.restart()
+        function onNetworkChanged(): void {
+            statusCheckTimer.restart();
         }
     }
 

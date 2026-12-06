@@ -105,6 +105,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "caelestia-adblock"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "http",
+ "httparse",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "caelestia-bt-agent"
 version = "0.1.0"
 dependencies = [
@@ -149,6 +163,7 @@ dependencies = [
 name = "caelestia-helper"
 version = "0.1.0"
 dependencies = [
+ "caelestia-adblock",
  "caelestia-bt-agent",
  "caelestia-devices",
  "caelestia-disks",
@@ -201,6 +216,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "shlex",
  "tokio",
  "zbus",
 ]
