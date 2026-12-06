@@ -34,7 +34,7 @@ Item {
     readonly property real offsetScale: 1 - Math.min(1, Math.max(0, morph))
 
     readonly property real fullWidth: content.implicitWidth > 0 ? content.implicitWidth : 854 // Hard coded fallback for first open
-    readonly property real fullHeight: content.implicitHeight
+    readonly property real fullHeight: content.implicitHeight > 0 ? content.implicitHeight : 420
     // The top-edge target follows the pill until a dashboard page opens.
     readonly property real hoverWidth: (shouldBeActive ? fullWidth : pillWidth) + Config.border.rounding * 2
     readonly property real hoverHeight: {
@@ -117,12 +117,20 @@ Item {
         openPage(pages.some(p => p.key === "dashboard") ? "dashboard" : (pages[0]?.key ?? ""));
     }
 
+    onPeekingChanged: {
+        if (peeking)
+            content.warm = true;
+    }
+
     // Opened some other way (the shortcut): the overview page, alone too
     onShouldBeActiveChanged: {
-        if (shouldBeActive && !screenState.dashboardSolo) {
-            const i = pages.findIndex(p => p.key === "dashboard");
-            screenState.dashboardTab = Math.max(0, i);
-            screenState.dashboardSolo = true;
+        if (shouldBeActive) {
+            content.warm = true;
+            if (!screenState.dashboardSolo) {
+                const i = pages.findIndex(p => p.key === "dashboard");
+                screenState.dashboardTab = Math.max(0, i);
+                screenState.dashboardSolo = true;
+            }
         }
     }
 
@@ -475,14 +483,21 @@ Item {
 
         asynchronous: !root.shouldBeActive
         active: root.dashEnabled && (root.shouldBeActive || root.morph > 0.002 || warm)
-        onActiveChanged: ensureSource()
+        onActiveChanged: {
+            if (!active)
+                source = "";
+            else
+                ensureSource();
+        }
         onLoaded: item.animateSize = Qt.binding(() => root.morph > 0.98 && root.shouldBeActive)
         Component.onCompleted: ensureSource()
 
         Timer {
-            interval: 1000
-            running: root.dashEnabled
-            onTriggered: content.warm = true
+            id: idleUnloadTimer
+
+            interval: 60000
+            running: content.warm && !root.shouldBeActive && root.morph <= 0.002 && !root.peeking
+            onTriggered: content.warm = false
         }
     }
     }
