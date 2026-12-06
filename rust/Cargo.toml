@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/caelestia-adblock",
     "crates/caelestia-bt-agent",
     "crates/caelestia-devices",
     "crates/caelestia-disks",

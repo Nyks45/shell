@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0-only"
 
 [dependencies]
+caelestia-adblock = { path = "../caelestia-adblock" }
 caelestia-bt-agent = { path = "../caelestia-bt-agent" }
 caelestia-devices = { path = "../caelestia-devices" }
 caelestia-disks = { path = "../caelestia-disks" }

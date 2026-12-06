@@ -1609,13 +1609,17 @@ ADBLOCK_RESOLVED_CONF = "/etc/systemd/resolved.conf.d/zz-caelestia-adblock.conf"
 ADBLOCK_API = "http://127.0.0.1:3053"
 
 
+ADBLOCK_DNSD_BIN = "/usr/lib/caelestia/caelestia-dnsd"
+ADBLOCK_DNSD_CONF = "/etc/caelestia-adblock/dnsd.json"
+
+
 def _adblock_bin():
-    for candidate in ("/usr/bin/adguardhome", "/usr/bin/AdGuardHome"):
+    for candidate in (ADBLOCK_DNSD_BIN, "/usr/bin/adguardhome", "/usr/bin/AdGuardHome"):
         if os.path.exists(candidate):
             return candidate
     if DRY:
-        return "/usr/bin/adguardhome"
-    raise Refused("adguardhome package is not installed")
+        return ADBLOCK_DNSD_BIN
+    raise Refused("caelestia-dnsd or adguardhome is not installed")
 
 
 def _adblock_write_secret(path, text, mode, gid=0):
@@ -1882,10 +1886,21 @@ def _adblock_write_units(adguard_bin):
         "ExecStart=/usr/bin/systemctl restart systemd-resolved\n"
         "ExecStart=/usr/bin/nmcli general reload dns-full\n",
     )
+    desc = (
+        "Caelestia settings: headless DNS ad blocker (caelestia-dnsd)"
+        if adguard_bin == ADBLOCK_DNSD_BIN
+        else "Caelestia settings: headless DNS ad blocker (AdGuard Home)"
+    )
+    exec_line = (
+        f"{adguard_bin} --config {ADBLOCK_DNSD_CONF} --data {ADBLOCK_DATA_DIR} "
+        f"--token {ADBLOCK_TOKEN} --migrate-from {ADBLOCK_CONF}"
+        if adguard_bin == ADBLOCK_DNSD_BIN
+        else f"{adguard_bin} --no-check-update -c {ADBLOCK_CONF} -w {ADBLOCK_DATA_DIR} -l syslog"
+    )
     write_file(
         ADBLOCK_UNIT,
         "[Unit]\n"
-        "Description=Caelestia settings: headless DNS ad blocker (AdGuard Home)\n"
+        f"Description={desc}\n"
         "After=network-online.target systemd-resolved.service\n"
         "Wants=network-online.target\n"
         "OnFailure=caelestia-adblock-fallback.service\n"
@@ -1893,7 +1908,7 @@ def _adblock_write_units(adguard_bin):
         "StartLimitBurst=5\n\n"
         "[Service]\n"
         "Type=simple\n"
-        f"ExecStart={adguard_bin} --no-check-update -c {ADBLOCK_CONF} -w {ADBLOCK_DATA_DIR} -l syslog\n"
+        f"ExecStart={exec_line}\n"
         "Restart=on-failure\n"
         "RestartSec=2\n\n"
         "[Install]\n"
@@ -1912,7 +1927,7 @@ def _adblock_api_auth():
 
 def _adblock_apply_routing(enable):
     if enable:
-        if not os.path.exists(ADBLOCK_CONF) or not os.path.exists(ADBLOCK_UNIT):
+        if (not os.path.exists(ADBLOCK_CONF) and not os.path.exists(ADBLOCK_DNSD_CONF)) or not os.path.exists(ADBLOCK_UNIT):
             raise Refused("ad blocker is not set up yet")
         if subprocess.run(["systemctl", "is-active", "--quiet", "caelestia-adblock.service"]).returncode != 0:
             run("systemctl", "start", "caelestia-adblock.service")

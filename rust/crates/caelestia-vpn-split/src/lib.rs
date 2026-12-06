@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -871,6 +871,49 @@ fn cmd_dry_run(argv: &[String]) -> i32 {
     0
 }
 
+fn bin_in_path(name: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if let Ok(meta) = fs::metadata(&candidate)
+            && meta.is_file()
+            && (meta.permissions().mode() & 0o111) != 0
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn cmd_probe() -> i32 {
+    let mut bins = serde_json::Map::new();
+    for b in ["wg-quick", "nmcli", "warp-cli", "tailscale", "netbird"] {
+        bins.insert(b.to_string(), serde_json::Value::Bool(bin_in_path(b)));
+    }
+    let mut services = serde_json::Map::new();
+    for svc in ["warp-svc", "tailscaled", "netbird"] {
+        let state = Command::new("systemctl")
+            .args(["is-active", svc])
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "inactive".to_string());
+        services.insert(svc.to_string(), serde_json::Value::String(state));
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "bins": serde_json::Value::Object(bins),
+            "services": serde_json::Value::Object(services),
+        })
+    );
+    0
+}
+
 fn self_test() -> Result<(), String> {
     if !is_vpn_iface_name("tailscale0") || is_vpn_iface_name("wlan0") || is_vpn_iface_name("lo") {
         return Err("is_vpn_iface_name mismatch".into());
@@ -908,6 +951,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     match args.first().map(String::as_str) {
         None | Some("status") => cmd_status(),
+        Some("probe") => cmd_probe(),
         Some("daemon") => cmd_daemon(),
         Some("cleanup") => {
             let mut orig_cgroups = HashMap::new();
