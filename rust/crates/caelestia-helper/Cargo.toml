@@ -1,0 +1,11 @@
+[package]
+name = "caelestia-helper"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+caelestia-bt-agent = { path = "../caelestia-bt-agent" }
+caelestia-fans = { path = "../caelestia-fans" }
+caelestia-netd = { path = "../caelestia-netd" }
+caelestia-vpn-split = { path = "../caelestia-vpn-split" }

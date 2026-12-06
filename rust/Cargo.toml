@@ -2,7 +2,10 @@
 resolver = "2"
 members = [
     "crates/caelestia-bt-agent",
+    "crates/caelestia-fans",
+    "crates/caelestia-helper",
     "crates/caelestia-netd",
+    "crates/caelestia-vpn-split",
 ]
 
 [profile.release]

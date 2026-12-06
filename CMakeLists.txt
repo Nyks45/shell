@@ -110,7 +110,7 @@ if("shell" IN_LIST ENABLE_MODULES)
     # The settings' root helper (named actions only) and its polkit action: the
     # shell's own password prompt, remembered for a few minutes
     install(PROGRAMS assets/caelestia-paint DESTINATION "${INSTALL_LIBDIR}")
-    install(PROGRAMS assets/caelestia-admin assets/caelestia-adblock assets/caelestia-vpn-split assets/caelestia-set-password assets/caelestia-disks assets/caelestia-system assets/caelestia-packages assets/caelestia-gaming assets/caelestia-devices assets/caelestia-fans assets/caelestia-session assets/caelestia-spotify assets/caelestia-shell-style assets/caelestia-streaming-mode DESTINATION "${INSTALL_LIBDIR}")
+    install(PROGRAMS assets/caelestia-admin assets/caelestia-adblock assets/caelestia-set-password assets/caelestia-disks assets/caelestia-system assets/caelestia-packages assets/caelestia-gaming assets/caelestia-devices assets/caelestia-session assets/caelestia-spotify assets/caelestia-shell-style assets/caelestia-streaming-mode DESTINATION "${INSTALL_LIBDIR}")
     if(ENABLE_RUST)
         find_program(CARGO_EXECUTABLE NAMES cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
         set(RUST_TARGET_DIR "${CMAKE_BINARY_DIR}/rust-target")
@@ -118,19 +118,27 @@ if("shell" IN_LIST ENABLE_MODULES)
             COMMAND "${CARGO_EXECUTABLE}" build --release
                 --manifest-path "${CMAKE_SOURCE_DIR}/rust/Cargo.toml"
                 --target-dir "${RUST_TARGET_DIR}"
-                -p caelestia-bt-agent
-                -p caelestia-netd
+                -p caelestia-helper
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/rust"
-            COMMENT "Building Rust helper binaries (caelestia-bt-agent, caelestia-netd)"
+            COMMENT "Building Rust multicall helper (caelestia-helper)"
             VERBATIM
         )
-        install(PROGRAMS
-            "${RUST_TARGET_DIR}/release/caelestia-bt-agent"
-            "${RUST_TARGET_DIR}/release/caelestia-netd"
-            DESTINATION "${INSTALL_LIBDIR}"
-        )
+        install(PROGRAMS "${RUST_TARGET_DIR}/release/caelestia-helper" DESTINATION "${INSTALL_LIBDIR}")
+        if(IS_ABSOLUTE "${INSTALL_LIBDIR}")
+            set(_rust_install_libdir "${INSTALL_LIBDIR}")
+        else()
+            set(_rust_install_libdir "\${CMAKE_INSTALL_PREFIX}/${INSTALL_LIBDIR}")
+        endif()
+        foreach(applet caelestia-bt-agent caelestia-netd caelestia-fans caelestia-vpn-split)
+            install(CODE "
+                set(_dir \"\$ENV{DESTDIR}${_rust_install_libdir}\")
+                string(REGEX REPLACE \"//+\" \"/\" _dir \"\${_dir}\")
+                file(MAKE_DIRECTORY \"\${_dir}\")
+                file(CREATE_LINK \"caelestia-helper\" \"\${_dir}/${applet}\" SYMBOLIC)
+            ")
+        endforeach()
     else()
-        install(PROGRAMS assets/caelestia-bt-agent DESTINATION "${INSTALL_LIBDIR}")
+        install(PROGRAMS assets/caelestia-bt-agent assets/caelestia-fans assets/caelestia-vpn-split DESTINATION "${INSTALL_LIBDIR}")
     endif()
     install(FILES assets/systemd-user/caelestia-openrgb.service assets/systemd-user/caelestia-devices.service assets/systemd-user/caelestia-gamelogs.path assets/systemd-user/caelestia-gamelogs.service assets/systemd-user/caelestia-clipboard.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
     install(FILES assets/systemd/caelestia-login.service assets/systemd/caelestia-plymouth-handoff.socket assets/systemd/caelestia-plymouth-handoff.service assets/systemd/caelestia-streaming-mode.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system")

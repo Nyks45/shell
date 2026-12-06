@@ -72,6 +72,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "caelestia-fans"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "caelestia-helper"
+version = "0.1.0"
+dependencies = [
+ "caelestia-bt-agent",
+ "caelestia-fans",
+ "caelestia-netd",
+ "caelestia-vpn-split",
+]
+
+[[package]]
 name = "caelestia-netd"
 version = "0.1.0"
 dependencies = [
@@ -80,6 +99,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "caelestia-vpn-split"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
