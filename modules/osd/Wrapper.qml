@@ -137,7 +137,7 @@ Item {
 
         anchors.centerIn: parent
 
-        asynchronous: !root.shouldBeActive
+        asynchronous: false
         active: Config.osd.enabled && (root.shouldBeActive || root.visible || warm)
         visible: root.visible
         enabled: root.shouldBeActive
