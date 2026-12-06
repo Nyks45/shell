@@ -16,13 +16,19 @@ Scope {
         target: RuntimeState
     }
 
-    IdleInhibitor {
-        enabled: RuntimeState.inhibitIdle
-        window: PanelWindow {
-            implicitWidth: 0
-            implicitHeight: 0
-            color: "transparent"
-            mask: Region {}
+    LazyLoader {
+        active: RuntimeState.inhibitIdle
+
+        Scope {
+            IdleInhibitor {
+                enabled: true
+                window: PanelWindow {
+                    implicitWidth: 0
+                    implicitHeight: 0
+                    color: "transparent"
+                    mask: Region {}
+                }
+            }
         }
     }
 

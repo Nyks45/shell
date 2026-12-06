@@ -31,8 +31,8 @@ Item {
     // For the drawers that still read it (1 hidden .. 0 shown)
     readonly property real offsetScale: 1 - Math.min(1, Math.max(0, morph))
 
-    readonly property real fullWidth: content.implicitWidth || 854 // Hard coded fallback for first open
-    readonly property real fullHeight: content.implicitHeight
+    readonly property real fullWidth: content.implicitWidth > 0 ? content.implicitWidth : 854 // Hard coded fallback for first open
+    readonly property real fullHeight: content.implicitHeight > 0 ? content.implicitHeight : 420
     // Where hovering the top edge brings out the pill (and keeps it, and the dashboard, out): its
     // full width, centred, even while its shape is small or closed (drawers/Interactions.qml)
     readonly property real hoverWidth: fullWidth
@@ -114,12 +114,20 @@ Item {
         openPage(pages.some(p => p.key === "dashboard") ? "dashboard" : (pages[0]?.key ?? ""));
     }
 
+    onPeekingChanged: {
+        if (peeking)
+            content.warm = true;
+    }
+
     // Opened some other way (the shortcut): the overview page, alone too
     onShouldBeActiveChanged: {
-        if (shouldBeActive && !screenState.dashboardSolo) {
-            const i = pages.findIndex(p => p.key === "dashboard");
-            screenState.dashboardTab = Math.max(0, i);
-            screenState.dashboardSolo = true;
+        if (shouldBeActive) {
+            content.warm = true;
+            if (!screenState.dashboardSolo) {
+                const i = pages.findIndex(p => p.key === "dashboard");
+                screenState.dashboardTab = Math.max(0, i);
+                screenState.dashboardSolo = true;
+            }
         }
     }
 
@@ -393,10 +401,13 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         function ensureSource(): void {
             if (active && !source.toString())
                 setSource(Qt.resolvedUrl("Content.qml"), {
-                    screenState: root.screenState
+                    screenState: root.screenState,
+                    open: Qt.binding(() => root.shouldBeActive || root.morph > 0.002)
                 });
         }
 
@@ -407,11 +418,25 @@ Item {
         // (as a media island does)
         opacity: Math.min(1, Math.max(0, (root.morph - 0.4) / 0.45))
         visible: root.morph > 0.002
+        enabled: root.shouldBeActive
 
-        active: root.shouldBeActive || root.morph > 0.002
-        onActiveChanged: ensureSource()
+        active: root.dashEnabled && (root.shouldBeActive || root.morph > 0.002 || warm)
+        onActiveChanged: {
+            if (!active)
+                source = "";
+            else
+                ensureSource();
+        }
         onLoaded: item.animateSize = Qt.binding(() => root.morph > 0.98 && root.shouldBeActive)
         Component.onCompleted: ensureSource()
+
+        Timer {
+            id: idleUnloadTimer
+
+            interval: 60000
+            running: content.warm && !root.shouldBeActive && root.morph <= 0.002 && !root.peeking
+            onTriggered: content.warm = false
+        }
     }
     }
 

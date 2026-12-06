@@ -32,13 +32,15 @@ Item {
     readonly property real tail: Math.min(1, open / 0.2)
     readonly property real capW: 180
     readonly property real capH: 44
-    property real fullHeight: content.implicitHeight
+    property real fullHeight: content.implicitHeight > 0 ? content.implicitHeight : 520
 
     onShouldBeActiveChanged: {
-        if (shouldBeActive)
-            fullHeight = Qt.binding(() => content.implicitHeight);
-        else
+        if (shouldBeActive) {
+            content.warm = true;
+            fullHeight = Qt.binding(() => content.implicitHeight > 0 ? content.implicitHeight : 520);
+        } else {
             fullHeight = fullHeight; // Break binding during close anim
+        }
     }
 
     readonly property real fullWidth: content.implicitWidth || 630 // Hard coded fallback for first open
@@ -78,6 +80,8 @@ Item {
     Loader {
         id: content
 
+        property bool warm: false
+
         function ensureSource(): void {
             if (!active || source.toString())
                 return;
@@ -102,9 +106,24 @@ Item {
         scale: root.style === "grid" ? root.zoom * root.tail : root.style === "wallpaper" ? root.tail : 1
         transformOrigin: root.style === "wallpaper" ? Item.Left : Item.Center
 
-        active: root.shouldBeActive || root.visible
-        onActiveChanged: ensureSource()
+        active: Config.launcher.enabled && (root.shouldBeActive || root.visible || warm)
+        visible: root.visible
+        enabled: root.shouldBeActive
+        onActiveChanged: {
+            if (!active)
+                source = "";
+            else
+                ensureSource();
+        }
         Component.onCompleted: ensureSource()
+
+        Timer {
+            id: idleUnloadTimer
+
+            interval: 60000
+            running: content.warm && !root.shouldBeActive && !root.visible
+            onTriggered: content.warm = false
+        }
     }
 
     // Another style chosen: its contents next time it opens

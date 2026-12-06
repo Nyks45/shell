@@ -98,6 +98,16 @@ VerticalFadeFlickable {
             nState.goTo(results[0]);
     }
 
+    onQueryChanged: {
+        if (query)
+            SearchIndex.ensureLoaded();
+    }
+
+    Component.onCompleted: {
+        if (query)
+            SearchIndex.ensureLoaded();
+    }
+
     contentHeight: content.implicitHeight
     clip: true
 

@@ -1,0 +1,17 @@
+[package]
+name = "caelestia-packages"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+flate2 = "1"
+libc = "0.2"
+quick-xml = "0.37"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+similar = "2"
+ureq = "3"
+
+[lints]
+workspace = true

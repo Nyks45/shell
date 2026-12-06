@@ -5,9 +5,16 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 Singleton {
     id: root
+
+    readonly property bool testSession: Quickshell.env("CAELESTIA_POLKIT_DEMO") === "1"
+    property bool netdReady: false
+    property int _netdReqId: 0
+    property var _netdPending: ({})
+    property bool _scanningState: false
 
     property var deviceStatus: null
     property var wirelessInterfaces: []
@@ -17,7 +24,7 @@ Singleton {
     property string activeInterface: ""
     property string activeConnection: ""
     property bool wifiEnabled: true
-    readonly property bool scanning: rescanProc.running
+    readonly property bool scanning: root._scanningState || rescanProc.running
     readonly property list<AccessPoint> networks: []
     readonly property AccessPoint active: networks.find(n => n.active) ?? null
     property list<string> savedConnections: []
@@ -223,7 +230,91 @@ Singleton {
         });
     }
 
+    function formatEthernetSpeed(mbit: var): string {
+        if (mbit === null || mbit === undefined || isNaN(mbit) || mbit <= 0)
+            return "";
+        if (mbit >= 1000) {
+            const gbps = mbit / 1000;
+            // TRANSLATORS: %1 = a number
+            return Tr.tr("%1 Gbps").arg(Number.isInteger(gbps) ? gbps : gbps.toFixed(1));
+        }
+        // TRANSLATORS: %1 = a number
+        return Tr.tr("%1 Mbps").arg(mbit);
+    }
+
+    function sendNetd(cmdObj: var, callback: var): bool {
+        if (!netdProc.running || root.testSession)
+            return false;
+        const id = ++root._netdReqId;
+        if (callback) {
+            const pending = Object.assign({}, root._netdPending);
+            pending[id] = callback;
+            root._netdPending = pending;
+        }
+        const payload = Object.assign({ id: id }, cmdObj);
+        netdProc.write(JSON.stringify(payload) + "\n");
+        return true;
+    }
+
+    function syncNetworksList(networks: list<var>): void {
+        const rNetworks = root.networks;
+
+        const newMap = new Map();
+        for (const n of networks)
+            newMap.set(`${n.frequency}:${n.ssid}:${n.bssid}`, n);
+
+        for (let i = rNetworks.length - 1; i >= 0; i--) {
+            const rn = rNetworks[i];
+            const key = `${rn.frequency}:${rn.ssid}:${rn.bssid}`;
+            if (!newMap.has(key)) {
+                rNetworks.splice(i, 1);
+                rn.destroy();
+            }
+        }
+
+        const existingMap = new Map();
+        for (const rn of rNetworks)
+            existingMap.set(`${rn.frequency}:${rn.ssid}:${rn.bssid}`, rn);
+
+        for (const [key, network] of newMap) {
+            const match = existingMap.get(key);
+            if (match) {
+                match.lastIpcObject = network;
+            } else {
+                rNetworks.push(apComp.createObject(root, {
+                    lastIpcObject: network
+                }));
+            }
+        }
+    }
+
+    function applySnapshot(data: var): void {
+        if (!data)
+            return;
+        root.wifiEnabled = !!data.wifiEnabled;
+        root.isConnected = !!data.isConnected;
+        root.activeInterface = data.activeInterface || "";
+        root.activeConnection = data.activeConnection || "";
+        root.wirelessInterfaces = data.wirelessInterfaces || [];
+        root.ethernetInterfaces = data.ethernetInterfaces || [];
+        syncEthernetDevices(data.ethernetDevices || []);
+        syncNetworksList(data.networks || []);
+        root.savedConnections = data.savedConnections || [];
+        root.savedConnectionSsids = data.savedConnectionSsids || [];
+        root.savedConnectionSecurity = data.savedConnectionSecurity || ({});
+        root.wirelessDeviceDetails = data.wirelessDeviceDetails || null;
+        root.ethernetDeviceDetails = data.ethernetDeviceDetails || null;
+        root.ethernetSpeed = formatEthernetSpeed(data.ethernetSpeedMbps);
+        root.ethernetDataUsage = typeof data.ethernetBytes === "number" ? Units.formatBytes(data.ethernetBytes) : "";
+        checkPendingConnection();
+    }
+
     function getWirelessInterfaces(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.wirelessInterfaces);
+            return;
+        }
         executeCommand(["-t", "-f", root.deviceStatusFields, root.nmcliCommandDevice, "status"], result => {
             const interfaces = parseDeviceStatusOutput(result.output, root.deviceTypeWifi);
             root.wirelessInterfaces = interfaces;
@@ -233,6 +324,11 @@ Singleton {
     }
 
     function getEthernetInterfaces(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.ethernetInterfaces);
+            return;
+        }
         executeCommand(["-t", "-f", root.deviceStatusFields, root.nmcliCommandDevice, "status"], result => {
             const interfaces = parseDeviceStatusOutput(result.output, root.deviceTypeEthernet);
             const applyInterfaces = filtered => {
@@ -536,6 +632,11 @@ Singleton {
     }
 
     function loadSavedConnections(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.savedConnectionSsids);
+            return;
+        }
         executeCommand(["-t", "-f", root.connectionListFields, root.nmcliCommandConnection, "show"], result => {
             if (!result.success) {
                 root.savedConnections = [];
@@ -852,6 +953,15 @@ Singleton {
     }
 
     function refreshStatus(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback({
+                    connected: root.isConnected,
+                    interface: root.activeInterface,
+                    connection: root.activeConnection
+                });
+            return;
+        }
         getDeviceStatus(output => {
             const lines = output.trim().split("\n");
             let connected = false;
@@ -933,10 +1043,21 @@ Singleton {
     }
 
     function rescanWifi(): void {
-        rescanProc.running = true;
+        if (!sendNetd({ cmd: "rescan" }, null))
+            rescanProc.running = true;
     }
 
     function enableWifi(enabled: bool, callback: var): void {
+        if (sendNetd({ cmd: "enableWifi", enabled: !!enabled }, msg => {
+            if (callback)
+                callback({
+                    success: !!msg.ok,
+                    output: "",
+                    error: msg.error || "",
+                    exitCode: msg.ok ? 0 : 1
+                });
+        }))
+            return;
         const cmd = enabled ? "on" : "off";
         executeCommand([root.nmcliCommandRadio, root.nmcliCommandWifi, cmd], result => {
             if (result.success) {
@@ -958,6 +1079,11 @@ Singleton {
     }
 
     function getWifiStatus(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.wifiEnabled);
+            return;
+        }
         executeCommand([root.nmcliCommandRadio, root.nmcliCommandWifi], result => {
             if (result.success) {
                 const enabled = result.output.trim() === "enabled";
@@ -976,6 +1102,11 @@ Singleton {
     }
 
     function getNetworks(callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.networks);
+            return;
+        }
         executeCommand(["-g", root.networkDetailFields, "d", "w"], result => {
             if (!result.success) {
                 if (callback)
@@ -985,35 +1116,7 @@ Singleton {
 
             const allNetworks = parseNetworkOutput(result.output);
             const networks = deduplicateNetworks(allNetworks);
-            const rNetworks = root.networks;
-
-            const newMap = new Map();
-            for (const n of networks)
-                newMap.set(`${n.frequency}:${n.ssid}:${n.bssid}`, n);
-
-            for (let i = rNetworks.length - 1; i >= 0; i--) {
-                const rn = rNetworks[i];
-                const key = `${rn.frequency}:${rn.ssid}:${rn.bssid}`;
-                if (!newMap.has(key)) {
-                    rNetworks.splice(i, 1);
-                    rn.destroy();
-                }
-            }
-
-            const existingMap = new Map();
-            for (const rn of rNetworks)
-                existingMap.set(`${rn.frequency}:${rn.ssid}:${rn.bssid}`, rn);
-
-            for (const [key, network] of newMap) {
-                const match = existingMap.get(key);
-                if (match) {
-                    match.lastIpcObject = network;
-                } else {
-                    rNetworks.push(apComp.createObject(root, {
-                        lastIpcObject: network
-                    }));
-                }
-            }
+            syncNetworksList(networks);
 
             if (callback)
                 callback(root.networks);
@@ -1147,6 +1250,11 @@ Singleton {
     }
 
     function getWirelessDeviceDetails(interfaceName: string, callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.wirelessDeviceDetails);
+            return;
+        }
         if (!interfaceName || interfaceName.length === 0) {
             const activeInterface = root.wirelessInterfaces.find(iface => {
                 return isConnectedState(iface.state);
@@ -1311,6 +1419,10 @@ Singleton {
             root.ethernetSpeed = "";
             return;
         }
+        if (sendNetd({ cmd: "ethernetStats", iface: interfaceName }, msg => {
+            root.ethernetSpeed = formatEthernetSpeed(msg.speedMbps);
+        }))
+            return;
         speedProc.command = ["sh", "-c", `cat /sys/class/net/${interfaceName}/speed 2>/dev/null`];
         speedProc.running = true;
     }
@@ -1321,6 +1433,13 @@ Singleton {
                 callback("");
             return;
         }
+        if (sendNetd({ cmd: "ethernetStats", iface: interfaceName }, msg => {
+            const human = typeof msg.bytes === "number" ? Units.formatBytes(msg.bytes) : "";
+            root.ethernetDataUsage = human;
+            if (callback)
+                callback(human);
+        }))
+            return;
         dataUsageProc.iface = interfaceName;
         dataUsageProc.cb = callback;
         dataUsageProc.command = ["sh", "-c", `cat /sys/class/net/${interfaceName}/statistics/rx_bytes /sys/class/net/${interfaceName}/statistics/tx_bytes 2>/dev/null`];
@@ -1328,6 +1447,11 @@ Singleton {
     }
 
     function getEthernetDeviceDetails(interfaceName: string, callback: var): void {
+        if (root.netdReady) {
+            if (callback)
+                callback(root.ethernetDeviceDetails);
+            return;
+        }
         if (!interfaceName || interfaceName.length === 0) {
             const activeInterface = root.ethernetInterfaces.find(iface => {
                 return isConnectedState(iface.state);
@@ -1407,6 +1531,8 @@ Singleton {
     }
 
     function refreshOnConnectionChange(): void {
+        if (sendNetd({ cmd: "refresh" }, null))
+            return;
         getNetworks(networks => {
             const newActive = root.active;
 
@@ -1447,6 +1573,9 @@ Singleton {
     }
 
     Component.onCompleted: {
+        // caelestia-netd pushes the initial snapshot as soon as it starts.
+        if (root.testSession || netdProc.running)
+            return;
         getWifiStatus(() => {});
         getNetworks(() => {});
         loadSavedConnections(() => {});
@@ -1715,16 +1844,7 @@ Singleton {
             onStreamFinished: {
                 const mbit = parseInt(text.trim(), 10);
                 // Disconnected/virtual interfaces report -1 or nothing.
-                if (isNaN(mbit) || mbit <= 0) {
-                    root.ethernetSpeed = "";
-                } else if (mbit >= 1000) {
-                    const gbps = mbit / 1000;
-                    // TRANSLATORS: %1 = a number
-                    root.ethernetSpeed = Tr.tr("%1 Gbps").arg(Number.isInteger(gbps) ? gbps : gbps.toFixed(1));
-                } else {
-                    // TRANSLATORS: %1 = a number
-                    root.ethernetSpeed = Tr.tr("%1 Mbps").arg(mbit);
-                }
+                root.ethernetSpeed = root.formatEthernetSpeed(mbit);
             }
         }
     }
@@ -1737,26 +1857,60 @@ Singleton {
     }
 
     Process {
-        id: monitorProc
+        id: netdProc
 
-        running: true
-        command: ["nmcli", "monitor"]
-        environment: ({
-                LANG: "C.UTF-8",
-                LC_ALL: "C.UTF-8"
-            })
+        running: !root.testSession
+        stdinEnabled: true
+        command: [`${Paths.libdir}/caelestia-netd`]
         stdout: SplitParser {
-            onRead: root.refreshOnConnectionChange()
+            splitMarker: "\n"
+            onRead: line => {
+                let msg;
+                try {
+                    msg = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (msg.kind === "snapshot") {
+                    root.netdReady = true;
+                    root.applySnapshot(msg.data);
+                } else if (msg.kind === "ready") {
+                    root.netdReady = true;
+                } else if (msg.kind === "scanning") {
+                    root._scanningState = !!msg.active;
+                } else if (msg.kind === "reply" && msg.id !== undefined) {
+                    const cb = root._netdPending[msg.id];
+                    if (cb) {
+                        const next = Object.assign({}, root._netdPending);
+                        delete next[msg.id];
+                        root._netdPending = next;
+                        cb(msg);
+                    }
+                }
+            }
         }
-        onExited: monitorRestartTimer.start()
+        onExited: {
+            root.netdReady = false;
+            root._scanningState = false;
+            const pending = root._netdPending;
+            root._netdPending = ({});
+            for (const k in pending) {
+                const cb = pending[k];
+                if (cb)
+                    cb({ ok: false, error: "netd exited" });
+            }
+            if (!root.testSession)
+                netdRestartTimer.start();
+        }
     }
 
     Timer {
-        id: monitorRestartTimer
+        id: netdRestartTimer
 
-        interval: 2000
+        interval: 5000
         onTriggered: {
-            monitorProc.running = true;
+            if (!root.testSession)
+                netdProc.running = true;
         }
     }
 

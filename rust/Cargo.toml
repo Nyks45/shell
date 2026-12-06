@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/caelestia-bt-agent",
+    "crates/caelestia-devices",
+    "crates/caelestia-disks",
+    "crates/caelestia-fans",
+    "crates/caelestia-helper",
+    "crates/caelestia-netd",
+    "crates/caelestia-packages",
+    "crates/caelestia-spotify",
+    "crates/caelestia-system",
+    "crates/caelestia-vpn-split",
+]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+missing_safety_doc = "warn"
+await_holding_lock = "deny"
