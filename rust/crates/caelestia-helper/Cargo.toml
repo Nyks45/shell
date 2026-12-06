@@ -6,8 +6,11 @@ license = "GPL-3.0-only"
 
 [dependencies]
 caelestia-bt-agent = { path = "../caelestia-bt-agent" }
+caelestia-devices = { path = "../caelestia-devices" }
 caelestia-disks = { path = "../caelestia-disks" }
 caelestia-fans = { path = "../caelestia-fans" }
 caelestia-netd = { path = "../caelestia-netd" }
+caelestia-packages = { path = "../caelestia-packages" }
 caelestia-spotify = { path = "../caelestia-spotify" }
+caelestia-system = { path = "../caelestia-system" }
 caelestia-vpn-split = { path = "../caelestia-vpn-split" }
