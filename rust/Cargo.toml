@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/caelestia-bt-agent"]
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

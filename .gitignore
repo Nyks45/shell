@@ -2,6 +2,7 @@
 /result
 /.qmlls.ini
 build/
+rust/target/
 .cache/
 logs
 __pycache__/
