@@ -77,6 +77,7 @@ Singleton {
     readonly property string connectionParamHidden: "802-11-wireless.hidden"
 
     signal connectionFailed(string ssid)
+    signal networkChanged()
 
     function detectPasswordRequired(error: string): bool {
         if (!error || error.length === 0) {
@@ -1874,6 +1875,7 @@ Singleton {
                 if (msg.kind === "snapshot") {
                     root.netdReady = true;
                     root.applySnapshot(msg.data);
+                    root.networkChanged();
                 } else if (msg.kind === "ready") {
                     root.netdReady = true;
                 } else if (msg.kind === "scanning") {

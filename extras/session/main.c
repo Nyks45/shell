@@ -88,6 +88,7 @@ int main(int argc, char** argv) {
     }
 
     if (argc > 1) {
+        argv[0] = (char*)SESSION_HELPER; // caelestia-helper dispatches on argv[0]
         execv(SESSION_HELPER, argv);
         perror("execv caelestia-session");
         return 127;
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
     if (!is_default_hypr || access(START_HYPRLAND, X_OK) != 0 || access(HYPR_DESKTOP, R_OK) != 0) {
         // Non-Hyprland sessions still need Plymouth deactivated before hand-off.
         trigger_plymouth_handoff();
+        argv[0] = (char*)SESSION_HELPER; // caelestia-helper dispatches on argv[0]
         execv(SESSION_HELPER, argv);
         perror("execv caelestia-session");
         return 127;
@@ -142,6 +144,7 @@ int main(int argc, char** argv) {
     execv("/bin/sh", exec_args);
     perror("execv sh -l start-hyprland");
     trigger_plymouth_handoff();
+    argv[0] = (char*)SESSION_HELPER; // caelestia-helper dispatches on argv[0]
     execv(SESSION_HELPER, argv);
     return 127;
 }

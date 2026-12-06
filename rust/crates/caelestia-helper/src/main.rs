@@ -37,7 +37,7 @@ fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
         "caelestia-devices" => Some(caelestia_devices::run(args)),
         "caelestia-packages" => Some(caelestia_packages::run(args)),
         "caelestia-system" => Some(caelestia_system::run(args)),
-        "caelestia-session" => Some(caelestia_system::run_session(args)),
+        "caelestia-session" | "caelestia-session-boot" => Some(caelestia_system::run_session(args)),
         "caelestia-shell-style" => Some(caelestia_system::run_shell_style(args)),
         _ => None,
     }

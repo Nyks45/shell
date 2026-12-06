@@ -881,13 +881,12 @@ Singleton {
         }
     }
 
-    Process {
-        id: nmMonitor
+    Connections {
+        target: Nmcli
+        enabled: root.selectedProvider.length > 0
 
-        running: root.selectedProvider.length > 0
-        command: ["nmcli", "monitor"]
-        stdout: SplitParser {
-            onRead: statusCheckTimer.restart()
+        function onNetworkChanged(): void {
+            statusCheckTimer.restart();
         }
     }
 
