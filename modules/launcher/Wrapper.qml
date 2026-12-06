@@ -43,7 +43,7 @@ Item {
         }
     }
 
-    readonly property real fullWidth: content.implicitWidth || 630 // Hard coded fallback for first open
+    readonly property real fullWidth: content.implicitWidth > 0 ? content.implicitWidth : (style === "wallpaper" ? 838 : 630) // Hard coded fallback for first open
 
     // The centred styles (Config.launcher.style), each opening its own way:
     //  "grid": zooms in from the middle (the island and its contents together), the icons
@@ -82,19 +82,6 @@ Item {
 
         property bool warm: false
 
-        function ensureSource(): void {
-            if (!active || source.toString())
-                return;
-            const props = {
-                screenState: root.screenState,
-                panels: root.panels,
-                maxHeight: Qt.binding(() => root.maxHeight)
-            };
-            if (root.centred)
-                props.open = Qt.binding(() => root.open);
-            setSource(Qt.resolvedUrl(root.centred ? "CentreContent.qml" : "Content.qml"), props);
-        }
-
         // (the island reveals it from the bottom: the search bar first; the grid zooms with its
         // island, from the middle; the book opens from its left, the wallpaper)
         anchors.bottom: root.centred ? undefined : parent.bottom
@@ -106,17 +93,10 @@ Item {
         scale: root.style === "grid" ? root.zoom * root.tail : root.style === "wallpaper" ? root.tail : 1
         transformOrigin: root.style === "wallpaper" ? Item.Left : Item.Center
 
-        asynchronous: !root.shouldBeActive
         active: Config.launcher.enabled && (root.shouldBeActive || root.visible || warm)
         visible: root.visible
         enabled: root.shouldBeActive
-        onActiveChanged: {
-            if (!active)
-                source = "";
-            else
-                ensureSource();
-        }
-        Component.onCompleted: ensureSource()
+        sourceComponent: root.centred ? centreContentComponent : listContentComponent
 
         Timer {
             id: idleUnloadTimer
@@ -127,9 +107,24 @@ Item {
         }
     }
 
-    // Another style chosen: its contents next time it opens
-    onStyleChanged: {
-        content.source = "";
-        content.ensureSource();
+    Component {
+        id: centreContentComponent
+
+        CentreContent {
+            screenState: root.screenState
+            panels: root.panels
+            maxHeight: root.maxHeight
+            open: root.open
+        }
+    }
+
+    Component {
+        id: listContentComponent
+
+        Content {
+            screenState: root.screenState
+            panels: root.panels
+            maxHeight: root.maxHeight
+        }
     }
 }

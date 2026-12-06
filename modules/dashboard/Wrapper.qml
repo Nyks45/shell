@@ -464,14 +464,6 @@ Item {
 
         property bool warm: false
 
-        function ensureSource(): void {
-            if (active && !source.toString())
-                setSource(Qt.resolvedUrl("Content.qml"), {
-                    screenState: root.screenState,
-                    open: Qt.binding(() => root.shouldBeActive || root.morph > 0.002)
-                });
-        }
-
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
 
@@ -481,16 +473,12 @@ Item {
         visible: root.morph > 0.002
         enabled: root.shouldBeActive
 
-        asynchronous: !root.shouldBeActive
         active: root.dashEnabled && (root.shouldBeActive || root.morph > 0.002 || warm)
-        onActiveChanged: {
-            if (!active)
-                source = "";
-            else
-                ensureSource();
+        sourceComponent: Content {
+            screenState: root.screenState
+            open: root.shouldBeActive || root.morph > 0.002
+            animateSize: root.morph > 0.98 && root.shouldBeActive
         }
-        onLoaded: item.animateSize = Qt.binding(() => root.morph > 0.98 && root.shouldBeActive)
-        Component.onCompleted: ensureSource()
 
         Timer {
             id: idleUnloadTimer
