@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Game Hub
+GenericName=Game Launcher
+Comment=Launch games and configure Proton, graphics, Gamescope, and overlay settings
+Exec=qs -c caelestia ipc call gamehub open
+Icon=applications-games
+Terminal=false
+Categories=Game;
+Keywords=games;gaming;launcher;steam;lutris;faugus;heroic;proton;gamescope;mangohud;fps;nvidia;

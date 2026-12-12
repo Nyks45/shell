@@ -6,6 +6,7 @@ import Caelestia.Config
 import qs.components.misc
 import qs.services
 import qs.modules.nexus
+import qs.modules.gamehub
 
 Scope {
     id: root
@@ -19,6 +20,14 @@ Scope {
         name: "nexus"
         description: "Open nexus"
         onPressed: WindowFactory.create()
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "gamehub"
+        description: "Toggle Game Hub"
+        onPressed: GameHubWindowFactory.toggle()
     }
 
     // qmllint disable unresolved-type
@@ -198,6 +207,42 @@ Scope {
         }
 
         target: "nexus"
+    }
+
+    IpcHandler {
+        function open(): void {
+            GameHubWindowFactory.create("", "");
+        }
+
+        function close(): void {
+            GameHubWindowFactory.close();
+        }
+
+        function toggle(): void {
+            GameHubWindowFactory.toggle();
+        }
+
+        function openPage(page: string): void {
+            GameHubWindowFactory.create(page, "");
+        }
+
+        function openGame(key: string): void {
+            GameHubWindowFactory.openGame(key);
+        }
+
+        function navigate(action: string, arg: string): void {
+            GameHubWindowFactory.navigate(action, arg);
+        }
+
+        function back(): void {
+            GameHubWindowFactory.navigate("back", "");
+        }
+
+        function state(): string {
+            return GameHubWindowFactory.windowState;
+        }
+
+        target: "gamehub"
     }
 
     IpcHandler {

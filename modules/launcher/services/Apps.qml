@@ -5,6 +5,7 @@ import Caelestia.Config
 import Caelestia.Models
 import qs.utils
 import qs.modules.nexus
+import qs.modules.gamehub
 
 Searcher {
     id: root
@@ -14,6 +15,11 @@ Searcher {
 
         if (entry.id === "caelestia-settings" || entry.id === "caelestia-settings.desktop") {
             WindowFactory.create();
+            return;
+        }
+
+        if (entry.id === "caelestia-gamehub" || entry.id === "caelestia-gamehub.desktop") {
+            GameHubWindowFactory.create("", "");
             return;
         }
 

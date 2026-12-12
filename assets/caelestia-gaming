@@ -893,6 +893,52 @@ def steam_cover(appid):
     return old if os.path.exists(old) else ""
 
 
+def steam_art(appid, user=None, shortcut=False):
+    """Return (hero, logo) artwork paths from Steam's local library cache or grid."""
+    if shortcut and user:
+        grid = os.path.join(user, "config/grid")
+        hero = next((c for ext in ("png", "jpg") for c in [os.path.join(grid, f"{appid}_hero.{ext}")] if os.path.exists(c)), "")
+        logo = next((c for ext in ("png", "jpg") for c in [os.path.join(grid, f"{appid}_logo.{ext}")] if os.path.exists(c)), "")
+        return hero, logo
+    base = os.path.join(STEAM_ROOT, "appcache/librarycache", appid)
+    hero = ""
+    for pat in ("library_hero.jpg", "*/library_hero.jpg", "library_hero.png", "*/library_hero.png",
+                "header.jpg", "*/header.jpg"):
+        hit = sorted(glob.glob(os.path.join(base, pat)))
+        if hit:
+            hero = hit[0]
+            break
+    if not hero:
+        old_h = os.path.join(STEAM_ROOT, f"appcache/librarycache/{appid}_library_hero.jpg")
+        if os.path.exists(old_h):
+            hero = old_h
+    logo = ""
+    for pat in ("logo.png", "*/logo.png"):
+        hit = sorted(glob.glob(os.path.join(base, pat)))
+        if hit:
+            logo = hit[0]
+            break
+    if not logo:
+        old_l = os.path.join(STEAM_ROOT, f"appcache/librarycache/{appid}_logo.png")
+        if os.path.exists(old_l):
+            logo = old_l
+    return hero, logo
+
+
+def game_shader_cache(game):
+    """Return (path, bytes) for a Steam game's shader cache directory, if present."""
+    if game.get("launcher") != "steam":
+        return "", 0
+    gid = str(game.get("id", ""))
+    if not gid.isdigit():
+        return "", 0
+    for lib in steam_libraries():
+        p = os.path.join(lib, "steamapps/shadercache", gid)
+        if os.path.isdir(p):
+            return p, du(p)
+    return "", 0
+
+
 # Steam's non-Steam games (userdata/<user>/config/shortcuts.vdf): binary VDF.
 # 0x00 map, 0x01 string, 0x02 int32, 0x08 end; strings are NUL-terminated.
 
@@ -999,9 +1045,11 @@ def steam_shortcut_games(user, mapping):
         exe = sc_get(entry, "Exe")
         env, wrappers, after = split_launch(sc_get(entry, "LaunchOptions"))
         cover = next((c for ext in ("png", "jpg") for c in [os.path.join(user, f"config/grid/{appid}p.{ext}")] if os.path.exists(c)), "")
+        hero, logo = steam_art(appid, user=user, shortcut=True)
         windows = bool(WINDOWS_EXE.search(exe.strip()))
         games.append({"key": f"steam:{appid}", "launcher": "steam", "id": appid, "title": sc_get(entry, "AppName") or exe,
-                      "cover": cover, "proton": mapping.get(appid, "") if windows else None,
+                      "cover": cover, "hero": hero, "logo": logo,
+                      "proton": mapping.get(appid, "") if windows else None,
                       "env": {k: v for k, v, _ in env if k in ENV_KEYS},
                       "otherEnv": [raw for k, _, raw in env if k not in ENV_KEYS],
                       "mangohud": "mangohud" in [v for _, v in wrappers], "perf": PERF in [v for _, v in wrappers],
@@ -1057,8 +1105,9 @@ def steam_games():
         opts = vdf_get(app, "LaunchOptions")
         env, wrappers, after = split_launch(opts)
         flags = int(vdf_get(st, "StateFlags", "0") or 0)
+        hero, logo = steam_art(appid)
         games.append({"key": f"steam:{appid}", "launcher": "steam", "id": appid, "title": name,
-                      "cover": steam_cover(appid), "proton": mapping.get(appid, ""),
+                      "cover": steam_cover(appid), "hero": hero, "logo": logo, "proton": mapping.get(appid, ""),
                       "env": {k: v for k, v, _ in env if k in ENV_KEYS},
                       "otherEnv": [raw for k, _, raw in env if k not in ENV_KEYS],
                       "mangohud": "mangohud" in [v for _, v in wrappers], "perf": PERF in [v for _, v in wrappers],
@@ -1545,6 +1594,8 @@ def _merge_delegated(wrapper, target):
     """Keep wrapper identity (Steam) while inheriting real runtime/config from delegated runner."""
     merged = dict(wrapper)
     merged["cover"] = wrapper.get("cover") or target.get("cover", "")
+    merged["hero"] = wrapper.get("hero") or target.get("hero", "")
+    merged["logo"] = wrapper.get("logo") or target.get("logo", "")
     merged["proton"] = target.get("proton")
     merged["env"] = dict(target.get("env") or wrapper.get("env") or {})
     merged["otherEnv"] = list(target.get("otherEnv") or wrapper.get("otherEnv") or [])
@@ -1589,6 +1640,8 @@ def deduplicate_games(games):
         else:
             # e.g. Lutris entry pointing to a native Steam game: Steam wins, fill cover if missing
             tgt["cover"] = tgt.get("cover") or g.get("cover", "")
+            tgt["hero"] = tgt.get("hero") or g.get("hero", "")
+            tgt["logo"] = tgt.get("logo") or g.get("logo", "")
             tgt["lastPlayed"] = max(tgt.get("lastPlayed", 0), g.get("lastPlayed", 0))
             removed.add(k)
 
@@ -1608,6 +1661,8 @@ def deduplicate_games(games):
         for loser_key in keys[1:]:
             loser = by_key[loser_key]
             winner["cover"] = winner.get("cover") or loser.get("cover", "")
+            winner["hero"] = winner.get("hero") or loser.get("hero", "")
+            winner["logo"] = winner.get("logo") or loser.get("logo", "")
             winner["lastPlayed"] = max(winner.get("lastPlayed", 0), loser.get("lastPlayed", 0))
             removed.add(loser_key)
 
@@ -1624,8 +1679,42 @@ def c_library(args):
         games += g
         launchers[name] = info
     games = deduplicate_games(games)
+    for g in games:
+        g.setdefault("hero", "")
+        g.setdefault("logo", "")
+        pfx = game_prefix(g)
+        if pfx and os.path.isdir(pfx.get("pfx", "")):
+            g["prefix"] = pfx["pfx"]
+        elif pfx and os.path.isdir(pfx.get("compat", "")):
+            g["prefix"] = pfx["compat"]
+        else:
+            g["prefix"] = ""
+        sc_path, sc_size = game_shader_cache(g)
+        g["shaderCache"] = sc_path
+        g["shaderCacheSize"] = sc_size
     games.sort(key=lambda g: (-g.get("lastPlayed", 0), g["title"].lower()))
     out({"games": games, "launchers": launchers, "stamp": stamp()})
+
+
+def c_shader_clear(args):
+    key = args[0] if args else ""
+    launcher, _, gid = key.partition(":")
+    if launcher != "steam" or not gid.isdigit():
+        sys.exit("only Steam games have a per-game shader cache folder")
+    cleared = 0
+    found = ""
+    for lib in steam_libraries():
+        base = os.path.realpath(os.path.join(lib, "steamapps/shadercache"))
+        p = os.path.realpath(os.path.join(base, gid))
+        if os.path.dirname(p) != base or not os.path.isdir(p):
+            continue
+        cleared += du(p)
+        shutil.rmtree(p)
+        os.makedirs(p, exist_ok=True)
+        found = p
+    if not found:
+        sys.exit("no shader cache found for this game")
+    print(f"Cleared {cleared} bytes from {found}", flush=True)
 
 
 def stamp():
@@ -2579,7 +2668,8 @@ COMMANDS = {"game-log": c_game_log, "game-logs-collect": c_game_logs_collect, "g
             "mangohud-set": c_mangohud_set, "scx": c_scx, "library": c_library,
             "library-stamp": c_library_stamp, "game-set": c_game_set, "game-add": c_game_add, "game-remove": c_game_remove,
             "game-windows": c_game_windows,
-            "runtimes": c_runtimes, "runtimes-install": c_runtimes_install}
+            "runtimes": c_runtimes, "runtimes-install": c_runtimes_install,
+            "shader-clear": c_shader_clear}
 
 
 def main(argv):

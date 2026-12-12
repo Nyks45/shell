@@ -25,6 +25,7 @@ QtObject {
     // A setting picked from the search: the page at depth `depth` of the open
     // page scrolls to the row labelled `text` (in `section`) and flashes it
     property var highlight: null
+    property var externalGoTo: null
 
     property string selectedWallpaperCategory
     property BluetoothDevice selectedBtDevice
@@ -221,6 +222,10 @@ QtObject {
     // Open a search result: a page (entry.path empty, no label) or a setting
     // (SearchIndex entry: page, sub-page path, label)
     function goTo(entry: var): void {
+        if (externalGoTo) {
+            externalGoTo(entry);
+            return;
+        }
         const path = entry.path ?? [];
         // A tab of a page (a former page id): the page's tabs pick it up (PartTabs)
         if (entry.tab) {

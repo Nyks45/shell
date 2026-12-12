@@ -21,6 +21,7 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    property bool hideHeader: false
     readonly property var game: Games.find(nState.selectedGame ?? "")
     readonly property string effLauncher: game ? (game.settingsLauncher || game.launcher) : ""
     readonly property var launcher: effLauncher ? Games.launchers[effLauncher] ?? {} : {}
@@ -203,7 +204,7 @@ PageBase {
         RowLayout {
             Layout.fillWidth: true
             Layout.bottomMargin: Tokens.spacing.medium
-            visible: !!root.game
+            visible: !!root.game && !root.hideHeader
             spacing: Tokens.spacing.large
 
             ClippingRectangle {

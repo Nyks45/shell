@@ -10,6 +10,7 @@ import qs.components
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.modules.gamehub
 
 // Gaming: Caelestia's game mode, screen tearing (lower latency), keeping the
 // screen awake in fullscreen, and links to VRR and notifications in fullscreen.
@@ -26,6 +27,14 @@ PageBase {
 
         SectionHeader {
             text: Tr.tr("Game mode")
+        }
+
+        RowButton {
+            Layout.fillWidth: true
+            icon: "sports_esports"
+            text: Tr.tr("Open Game Hub")
+            subtext: Tr.tr("Standalone cover-art launcher with Gamescope, Proton, telemetry, and overlay controls")
+            onClicked: GameHubWindowFactory.create("", "")
         }
 
         ToggleRow {

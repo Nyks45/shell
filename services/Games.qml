@@ -354,6 +354,138 @@ Singleton {
         Quickshell.execDetached(game.play);
     }
 
+    function playGame(game: var): void {
+        if (!game)
+            return;
+        play(game);
+        Toaster.toast(Tr.tr("Launching"), game.title ?? "", "sports_esports");
+    }
+
+    function openFolder(path: string): void {
+        if (!path)
+            return;
+        const dir = /\.(exe|msi|bat|lnk|sh|x86_64|AppImage)$/i.test(path) ? path.replace(/\/[^/]*$/, "") : path;
+        if (dir)
+            Quickshell.execDetached(["xdg-open", dir]);
+    }
+
+    function openPrefix(game: var): void {
+        if (game?.prefix)
+            Quickshell.execDetached(["xdg-open", game.prefix]);
+    }
+
+    function clearShaderCache(key: string, title: string): void {
+        Admin.exec([helper, "shader-clear", key], Tr.tr("Clear shader cache for %1").arg(title), ok => {
+            root.load();
+            if (ok)
+                Toaster.toast(Tr.tr("Shader cache cleared"), title, "delete_sweep");
+        });
+    }
+
+    // Game Hub preferences (favorites, hidden games, custom artwork, view mode)
+    property var favorites: []
+    property var hiddenGames: []
+    property var customCovers: ({})
+    property var customHeroes: ({})
+    property string viewMode: "grid"
+
+    function isFavorite(key: string): bool {
+        return !!key && favorites.includes(key);
+    }
+
+    function toggleFavorite(key: string): void {
+        if (!key)
+            return;
+        favorites = favorites.includes(key) ? favorites.filter(k => k !== key) : [...favorites, key];
+        saveHubState();
+    }
+
+    function isHidden(key: string): bool {
+        return !!key && hiddenGames.includes(key);
+    }
+
+    function toggleHidden(key: string): void {
+        if (!key)
+            return;
+        hiddenGames = hiddenGames.includes(key) ? hiddenGames.filter(k => k !== key) : [...hiddenGames, key];
+        saveHubState();
+    }
+
+    function coverFor(g: var): string {
+        if (!g)
+            return "";
+        return customCovers[g.key] || g.cover || "";
+    }
+
+    function heroFor(g: var): string {
+        if (!g)
+            return "";
+        return customHeroes[g.key] || g.hero || coverFor(g);
+    }
+
+    function logoFor(g: var): string {
+        return g?.logo ?? "";
+    }
+
+    function setCustomCover(key: string, path: string): void {
+        if (!key)
+            return;
+        const next = Object.assign({}, customCovers);
+        if (path)
+            next[key] = path;
+        else
+            delete next[key];
+        customCovers = next;
+        saveHubState();
+    }
+
+    function setCustomHero(key: string, path: string): void {
+        if (!key)
+            return;
+        const next = Object.assign({}, customHeroes);
+        if (path)
+            next[key] = path;
+        else
+            delete next[key];
+        customHeroes = next;
+        saveHubState();
+    }
+
+    function setViewMode(mode: string): void {
+        if (mode !== "grid" && mode !== "list")
+            return;
+        viewMode = mode;
+        saveHubState();
+    }
+
+    function saveHubState(): void {
+        hubStateFile.setText(JSON.stringify({
+            favorites,
+            hiddenGames,
+            customCovers,
+            customHeroes,
+            viewMode
+        }));
+    }
+
+    FileView {
+        id: hubStateFile
+
+        path: `${Paths.state}/gamehub.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                const d = JSON.parse(text()) ?? {};
+                root.favorites = Array.isArray(d.favorites) ? d.favorites : [];
+                root.hiddenGames = Array.isArray(d.hiddenGames) ? d.hiddenGames : [];
+                root.customCovers = d.customCovers && typeof d.customCovers === "object" ? d.customCovers : ({});
+                root.customHeroes = d.customHeroes && typeof d.customHeroes === "object" ? d.customHeroes : ({});
+                if (d.viewMode === "grid" || d.viewMode === "list")
+                    root.viewMode = d.viewMode;
+            } catch (e) {}
+        }
+    }
+
     Process {
         id: libProc
 
