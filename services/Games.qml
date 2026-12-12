@@ -382,6 +382,102 @@ Singleton {
         });
     }
 
+    // R.E.P.O. (Steam 3241660) save backup & restore ----------------------------------
+    readonly property var repoGame: games.find(g => g.key === "steam:3241660" || (g.launcher === "steam" && g.id === "3241660")) ?? null
+    readonly property bool repoInstalled: !!repoGame
+    property var repoSaves: ({
+            installed: false,
+            savesDir: "",
+            backupsDir: "",
+            gameRunning: false,
+            looseFileCount: 0,
+            totalSize: 0,
+            saves: [],
+            allBackups: []
+        })
+    property bool repoSavesLoaded: false
+
+    onRepoInstalledChanged: {
+        if (repoInstalled) {
+            loadRepoSaves();
+        } else {
+            repoSaves = ({
+                    installed: false,
+                    savesDir: "",
+                    backupsDir: "",
+                    gameRunning: false,
+                    looseFileCount: 0,
+                    totalSize: 0,
+                    saves: [],
+                    allBackups: []
+                });
+            repoSavesLoaded = false;
+        }
+    }
+
+    function loadRepoSaves(): void {
+        if (!repoSavesProc.running)
+            repoSavesProc.running = true;
+    }
+
+    function repoBackupAll(): void {
+        Admin.exec([helper, "repo-saves", "backup-all"], Tr.tr("Back up all R.E.P.O. saves"), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("R.E.P.O. saves backed up"), Tr.tr("Full snapshot saved"), "save");
+        });
+    }
+
+    function repoBackupSave(saveId: string, label: string): void {
+        if (!saveId)
+            return;
+        Admin.exec([helper, "repo-saves", "backup", saveId], Tr.tr("Back up R.E.P.O. save %1").arg(label || saveId), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("Save backed up"), label || saveId, "save");
+        });
+    }
+
+    function repoRestoreAll(backupId: string): void {
+        if (!backupId)
+            return;
+        Admin.exec([helper, "repo-saves", "restore-all", backupId], Tr.tr("Restore all R.E.P.O. saves"), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("All R.E.P.O. saves restored"), Tr.tr("Safety backup created first"), "restore");
+        });
+    }
+
+    function repoRestoreSave(saveId: string, backupId: string, label: string): void {
+        if (!saveId || !backupId)
+            return;
+        Admin.exec([helper, "repo-saves", "restore", saveId, backupId], Tr.tr("Restore R.E.P.O. save %1").arg(label || saveId), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("Save restored"), label || saveId, "restore");
+        });
+    }
+
+    function repoDeleteAllBackup(backupId: string): void {
+        if (!backupId)
+            return;
+        Admin.exec([helper, "repo-saves", "delete-all", backupId], Tr.tr("Delete R.E.P.O. full backup"), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("Backup deleted"), backupId, "delete");
+        });
+    }
+
+    function repoDeleteSaveBackup(saveId: string, backupId: string): void {
+        if (!saveId || !backupId)
+            return;
+        Admin.exec([helper, "repo-saves", "delete", saveId, backupId], Tr.tr("Delete R.E.P.O. save backup"), ok => {
+            root.loadRepoSaves();
+            if (ok)
+                Toaster.toast(Tr.tr("Backup deleted"), backupId, "delete");
+        });
+    }
+
     // Game Hub preferences (favorites, hidden games, custom artwork, view mode)
     property var favorites: []
     property var hiddenGames: []
@@ -524,6 +620,22 @@ Singleton {
                 try {
                     root.globalEnv = JSON.parse(text).values ?? {};
                 } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: repoSavesProc
+
+        command: [root.helper, "repo-saves", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse(text);
+                    if (d && typeof d === "object")
+                        root.repoSaves = d;
+                } catch (e) {}
+                root.repoSavesLoaded = true;
             }
         }
     }

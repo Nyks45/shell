@@ -22,33 +22,45 @@ ColumnLayout {
             searchField.text = "";
     }
 
-    readonly property var navItems: [
-        {
-            key: "library",
-            label: Tr.tr("Library"),
-            icon: "sports_esports"
-        },
-        {
-            key: "system",
-            label: Tr.tr("Game Mode & System"),
-            icon: "tune"
-        },
-        {
-            key: "graphics",
-            label: Tr.tr("Graphics & Options"),
-            icon: "memory"
-        },
-        {
-            key: "compat",
-            label: Tr.tr("Compatibility"),
-            icon: "extension"
-        },
-        {
-            key: "overlay",
-            label: Tr.tr("Overlay"),
-            icon: "monitoring"
+    readonly property var navItems: {
+        const items = [
+            {
+                key: "library",
+                label: Tr.tr("Library"),
+                icon: "sports_esports"
+            }
+        ];
+        if (Games.repoInstalled) {
+            items.push({
+                key: "repo-saves",
+                label: Tr.tr("R.E.P.O. Saves"),
+                icon: "save"
+            });
         }
-    ]
+        items.push(
+            {
+                key: "system",
+                label: Tr.tr("Game Mode & System"),
+                icon: "tune"
+            },
+            {
+                key: "graphics",
+                label: Tr.tr("Graphics & Options"),
+                icon: "memory"
+            },
+            {
+                key: "compat",
+                label: Tr.tr("Compatibility"),
+                icon: "extension"
+            },
+            {
+                key: "overlay",
+                label: Tr.tr("Overlay"),
+                icon: "monitoring"
+            }
+        );
+        return items;
+    }
 
     readonly property var activeLaunchers: ["steam", "lutris", "faugus", "heroic"].filter(l => !!Games.launchers[l]?.installed)
 
@@ -263,8 +275,8 @@ ColumnLayout {
                     }
 
                     StyledText {
-                        visible: navRow.modelData.key === "library" && Games.loaded
-                        text: String(Games.games.length)
+                        visible: (navRow.modelData.key === "library" && Games.loaded) || (navRow.modelData.key === "repo-saves" && Games.repoSavesLoaded)
+                        text: navRow.modelData.key === "repo-saves" ? String((Games.repoSaves?.saves ?? []).length) : String(Games.games.length)
                         color: navRow.active ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3outline
                         font: Tokens.font.label.small
                     }

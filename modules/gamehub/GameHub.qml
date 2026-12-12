@@ -30,10 +30,26 @@ Item {
         hubState.reset(sec, gameKey);
         Games.load();
         Games.loadRuntimes();
+        if (Games.repoInstalled)
+            Games.loadRepoSaves();
         if (!_active) {
             _active = true;
             Polkit.addHost(root);
         }
+    }
+
+    Connections {
+        function onLoadedChanged(): void {
+            if (Games.loaded && !Games.repoInstalled && root.hubState.section === "repo-saves")
+                root.hubState.goToSection("library");
+        }
+
+        function onGamesChanged(): void {
+            if (Games.loaded && !Games.repoInstalled && root.hubState.section === "repo-saves")
+                root.hubState.goToSection("library");
+        }
+
+        target: Games
     }
 
     function deactivate(): void {
@@ -140,6 +156,15 @@ Item {
             active: contentHost.activeViewKey === "library"
             visible: active
             sourceComponent: LibraryView {
+                hubState: root.hubState
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: contentHost.activeViewKey === "repo-saves" && Games.repoInstalled
+            visible: active
+            sourceComponent: RepoSavesView {
                 hubState: root.hubState
             }
         }

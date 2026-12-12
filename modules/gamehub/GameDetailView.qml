@@ -26,7 +26,19 @@ VerticalFadeFlickable {
     readonly property var game: Games.find(hubState.selectedGame)
     readonly property var shown: Games.withPending(game)
     readonly property string effLauncher: game ? (game.settingsLauncher || game.launcher) : ""
+    readonly property bool isRepo: game?.key === "steam:3241660" || (game?.launcher === "steam" && game?.id === "3241660")
+    readonly property bool hasRepoBackups: ((Games.repoSaves?.allBackups ?? []).length > 0) || (Games.repoSaves?.saves ?? []).some(s => (s.backups ?? []).length > 0)
     readonly property bool isFav: Games.isFavorite(game?.key ?? "")
+
+    onIsRepoChanged: {
+        if (isRepo)
+            Games.loadRepoSaves();
+    }
+
+    Component.onCompleted: {
+        if (isRepo)
+            Games.loadRepoSaves();
+    }
     readonly property bool isHidden: Games.isHidden(game?.key ?? "")
     readonly property bool hasCustomArt: !!game && (!!Games.customCovers[game.key] || !!Games.customHeroes[game.key])
     readonly property string heroSrc: Games.heroFor(game)
@@ -248,6 +260,22 @@ VerticalFadeFlickable {
                         }
 
                         TextButton {
+                            visible: root.isRepo
+                            text: Tr.tr("Backup saves")
+                            type: TextButton.Tonal
+                            disabled: Admin.jobs.some(j => j.what.includes("R.E.P.O."))
+                            onClicked: Games.repoBackupAll()
+                        }
+
+                        TextButton {
+                            visible: root.isRepo
+                            text: Tr.tr("Restore saves")
+                            type: TextButton.Tonal
+                            disabled: !root.hasRepoBackups
+                            onClicked: root.hubState.goToSection("repo-saves")
+                        }
+
+                        TextButton {
                             visible: (root.game?.shaderCacheSize ?? 0) > 0
                             text: Tr.tr("Clear shaders (%1)").arg(Units.formatBytes(root.game?.shaderCacheSize ?? 0))
                             type: TextButton.Tonal
@@ -282,6 +310,19 @@ VerticalFadeFlickable {
                         }
                     }
                 }
+            }
+        }
+
+        // R.E.P.O. save backup & restore (shown only for R.E.P.O.)
+        Loader {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            Layout.maximumWidth: Tokens.sizes.nexus.maxContentWidth
+            active: root.isRepo
+            visible: root.isRepo
+            sourceComponent: RepoSavesPanel {
+                hostFlickable: root
+                embedded: true
             }
         }
 

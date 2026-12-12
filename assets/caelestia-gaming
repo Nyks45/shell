@@ -22,6 +22,13 @@
     caelestia-gaming mfg-fetch                 download the newest MFG Unlocker (checksum checked); updates installed copies
     caelestia-gaming mfg-set KEY on|off        put it next to a game's exe (with the Wine DLL override), or take it away
     caelestia-gaming mfg-mode follow|2|3|4     the multiplier in every game it's in (also changeable in-game: Backspace)
+    caelestia-gaming repo-saves list           R.E.P.O. save slots, backups, and full-snapshot backups (JSON)
+    caelestia-gaming repo-saves backup ID      back up one R.E.P.O. save slot
+    caelestia-gaming repo-saves backup-all     back up all R.E.P.O. saves
+    caelestia-gaming repo-saves restore ID BID restore one R.E.P.O. save slot from backup BID
+    caelestia-gaming repo-saves restore-all BID restore all R.E.P.O. saves from full backup BID
+    caelestia-gaming repo-saves delete ID BID  delete one backup of save ID
+    caelestia-gaming repo-saves delete-all BID delete one full backup
 """
 
 import glob
@@ -2662,6 +2669,444 @@ def c_game_log(args):
          "tail": [l[:300] for l in lines[-30:]]})
 
 
+# R.E.P.O. save backup & restore --------------------------------------------------------
+
+REPO_APPID = "3241660"
+REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+REPO_NAME_RE = re.compile(r"^REPO_SAVE_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})$")
+
+
+def repo_saves_dir():
+    """Return (saves_dir, installed) for R.E.P.O. (Steam AppID 3241660)."""
+    override = os.environ.get("CAELESTIA_REPO_SAVES_DIR", "").strip()
+    if override:
+        return os.path.expanduser(override), True
+    for lib, st in steam_manifests():
+        if vdf_get(st, "appid") == REPO_APPID:
+            p = os.path.join(
+                lib,
+                "steamapps/compatdata",
+                REPO_APPID,
+                "pfx/drive_c/users/steamuser/AppData/LocalLow/semiwork/Repo/saves",
+            )
+            return p, True
+    return "", False
+
+
+def repo_backups_dir():
+    """Return root directory storing R.E.P.O. backups."""
+    override = os.environ.get("CAELESTIA_REPO_BACKUPS_DIR", "").strip()
+    if override:
+        return os.path.expanduser(override)
+    return os.path.join(HOME, ".local/share/caelestia/repo-saves")
+
+
+def repo_validate_id(val, label):
+    """Ensure a save_id or backup_id is a safe single path segment."""
+    s = str(val or "").strip()
+    if not s or s in (".", "..") or not REPO_ID_RE.fullmatch(s):
+        sys.exit(f"invalid {label}: {val}")
+    return s
+
+
+def repo_running():
+    """Return True if R.E.P.O. (repo.exe) currently appears in /proc."""
+    for p in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            raw = open(p, "rb").read()
+        except OSError:
+            continue
+        for arg in raw.split(b"\x00"):
+            if not arg:
+                continue
+            norm = arg.decode("utf-8", "replace").lower().replace("\\", "/")
+            if norm == "repo.exe" or norm.endswith("/repo.exe"):
+                return True
+    return False
+
+
+def repo_display_name(save_id):
+    """Format REPO_SAVE_YYYY_MM_DD_HH_MM_SS as YYYY-MM-DD HH:MM:SS."""
+    m = REPO_NAME_RE.fullmatch(save_id)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}:{m.group(5)}:{m.group(6)}"
+    return save_id
+
+
+def repo_is_temp(name):
+    """Skip temporary staging directories created during atomic restores."""
+    return name.startswith(".") or name.endswith((".restore-tmp", ".old-tmp"))
+
+
+def repo_ignore_temp(_src, names):
+    """shutil.copytree ignore callback skipping temporary swap folders."""
+    return [n for n in names if repo_is_temp(n)]
+
+
+def repo_dir_stats(path):
+    """Return (file_count, es3_count, total_bytes, max_mtime) for a directory tree."""
+    if not os.path.isdir(path):
+        return 0, 0, 0, 0
+    files, es3, size = 0, 0, 0
+    latest = int(file_mtime(path))
+    for root_dir, dirs, fnames in os.walk(path):
+        dirs[:] = [d for d in dirs if not repo_is_temp(d)]
+        for fn in fnames:
+            if repo_is_temp(fn):
+                continue
+            fp = os.path.join(root_dir, fn)
+            try:
+                st = os.stat(fp)
+            except OSError:
+                continue
+            files += 1
+            if fn.lower().endswith(".es3"):
+                es3 += 1
+            size += st.st_size
+            latest = max(latest, int(st.st_mtime))
+    return files, es3, size, latest
+
+
+def repo_next_backup_id(parent_dir):
+    """Generate a unique timestamp-based backup directory id."""
+    base = time.strftime("%Y%m%d-%H%M%S")
+    cand = base
+    n = 2
+    while os.path.exists(os.path.join(parent_dir, cand)):
+        cand = f"{base}-{n}"
+        n += 1
+    return cand
+
+
+def repo_read_meta(backup_dir):
+    """Read backup meta.json safely."""
+    try:
+        with open(os.path.join(backup_dir, "meta.json")) as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def repo_write_meta(backup_dir, meta):
+    """Write backup meta.json atomically."""
+    tmp = os.path.join(backup_dir, ".meta.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(meta, f, indent=2)
+    os.replace(tmp, os.path.join(backup_dir, "meta.json"))
+
+
+def repo_do_backup_all(saves_dir, backups_dir, auto=False, label=""):
+    """Create a full snapshot of saves_dir into backups_dir/all/<id>/data."""
+    if not os.path.isdir(saves_dir):
+        sys.exit("R.E.P.O. saves folder not found")
+    entries = [n for n in os.listdir(saves_dir) if not repo_is_temp(n)]
+    if not entries:
+        sys.exit("R.E.P.O. saves folder is empty")
+    all_root = os.path.join(backups_dir, "all")
+    os.makedirs(all_root, exist_ok=True)
+    bid = repo_next_backup_id(all_root)
+    bdir = os.path.join(all_root, bid)
+    data_dir = os.path.join(bdir, "data")
+    os.makedirs(bdir, exist_ok=True)
+    try:
+        shutil.copytree(saves_dir, data_dir, copy_function=shutil.copy2, ignore=repo_ignore_temp)
+        files, _es3, size, _mt = repo_dir_stats(data_dir)
+        save_names = sorted(
+            n for n in os.listdir(data_dir)
+            if not repo_is_temp(n) and os.path.isdir(os.path.join(data_dir, n))
+        )
+        repo_write_meta(bdir, {
+            "id": bid,
+            "created": int(time.time()),
+            "saveCount": len(save_names),
+            "saves": save_names,
+            "fileCount": files,
+            "size": size,
+            "auto": bool(auto),
+            "label": str(label or ""),
+        })
+    except Exception:
+        shutil.rmtree(bdir, ignore_errors=True)
+        raise
+    return bid, len(save_names), files, size
+
+
+def repo_do_backup_single(saves_dir, backups_dir, save_id, auto=False, label=""):
+    """Create a snapshot of saves/<save_id> into backups_dir/single/<save_id>/<id>/data."""
+    src = os.path.join(saves_dir, save_id)
+    if not os.path.isdir(src):
+        sys.exit(f"save not found: {save_id}")
+    single_root = os.path.join(backups_dir, "single", save_id)
+    os.makedirs(single_root, exist_ok=True)
+    bid = repo_next_backup_id(single_root)
+    bdir = os.path.join(single_root, bid)
+    data_dir = os.path.join(bdir, "data")
+    os.makedirs(bdir, exist_ok=True)
+    try:
+        shutil.copytree(src, data_dir, copy_function=shutil.copy2, ignore=repo_ignore_temp)
+        files, _es3, size, _mt = repo_dir_stats(data_dir)
+        repo_write_meta(bdir, {
+            "id": bid,
+            "saveId": save_id,
+            "created": int(time.time()),
+            "fileCount": files,
+            "size": size,
+            "auto": bool(auto),
+            "label": str(label or ""),
+        })
+    except Exception:
+        shutil.rmtree(bdir, ignore_errors=True)
+        raise
+    return bid, files, size
+
+
+def repo_list_single_backups(backups_dir, save_id):
+    """List backups for a single save_id newest-first."""
+    sroot = os.path.join(backups_dir, "single", save_id)
+    if not os.path.isdir(sroot):
+        return []
+    items = []
+    for bid in sorted(os.listdir(sroot)):
+        if repo_is_temp(bid):
+            continue
+        bdir = os.path.join(sroot, bid)
+        data_dir = os.path.join(bdir, "data")
+        if not os.path.isdir(data_dir):
+            continue
+        meta = repo_read_meta(bdir)
+        files, _es3, size, _mt = repo_dir_stats(data_dir)
+        created = int(meta.get("created") or file_mtime(bdir))
+        items.append({
+            "id": bid,
+            "created": created,
+            "fileCount": int(meta.get("fileCount") if "fileCount" in meta else files),
+            "size": int(meta.get("size") if "size" in meta else size),
+            "auto": bool(meta.get("auto", False)),
+            "label": str(meta.get("label", "")),
+        })
+    items.sort(key=lambda x: (-x["created"], x["id"]))
+    return items
+
+
+def repo_list_all_backups(backups_dir):
+    """List full all-saves backups newest-first."""
+    aroot = os.path.join(backups_dir, "all")
+    if not os.path.isdir(aroot):
+        return []
+    items = []
+    for bid in sorted(os.listdir(aroot)):
+        if repo_is_temp(bid):
+            continue
+        bdir = os.path.join(aroot, bid)
+        data_dir = os.path.join(bdir, "data")
+        if not os.path.isdir(data_dir):
+            continue
+        meta = repo_read_meta(bdir)
+        files, _es3, size, _mt = repo_dir_stats(data_dir)
+        save_names = meta.get("saves")
+        if not isinstance(save_names, list):
+            save_names = sorted(
+                n for n in os.listdir(data_dir)
+                if not repo_is_temp(n) and os.path.isdir(os.path.join(data_dir, n))
+            )
+        created = int(meta.get("created") or file_mtime(bdir))
+        items.append({
+            "id": bid,
+            "created": created,
+            "saveCount": len(save_names),
+            "saves": save_names,
+            "fileCount": int(meta.get("fileCount") if "fileCount" in meta else files),
+            "size": int(meta.get("size") if "size" in meta else size),
+            "auto": bool(meta.get("auto", False)),
+            "label": str(meta.get("label", "")),
+        })
+    items.sort(key=lambda x: (-x["created"], x["id"]))
+    return items
+
+
+def repo_swap_dir(src_data, target_dir):
+    """Atomically replace target_dir with a copy of src_data."""
+    parent = os.path.dirname(target_dir)
+    base = os.path.basename(target_dir)
+    os.makedirs(parent, exist_ok=True)
+    tmp_dir = os.path.join(parent, f".{base}.{os.getpid()}.restore-tmp")
+    old_dir = os.path.join(parent, f".{base}.{os.getpid()}.old-tmp")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    shutil.rmtree(old_dir, ignore_errors=True)
+    try:
+        shutil.copytree(src_data, tmp_dir, copy_function=shutil.copy2, ignore=repo_ignore_temp)
+        if os.path.exists(target_dir):
+            os.replace(target_dir, old_dir)
+        os.replace(tmp_dir, target_dir)
+        if os.path.exists(old_dir):
+            shutil.rmtree(old_dir, ignore_errors=True)
+    except Exception:
+        if not os.path.exists(target_dir) and os.path.exists(old_dir):
+            try:
+                os.replace(old_dir, target_dir)
+            except OSError:
+                pass
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+
+def repo_parse_flags(rest):
+    """Parse optional --auto and --label TEXT flags."""
+    auto = False
+    label = ""
+    i = 0
+    while i < len(rest):
+        if rest[i] == "--auto":
+            auto = True
+            i += 1
+        elif rest[i] == "--label" and i + 1 < len(rest):
+            label = rest[i + 1]
+            i += 2
+        else:
+            sys.exit(f"unknown argument: {rest[i]}")
+    return auto, label
+
+
+def c_repo_saves(args):
+    """Manage individual and full R.E.P.O. save backups."""
+    if not args:
+        sys.exit("usage: repo-saves <list|backup|backup-all|restore|restore-all|delete|delete-all>")
+    action = args[0]
+    saves_dir, installed = repo_saves_dir()
+    backups_dir = repo_backups_dir()
+
+    if action == "list":
+        if not installed:
+            out({
+                "installed": False,
+                "savesDir": "",
+                "backupsDir": backups_dir,
+                "gameRunning": False,
+                "looseFileCount": 0,
+                "totalSize": 0,
+                "saves": [],
+                "allBackups": [],
+            })
+            return
+
+        active_ids = set()
+        loose_files = 0
+        if os.path.isdir(saves_dir):
+            for n in os.listdir(saves_dir):
+                if repo_is_temp(n):
+                    continue
+                p = os.path.join(saves_dir, n)
+                if os.path.isdir(p):
+                    active_ids.add(n)
+                elif os.path.isfile(p) and n.lower().endswith(".es3"):
+                    loose_files += 1
+
+        backup_ids = set()
+        single_root = os.path.join(backups_dir, "single")
+        if os.path.isdir(single_root):
+            for n in os.listdir(single_root):
+                if not repo_is_temp(n) and os.path.isdir(os.path.join(single_root, n)) and REPO_ID_RE.fullmatch(n):
+                    if repo_list_single_backups(backups_dir, n):
+                        backup_ids.add(n)
+
+        saves = []
+        for sid in active_ids | backup_ids:
+            spath = os.path.join(saves_dir, sid)
+            exists = os.path.isdir(spath)
+            files, es3, size, modified = repo_dir_stats(spath) if exists else (0, 0, 0, 0)
+            has_main = exists and os.path.isfile(os.path.join(spath, f"{sid}.es3"))
+            backup_es3 = 0
+            if exists:
+                for fn in os.listdir(spath):
+                    if fn.lower().endswith(".es3") and "_BACKUP" in fn.upper():
+                        backup_es3 += 1
+            bks = repo_list_single_backups(backups_dir, sid)
+            saves.append({
+                "id": sid,
+                "displayName": repo_display_name(sid),
+                "exists": exists,
+                "fileCount": es3 if es3 else files,
+                "hasMainFile": has_main,
+                "backupFileCount": backup_es3,
+                "size": size,
+                "modified": modified,
+                "backups": bks,
+            })
+
+        saves.sort(key=lambda s: (
+            not s["exists"],
+            -max(s["modified"], s["backups"][0]["created"] if s["backups"] else 0),
+            s["id"],
+        ))
+        _tf, _te, total_size, _tm = repo_dir_stats(saves_dir) if os.path.isdir(saves_dir) else (0, 0, 0, 0)
+        out({
+            "installed": True,
+            "savesDir": saves_dir,
+            "backupsDir": backups_dir,
+            "gameRunning": repo_running(),
+            "looseFileCount": loose_files,
+            "totalSize": total_size,
+            "saves": saves,
+            "allBackups": repo_list_all_backups(backups_dir),
+        })
+        return
+
+    if not installed:
+        sys.exit("R.E.P.O. is not installed")
+
+    if action == "backup-all":
+        auto, label = repo_parse_flags(args[1:])
+        bid, scount, fcount, size = repo_do_backup_all(saves_dir, backups_dir, auto=auto, label=label)
+        print(f"Backed up {scount} saves ({fcount} files, {size} bytes) to {bid}", flush=True)
+    elif action == "backup":
+        sid = repo_validate_id(args[1], "save id")
+        auto, label = repo_parse_flags(args[2:])
+        bid, fcount, size = repo_do_backup_single(saves_dir, backups_dir, sid, auto=auto, label=label)
+        print(f"Backed up {sid} ({fcount} files, {size} bytes) to {bid}", flush=True)
+    elif action == "restore-all":
+        bid = repo_validate_id(args[1], "backup id")
+        data_dir = os.path.join(backups_dir, "all", bid, "data")
+        if not os.path.isdir(data_dir):
+            sys.exit(f"full backup not found: {bid}")
+        if os.path.isdir(saves_dir) and any(not repo_is_temp(n) for n in os.listdir(saves_dir)):
+            repo_do_backup_all(saves_dir, backups_dir, auto=True, label="Pre-restore safety backup")
+        repo_swap_dir(data_dir, saves_dir)
+        print(f"Restored all saves from {bid}", flush=True)
+    elif action == "restore":
+        sid = repo_validate_id(args[1], "save id")
+        bid = repo_validate_id(args[2], "backup id")
+        data_dir = os.path.join(backups_dir, "single", sid, bid, "data")
+        if not os.path.isdir(data_dir):
+            sys.exit(f"backup {bid} not found for {sid}")
+        os.makedirs(saves_dir, exist_ok=True)
+        target = os.path.join(saves_dir, sid)
+        if os.path.isdir(target):
+            repo_do_backup_single(saves_dir, backups_dir, sid, auto=True, label="Pre-restore safety backup")
+        repo_swap_dir(data_dir, target)
+        print(f"Restored {sid} from {bid}", flush=True)
+    elif action == "delete-all":
+        bid = repo_validate_id(args[1], "backup id")
+        bdir = os.path.join(backups_dir, "all", bid)
+        if not os.path.isdir(bdir):
+            sys.exit(f"full backup not found: {bid}")
+        shutil.rmtree(bdir)
+        print(f"Deleted full backup {bid}", flush=True)
+    elif action == "delete":
+        sid = repo_validate_id(args[1], "save id")
+        bid = repo_validate_id(args[2], "backup id")
+        bdir = os.path.join(backups_dir, "single", sid, bid)
+        if not os.path.isdir(bdir):
+            sys.exit(f"backup {bid} not found for {sid}")
+        shutil.rmtree(bdir)
+        parent = os.path.join(backups_dir, "single", sid)
+        if os.path.isdir(parent) and not os.listdir(parent):
+            os.rmdir(parent)
+        print(f"Deleted backup {bid} for {sid}", flush=True)
+    else:
+        sys.exit(f"unknown repo-saves action: {action}")
+
+
 COMMANDS = {"game-log": c_game_log, "game-logs-collect": c_game_logs_collect, "gpu": c_gpu, "env": c_env, "env-set": c_env_set, "tools": c_tools, "releases": c_releases,
             "mfg": c_mfg, "mfg-fetch": c_mfg_fetch, "mfg-set": c_mfg_set, "mfg-mode": c_mfg_mode,
             "install": c_install, "remove": c_remove, "set-default": c_set_default, "mangohud": c_mangohud,
@@ -2669,7 +3114,8 @@ COMMANDS = {"game-log": c_game_log, "game-logs-collect": c_game_logs_collect, "g
             "library-stamp": c_library_stamp, "game-set": c_game_set, "game-add": c_game_add, "game-remove": c_game_remove,
             "game-windows": c_game_windows,
             "runtimes": c_runtimes, "runtimes-install": c_runtimes_install,
-            "shader-clear": c_shader_clear}
+            "shader-clear": c_shader_clear,
+            "repo-saves": c_repo_saves}
 
 
 def main(argv):
