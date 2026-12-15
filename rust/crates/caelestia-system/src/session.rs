@@ -231,11 +231,22 @@ fn build_exec_line(exec_cmd: &str) -> String {
         && !parts.iter().any(|p| p == "--locked-cmd")
     {
         let boot_splash = "/usr/lib/caelestia/caelestia-boot-splash";
-        let locked_cmd = if fs::metadata(boot_splash)
+        let shell_run = "/usr/lib/caelestia/caelestia-shell-run";
+        let has_splash = fs::metadata(boot_splash)
             .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
-            .unwrap_or(false)
-        {
-            format!("{boot_splash} & exec qs -c caelestia -n")
+            .unwrap_or(false);
+        let has_supervisor = fs::metadata(shell_run)
+            .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+            .unwrap_or(false);
+        let shell_exec = if has_supervisor {
+            format!("exec {shell_run}")
+        } else {
+            "exec qs -c caelestia -n".to_string()
+        };
+        let locked_cmd = if has_splash {
+            format!("{boot_splash} & {shell_exec}")
+        } else if has_supervisor {
+            shell_exec
         } else {
             "qs -c caelestia -n".to_string()
         };

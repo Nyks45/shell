@@ -1,0 +1,61 @@
+#!/bin/sh
+# Supervise `qs -c caelestia -n` so an unexpected compositor/Wayland crash
+# brings the bars and drawers right back without restarting on intentional exits.
+
+if [ "$#" -eq 0 ]; then
+    set -- -c caelestia -n
+fi
+
+crashes=""
+child=""
+
+cleanup() {
+    [ -n "$child" ] && kill "$child" 2>/dev/null || true
+    exit 0
+}
+trap cleanup TERM INT HUP
+
+while :; do
+    qs "$@" &
+    child=$!
+    wait "$child"
+    rc=$?
+    child=""
+
+    # Clean exit (`qs kill` -> 0) or explicit SIGTERM (143): stop supervising.
+    if [ "$rc" -eq 0 ] || [ "$rc" -eq 143 ]; then
+        exit 0
+    fi
+
+    # Wayland compositor gone: session is shutting down.
+    if [ -n "$WAYLAND_DISPLAY" ] && [ -n "$XDG_RUNTIME_DIR" ] && [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; then
+        exit 0
+    fi
+
+    # Boot lockscreen only applies to the initial cold-boot launch.
+    unset CAELESTIA_BOOT_LOCK CAELESTIA_MANAGED_LOCK CAELESTIA_PLYMOUTH_HANDOFF
+
+    # Rate-limit crash loops: stop if > 5 crashes happen within 60 seconds.
+    now=$(date +%s)
+    kept=""
+    count=0
+    for ts in $crashes; do
+        if [ $((now - ts)) -le 60 ]; then
+            kept="$kept $ts"
+            count=$((count + 1))
+        fi
+    done
+    crashes="$kept $now"
+    count=$((count + 1))
+    if [ "$count" -gt 5 ]; then
+        printf 'caelestia-shell-run: too many crashes (%s in 60s, last rc=%s), stopping\n' "$count" "$rc" >&2
+        exit 1
+    fi
+
+    sleep 1
+
+    # Do not duplicate if another shell instance already took this display.
+    if [ -n "$WAYLAND_DISPLAY" ] && qs list --all 2>/dev/null | grep -Fq "wayland/$WAYLAND_DISPLAY"; then
+        exit 0
+    fi
+done

@@ -110,7 +110,7 @@ if("shell" IN_LIST ENABLE_MODULES)
     # The settings' root helper (named actions only) and its polkit action: the
     # shell's own password prompt, remembered for a few minutes
     install(PROGRAMS assets/caelestia-paint DESTINATION "${INSTALL_LIBDIR}")
-    install(PROGRAMS assets/caelestia-admin assets/caelestia-set-password assets/caelestia-gaming DESTINATION "${INSTALL_LIBDIR}")
+    install(PROGRAMS assets/caelestia-admin assets/caelestia-set-password assets/caelestia-gaming assets/caelestia-shell-run DESTINATION "${INSTALL_LIBDIR}")
     if(ENABLE_RUST)
         find_program(CARGO_EXECUTABLE NAMES cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
         set(RUST_TARGET_DIR "${CMAKE_BINARY_DIR}/rust-target")

@@ -30,6 +30,7 @@ Item {
     // The app went away (its last window closed, not pinned): close, rather
     // than show an empty popout.
     onAppChanged: {
+        closingAll = false;
         if (!app && popouts.currentName === "taskbar")
             popouts.hasCurrent = false;
     }
@@ -38,10 +39,45 @@ Item {
     // rest outside it (nothing else closes it until the pointer moves). Once
     // the cards have settled, close unless it's on one of them.
     property bool closedFromHere
+    property bool closingAll
+    property var pendingClose: []
     readonly property int cardCount: app?.toplevels.length ?? 0
+
+    // Detach ScreencopyView one frame before closing the toplevel so dmabuf/GBM
+    // buffers release cleanly before Hyprland tears down the capture target.
+    function scheduleClose(list: var): void {
+        if (!list || list.length === 0)
+            return;
+        pendingClose = [...pendingClose, ...list];
+        closeTimer.restart();
+    }
+
     onCardCountChanged: {
         if (closedFromHere)
             settleCheck.restart();
+    }
+
+    Connections {
+        function onHasCurrentChanged(): void {
+            if (root.popouts.hasCurrent)
+                root.closingAll = false;
+        }
+
+        target: root.popouts
+    }
+
+    Timer {
+        id: closeTimer
+
+        interval: 40
+        onTriggered: {
+            const list = root.pendingClose;
+            root.pendingClose = [];
+            for (const t of list) {
+                if (t)
+                    TaskbarApps.close(t);
+            }
+        }
     }
 
     Timer {
@@ -145,8 +181,8 @@ Item {
                         icon: "close"
                         onClicked: {
                             root.closedFromHere = true;
-                            for (const t of (root.app?.toplevels ?? []).slice())
-                                TaskbarApps.close(t);
+                            root.closingAll = true;
+                            root.scheduleClose((root.app?.toplevels ?? []).slice());
                         }
                     }
                 }
@@ -178,11 +214,13 @@ Item {
         id: card
 
         required property HyprlandToplevel modelData
+        property bool closing
         readonly property bool minimized: TaskbarApps.isMinimized(modelData)
+        readonly property bool capturing: root.popouts.hasCurrent && root.popouts.currentName === "taskbar" && !minimized && !closing && !root.closingAll
         readonly property bool focused: modelData === Hyprland.activeToplevel && !minimized
         readonly property bool pointerOn: hover.containsMouse || closeBtn.hovered
         readonly property real aspect: {
-            const size = modelData.lastIpcObject.size ?? [16, 10];
+            const size = modelData?.lastIpcObject?.size ?? [16, 10];
             return Math.max(0.2, size[0] / Math.max(1, size[1]));
         }
         readonly property real previewW: Math.round(Math.max(110, Math.min(190, 108 * aspect)))
@@ -216,8 +254,8 @@ Item {
                     anchors.top: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !card.minimized
-                    captureSource: card.minimized ? null : card.modelData.wayland
-                    live: visible
+                    captureSource: (card.minimized || card.closing || root.closingAll) ? null : (card.modelData?.wayland ?? null)
+                    live: card.capturing
                     constraintSize.width: card.previewW
                     constraintSize.height: card.previewW / card.aspect
                 }
@@ -281,7 +319,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: card.modelData.title
+                            text: card.modelData?.title ?? ""
                             color: Colours.palette.m3onSurface
                             font: Tokens.font.label.small
                             elide: Text.ElideRight
@@ -338,7 +376,8 @@ Item {
                 color: Colours.palette.m3onError
                 onClicked: {
                     root.closedFromHere = true;
-                    TaskbarApps.close(card.modelData);
+                    card.closing = true;
+                    root.scheduleClose([card.modelData]);
                 }
             }
 

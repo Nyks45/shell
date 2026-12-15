@@ -21,6 +21,7 @@
 #define HANDOFF_SOCK "/run/caelestia/plymouth-handoff.sock"
 #define SESSION_HELPER "/usr/lib/caelestia/caelestia-session"
 #define BOOT_SPLASH "/usr/lib/caelestia/caelestia-boot-splash"
+#define SHELL_RUN "/usr/lib/caelestia/caelestia-shell-run"
 #define START_HYPRLAND "/usr/bin/start-hyprland"
 #define HYPR_DESKTOP "/usr/share/wayland-sessions/hyprland.desktop"
 
@@ -126,9 +127,11 @@ int main(int argc, char** argv) {
         trigger_plymouth_handoff();
 
     const bool gl_handoff = access("/usr/share/caelestia/hyprland-handoff-gl", F_OK) == 0;
+    const bool has_supervisor = access(SHELL_RUN, X_OK) == 0;
+    const char* shell_cmd = has_supervisor ? "exec " SHELL_RUN : "exec qs -c caelestia -n";
     const char* locked_cmd = (!gl_handoff && access(BOOT_SPLASH, X_OK) == 0)
-        ? BOOT_SPLASH " & exec qs -c caelestia -n"
-        : "exec qs -c caelestia -n";
+        ? (has_supervisor ? BOOT_SPLASH " & exec " SHELL_RUN : BOOT_SPLASH " & exec qs -c caelestia -n")
+        : shell_cmd;
 
     // Through a login shell: the same environment as any other login (/etc/profile and
     // its profile.d, ~/.profile: PATH, locale, flatpak, ...), plus ~/.local/bin first
