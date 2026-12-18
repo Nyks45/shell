@@ -189,6 +189,13 @@ Singleton {
                 return;
             }
 
+            // A window was moved or resized (hyprflow; Hyprland doesn't announce it): e.g. the
+            // desktop widgets it covered or uncovered
+            if (n === "hyprflowgeometry") {
+                root.scheduleRefresh(true, false, false);
+                return;
+            }
+
             if (n === "configreloaded") {
                 root.configReloaded();
                 root.reloadDynamicConfs();

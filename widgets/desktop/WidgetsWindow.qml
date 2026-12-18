@@ -80,7 +80,44 @@ Variants {
         WlrLayershell.keyboardFocus: Widgets.editing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.namespace: "caelestia-widgets-widgets"
 
-        readonly property bool needsLayerBlur: Widgets.editing || (Widgets.ids.length > 0 && !covered)
+        // The windows on this screen's shown workspace, in its own coordinates. What they cover
+        // can't be seen (they are near opaque, and their blur is the wallpaper's), so widgets
+        // there pause their animations and the layer blur goes (no redraws at the refresh rate
+        // behind a window, e.g. Now Playing's spin while a video plays)
+        readonly property var windowRects: {
+            if (Widgets.editing || !modelData)
+                return [];
+            const ws = Hyprland.monitorFor(modelData)?.activeWorkspace;
+            if (!ws)
+                return [];
+            const rects = [];
+            for (const t of ws.toplevels.values) {
+                const ipc = t.lastIpcObject;
+                if (ipc?.mapped && !ipc.hidden && ipc.at && ipc.size)
+                    rects.push(Qt.rect(ipc.at[0] - modelData.x, ipc.at[1] - modelData.y, ipc.size[0], ipc.size[1]));
+            }
+            return rects;
+        }
+
+        // A rect hidden by the windows (the gaps between them, up to 12 px, count as hidden: a
+        // sliver)
+        function rectCovered(x: real, y: real, w: real, h: real): bool {
+            if (w <= 0 || h <= 0 || windowRects.length === 0)
+                return false;
+            const gap = 12;
+            for (let i = 0; i <= 6; i++) {
+                for (let j = 0; j <= 6; j++) {
+                    const px = x + w * i / 6;
+                    const py = y + h * j / 6;
+                    if (!windowRects.some(r => px >= r.x - gap && px <= r.x + r.width + gap && py >= r.y - gap && py <= r.y + r.height + gap))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        readonly property bool widgetsHidden: covered || (maskRev >= 0 && rectCovered(bounds.x, bounds.y, bounds.width, bounds.height))
+        readonly property bool needsLayerBlur: Widgets.editing || (Widgets.ids.length > 0 && !widgetsHidden)
 
         onNeedsLayerBlurChanged: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
         Component.onCompleted: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
@@ -272,7 +309,7 @@ Variants {
             id: nowPlayingWidget
 
             NowPlaying {
-                live: !window.covered
+                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "secondary"
                 baseSize: parent?.cfg?.size ?? Theme.nowPlaying.cookieSize
@@ -297,7 +334,7 @@ Variants {
             id: lyricsWidget
 
             LyricsWidget {
-                live: !window.covered
+                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie4Sided"
                 colorRole: parent?.cfg?.color ?? "primary"
                 baseSize: parent?.cfg?.size ?? 520
@@ -353,7 +390,7 @@ Variants {
             id: terminalWidget
 
             TerminalWidget {
-                live: !window.covered
+                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Square"
                 colorRole: parent?.cfg?.color ?? "surface"
                 baseSize: parent?.cfg?.size ?? 520
@@ -368,7 +405,7 @@ Variants {
             id: clockWidget
 
             ClockWidget {
-                live: !window.covered
+                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "primary"
                 baseSize: parent?.cfg?.size ?? 220
