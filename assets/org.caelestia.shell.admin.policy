@@ -15,8 +15,10 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/caelestia/caelestia-admin</annotate>
   </action>
   <!-- The camera switch (F10, Settings > Zenbook): like a privacy switch, no
-       password for the user at the seat. pkexec picks this action for
-       "caelestia-admin camera ..." by its first argument. -->
+       password for the user at the seat. Its own program (caelestia-camera,
+       which runs only "caelestia-admin camera ..."): pkexec takes the first
+       action whose program path matches, so sharing caelestia-admin's path
+       would leave it to chance. -->
   <action id="org.caelestia.shell.camera">
     <description>Turn the built-in camera on or off</description>
     <message>Turning the camera on or off needs your password</message>
@@ -26,7 +28,6 @@
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>yes</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/caelestia/caelestia-admin</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">camera</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/caelestia/caelestia-camera</annotate>
   </action>
 </policyconfig>

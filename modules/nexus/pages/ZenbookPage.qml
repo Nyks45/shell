@@ -463,7 +463,7 @@ PageBase {
             checked: Laptop.cameraEnabled
             onToggled: {
                 root.cameraPending = true;
-                Admin.run("camera", [checked ? "on" : "off"], checked ? Tr.tr("Turn the camera on") : Tr.tr("Turn the camera off"), () => {
+                Admin.camera([checked ? "on" : "off"], checked ? Tr.tr("Turn the camera on") : Tr.tr("Turn the camera off"), () => {
                     root.cameraPending = false;
                     Laptop.refresh();
                 });

@@ -24,6 +24,11 @@ Singleton {
     property var jobs: []
     readonly property bool busy: jobs.length > 0
 
+    // The camera switch: its own passwordless polkit action (caelestia-camera)
+    function camera(args: list<string>, what: string, done: var): void {
+        exec(["pkexec", Paths.libdir + "/caelestia-camera", ...args], what, done);
+    }
+
     function run(action: string, args: list<string>, what: string, done: var): void {
         exec(["pkexec", helper, action, ...args], what, done);
     }

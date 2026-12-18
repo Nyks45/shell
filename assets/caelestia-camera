@@ -1,0 +1,6 @@
+#!/bin/sh
+# The camera switch only (F10, Settings > Zenbook): its own path, so pkexec picks
+# the passwordless org.caelestia.shell.camera action for it. pkexec takes the
+# first action whose program path matches, and the general caelestia-admin
+# action (password) would otherwise win.
+exec /usr/lib/caelestia/caelestia-admin camera "$@"

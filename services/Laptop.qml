@@ -116,7 +116,7 @@ Singleton {
         if (cameraBusy)
             return;
         cameraBusy = true;
-        Admin.run("camera", ["sync"], Tr.tr("Turn the camera on or off"), (ok, output) => {
+        Admin.camera(["sync"], Tr.tr("Turn the camera on or off"), (ok, output) => {
             cameraBusy = false;
             if (ok) {
                 const off = output.includes("camera: off");
