@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia
 import Caelestia.Config
@@ -23,6 +24,11 @@ StyledWindow {
 
     // A minute of readings, kept while the window is open (each page reads them)
     property var histories: ({})
+
+    // The Intel NPU (intel_vpu, /dev/accel/accel0): busy share since the last
+    // reading, clock, memory; null when there is none
+    property var npu: null
+    property var npuPrev: null
 
     function history(key: string): CircularBuffer {
         if (!histories[key])
@@ -93,10 +99,39 @@ StyledWindow {
                 win.history(`nett:${n.name}`).push(n.tx);
             }
             win.history("gpu").push(Gpu.percentage);
+            if (!npuProc.running)
+                npuProc.running = true;
             win.history("vram").push(Gpu.memoryTotal > 0 ? Gpu.memoryUsed / Gpu.memoryTotal : 0);
         }
 
         target: SystemStats
+    }
+
+    Process {
+        id: npuProc
+
+        command: ["sh", "-c", "d=/sys/class/accel/accel0/device; [ -r $d/npu_busy_time_us ] || exit 1; cat $d/npu_busy_time_us $d/npu_current_frequency_mhz $d/npu_max_frequency_mhz $d/npu_memory_utilization $d/power_state; date +%s%6N"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const f = text.trim().split("\n");
+                if (f.length < 6)
+                    return;
+                const now = {
+                    busyUs: Number(f[0]),
+                    at: Number(f[5])
+                };
+                const busy = win.npuPrev && now.at > win.npuPrev.at ? Math.max(0, Math.min(1, (now.busyUs - win.npuPrev.busyUs) / (now.at - win.npuPrev.at))) : 0;
+                win.npuPrev = now;
+                win.npu = {
+                    busy: busy,
+                    freq: Number(f[1]),
+                    maxFreq: Number(f[2]),
+                    memory: Number(f[3]),
+                    state: f[4]
+                };
+                win.history("npu").push(busy);
+            }
+        }
     }
 
     // The dimmed screen: a click on it closes

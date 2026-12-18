@@ -16,8 +16,8 @@ import qs.modules.nexus.pages.gaming
 import qs.modules.gamehub
 
 // Full per-game view: blurred/scrimmed Hero banner + cover art + quick maintenance
-// actions + Gamescope quick controls + embedded Nexus GamePage (Proton, NVIDIA,
-// MangoHud, MFG, runtimes, logs, args/env/wrappers).
+// actions + Gamescope quick controls + embedded Nexus GamePage (Proton, Mesa,
+// MangoHud, runtimes, logs, args/env/wrappers).
 VerticalFadeFlickable {
     id: root
 
@@ -337,7 +337,7 @@ VerticalFadeFlickable {
             canChange: !!root.game && !Admin.jobs.some(j => j.what === Tr.tr("Change %1's settings").arg(root.game?.title ?? ""))
         }
 
-        // All per-game settings from Nexus (Proton, MangoHud, Performance, MFG, NVIDIA/Proton options, Runtimes, Logs, Args/Env/Wrappers, Remove)
+        // All per-game settings from Nexus (Proton, MangoHud, Performance, Mesa/Proton options, Runtimes, Logs, Args/Env/Wrappers, Remove)
         GamePage {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true

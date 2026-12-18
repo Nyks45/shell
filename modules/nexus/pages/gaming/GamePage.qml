@@ -494,11 +494,11 @@ PageBase {
 
         SectionHeader {
             visible: !!root.game
-            text: "NVIDIA"
+            text: Tr.tr("Graphics driver (Mesa)")
         }
 
         Repeater {
-            model: root.game ? Games.nvidiaOptions : []
+            model: root.game ? Games.mesaOptions : []
 
             OptionRow {}
         }

@@ -134,7 +134,6 @@ name = "caelestia-devices"
 version = "0.1.0"
 dependencies = [
  "libc",
- "serde",
  "serde_json",
 ]
 
@@ -151,15 +150,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "caelestia-fans"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "caelestia-helper"
 version = "0.1.0"
 dependencies = [
@@ -167,7 +157,6 @@ dependencies = [
  "caelestia-bt-agent",
  "caelestia-devices",
  "caelestia-disks",
- "caelestia-fans",
  "caelestia-netd",
  "caelestia-packages",
  "caelestia-spotify",

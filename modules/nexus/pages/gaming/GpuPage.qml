@@ -9,27 +9,62 @@ import qs.components
 import qs.components.controls
 import qs.services
 import qs.utils
-import qs.modules.nexus
 import qs.modules.nexus.common
 
-// The graphics card (nvidia-settings' job on Wayland): live readings, the
-// power limit (kept across restarts by a small boot service), persistence
-// mode, and what the driver is set up with. Fan curves are managed via NVML
-// in Devices › Fans.
+// The integrated Intel GPU (Arc, xe driver): live load per engine group
+// (graphics and media, from their idle residency), clocks and throttling, the
+// driver's power profile and clock limits (caelestia-admin gpu-xe, kept across
+// restarts by tmpfiles.d), and the graphics stack.
 PageBase {
     id: root
 
     property var gpu: null
-    // The power limit being chosen (applied with Apply)
-    property real limit: -1
-    readonly property string limitWhat: Tr.tr("Set the graphics card's power limit")
+    // The previous read: busy % is the change in idle time over the change in time
+    property var prev: null
+    property var busy: ({})
+    // Clock limits being chosen, per GT (applied with Apply)
+    property var pendingClocks: ({})
+    readonly property string what: Tr.tr("Change the graphics settings")
+    readonly property bool working: Admin.jobs.some(j => j.what === root.what)
+    readonly property var gfx: gpu?.gts?.find(g => g.id === "gt0") ?? null
 
     function load(): void {
         if (!proc.running)
             proc.running = true;
     }
 
-    title: Tr.tr("Graphics card")
+    function update(d: var): void {
+        if (prev && d.t > prev.t) {
+            const b = {};
+            for (const g of d.gts) {
+                const p = prev.gts.find(x => x.id === g.id);
+                if (p)
+                    b[g.id] = Math.max(0, Math.min(1, 1 - (g.idleMs - p.idleMs) / (d.t - prev.t)));
+            }
+            busy = b;
+        }
+        prev = d;
+        gpu = d;
+    }
+
+    function reasonLabel(r: string): string {
+        return ({
+                pl1: Tr.tr("sustained power limit"),
+                pl2: Tr.tr("burst power limit"),
+                pl4: Tr.tr("peak current limit"),
+                prochot: Tr.tr("processor too hot"),
+                thermal: Tr.tr("temperature"),
+                ratl: Tr.tr("running-average temperature"),
+                vr_tdc: Tr.tr("voltage regulator current"),
+                vr_thermalert: Tr.tr("voltage regulator temperature")
+            })[r] ?? r;
+    }
+
+    function setProfile(p: string): void {
+        Admin.run("gpu-xe", ["profile", p], root.what, () => root.load());
+    }
+
+    title: Tr.tr("Graphics")
 
     Component.onCompleted: load()
 
@@ -42,144 +77,194 @@ PageBase {
         StyledText {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.padding.small
-            visible: root.gpu !== null && !root.gpu.nvidia
-            text: Tr.tr("No NVIDIA graphics card found (nvidia-smi).")
+            visible: root.gpu !== null && !root.gpu.intel
+            text: Tr.tr("No Intel graphics (xe driver) found.")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.small
         }
 
         SectionHeader {
-            visible: !!root.gpu?.nvidia
+            visible: !!root.gpu?.intel
             text: root.gpu?.name ?? ""
         }
 
-        InfoRow {
-            visible: !!root.gpu?.nvidia
-            icon: "thermostat"
-            label: Tr.tr("Temperature")
-            value: Units.formatSensorTemp(root.gpu?.temperatureGpu ?? 0)
+        Repeater {
+            model: root.gpu?.gts ?? []
+
+            InfoRow {
+                required property var modelData
+
+                icon: modelData.id === "gt1" ? "movie" : "deployed_code"
+                label: modelData.id === "gt1" ? Tr.tr("Media engines") : Tr.tr("Graphics engines")
+                value: root.busy[modelData.id] !== undefined ? `${Math.round(root.busy[modelData.id] * 100)} %` : "…"
+                subtext: {
+                    const clk = modelData.act > 0 ? Tr.tr("%1 MHz now").arg(modelData.act) : Tr.tr("asleep between frames");
+                    const range = Tr.tr("limits %1–%2 MHz").arg(modelData.min).arg(modelData.max);
+                    const what = modelData.id === "gt1" ? Tr.tr("video decode and encode") : Tr.tr("3D, compute and copy");
+                    return `${what} · ${clk} · ${range}`;
+                }
+            }
         }
 
         InfoRow {
-            visible: !!root.gpu?.nvidia
-            icon: "bolt"
-            label: Tr.tr("Power")
-            value: `${Math.round(root.gpu?.powerDraw ?? 0)} W / ${Math.round(root.gpu?.powerLimit ?? 0)} W`
+            visible: !!root.gfx?.throttled
+            icon: "warning"
+            label: Tr.tr("Slowed down")
+            subtext: Tr.tr("Held back by: %1").arg((root.gfx?.throttleReasons ?? []).map(r => root.reasonLabel(r)).join(", "))
         }
 
-        InfoRow {
-            visible: !!root.gpu?.nvidia
-            icon: "speed"
-            label: Tr.tr("Load")
-            value: `${Math.round(root.gpu?.utilizationGpu ?? 0)} %`
-            subtext: Tr.tr("Graphics %1 MHz (up to %2) · memory %3 MHz").arg(Math.round(root.gpu?.clocksGr ?? 0)).arg(Math.round(root.gpu?.clocksMaxGr ?? 0)).arg(Math.round(root.gpu?.clocksMem ?? 0))
-        }
-
-        InfoRow {
-            visible: !!root.gpu?.nvidia
-            icon: "memory"
-            label: Tr.tr("Video memory")
-            value: Units.formatKibUsage((root.gpu?.memoryUsed ?? 0) * 1024, (root.gpu?.memoryTotal ?? 0) * 1024)
-        }
-
-        NavRow {
-            visible: !!root.gpu?.nvidia
-            icon: "mode_fan"
-            text: Tr.tr("Fan speed")
-            subtext: Tr.tr("%1% · Adjust fan curves in Devices › Fans").arg(Math.round(root.gpu?.fanSpeed ?? 0))
-            onClicked: root.nState.goTo({
-                page: PageRegistry.find("devices"),
-                tab: "fans",
-                path: []
-            })
-        }
-
-        // Power limit
+        // The driver's power profile (every GT at once)
         SectionHeader {
-            visible: !!root.gpu?.nvidia
+            visible: (root.gfx?.powerProfiles?.length ?? 0) > 1
             text: Tr.tr("Power")
         }
 
-        StepperRow {
-            visible: !!root.gpu?.nvidia
-            label: Tr.tr("Power limit")
-            subtext: Tr.tr("Watts: lower is cooler and quieter, a little slower (default %1 W)").arg(Math.round(root.gpu?.powerDefaultLimit ?? 0))
-            from: root.gpu?.powerMinLimit ?? 0
-            to: root.gpu?.powerMaxLimit ?? 999
-            stepSize: 5
-            value: root.limit >= 0 ? root.limit : (root.gpu?.powerLimit ?? 0)
-            onMoved: v => root.limit = v
+        SelectRow {
+            visible: (root.gfx?.powerProfiles?.length ?? 0) > 1
+            label: Tr.tr("Graphics power profile")
+            subtext: root.working ? Tr.tr("Applying…") : Tr.tr("Power saving clocks the GPU up more slowly: longer battery life, a little less smooth in games")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Balanced (driver default)")
+                    icon: "balance"
+                    value: "base"
+                },
+                MenuItem {
+                    text: Tr.tr("Power saving")
+                    icon: "eco"
+                    value: "power_saving"
+                }
+            ]
+            active: menuItems.find(i => i.value === root.gfx?.powerProfile) ?? null
+            onSelected: item => root.setProfile(item.value)
         }
 
-        ToggleRow {
-            visible: !!root.gpu?.nvidia
-            text: Tr.tr("Persistence mode")
-            subtext: Tr.tr("Keeps the driver ready between uses: games and apps start using the card a little faster (nvidia-persistenced)")
-            checked: !!root.gpu?.persistenced
-            onToggled: Admin.run("gpu-persistence", [checked ? "on" : "off"], checked ? Tr.tr("Turn on persistence mode") : Tr.tr("Turn off persistence mode"), () => root.load())
-        }
+        // Clock limits per GT
+        Repeater {
+            model: root.gpu?.gts ?? []
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.small
-            visible: !!root.gpu?.nvidia && (root.limit >= 0 && root.limit !== root.gpu.powerLimit || (root.gpu.powerLimit !== root.gpu.powerDefaultLimit))
-            spacing: Tokens.spacing.small
+            ColumnLayout {
+                id: gtRow
 
-            StyledText {
+                required property var modelData
+                readonly property var pending: root.pendingClocks[modelData.id] ?? null
+                readonly property int lo: pending?.[0] ?? modelData.min
+                readonly property int hi: pending?.[1] ?? modelData.max
+
+                function choose(l: int, h: int): void {
+                    const p = Object.assign({}, root.pendingClocks);
+                    p[modelData.id] = [Math.min(l, h), Math.max(l, h)];
+                    root.pendingClocks = p;
+                }
+
                 Layout.fillWidth: true
-                text: Admin.jobs.some(j => j.what === root.limitWhat) ? Tr.tr("Setting it…") : root.limit >= 0 && root.limit !== root.gpu?.powerLimit ? Tr.tr("Kept after a restart too") : Tr.tr("Not the default limit")
-                color: Colours.palette.m3primary
-                font: Tokens.font.body.small
-            }
+                spacing: Tokens.spacing.extraSmall / 2
 
-            TextButton {
-                visible: (root.gpu?.powerLimit ?? 0) !== (root.gpu?.powerDefaultLimit ?? 0)
-                text: Tr.tr("Default")
-                type: TextButton.Text
-                onClicked: Admin.run("gpu-power", ["default"], root.limitWhat, () => {
-                    root.limit = -1;
-                    root.load();
-                })
-            }
+                StepperRow {
+                    label: gtRow.modelData.id === "gt1" ? Tr.tr("Media: lowest clock") : Tr.tr("Graphics: lowest clock")
+                    subtext: Tr.tr("MHz. Raising it keeps the GPU ready (smoother, more power); driver default %1").arg(gtRow.modelData.rpe)
+                    from: gtRow.modelData.rpn
+                    to: gtRow.hi
+                    stepSize: 50
+                    value: gtRow.lo
+                    onMoved: v => gtRow.choose(v, gtRow.hi)
+                }
 
-            TextButton {
-                visible: root.limit >= 0 && root.limit !== root.gpu?.powerLimit
-                text: Tr.tr("Apply")
-                type: TextButton.Filled
-                onClicked: Admin.run("gpu-power", [String(Math.round(root.limit))], root.limitWhat, () => {
-                    root.limit = -1;
-                    root.load();
-                })
+                StepperRow {
+                    label: gtRow.modelData.id === "gt1" ? Tr.tr("Media: highest clock") : Tr.tr("Graphics: highest clock")
+                    subtext: Tr.tr("MHz. Lowering it runs cooler and quieter; most is %1").arg(gtRow.modelData.rp0)
+                    from: gtRow.lo
+                    to: gtRow.modelData.rp0
+                    stepSize: 50
+                    value: gtRow.hi
+                    onMoved: v => gtRow.choose(gtRow.lo, v)
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: !!gtRow.pending && (gtRow.lo !== gtRow.modelData.min || gtRow.hi !== gtRow.modelData.max)
+                    spacing: Tokens.spacing.small
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Tokens.padding.small
+                        text: Tr.tr("Kept after a restart too")
+                        color: Colours.palette.m3primary
+                        font: Tokens.font.body.small
+                    }
+
+                    TextButton {
+                        text: Tr.tr("Apply")
+                        type: TextButton.Filled
+                        enabled: !root.working
+                        onClicked: Admin.run("gpu-xe", ["clocks", gtRow.modelData.id, String(gtRow.lo), String(gtRow.hi)], root.what, () => {
+                            const p = Object.assign({}, root.pendingClocks);
+                            delete p[gtRow.modelData.id];
+                            root.pendingClocks = p;
+                            root.load();
+                        })
+                    }
+                }
             }
         }
 
-        // How the driver is set up
+        RowButton {
+            visible: !!root.gpu?.kept
+            icon: "restart_alt"
+            text: Tr.tr("Restore the driver's defaults")
+            subtext: Tr.tr("Balanced profile and the full clock range")
+            disabled: root.working
+            onClicked: Admin.run("gpu-xe", ["default"], root.what, () => {
+                root.pendingClocks = {};
+                root.load();
+            })
+        }
+
+        // The graphics stack
         SectionHeader {
-            visible: !!root.gpu?.nvidia
+            visible: !!root.gpu?.intel
             text: Tr.tr("Driver")
         }
 
         InfoRow {
-            visible: !!root.gpu?.nvidia
+            visible: !!root.gpu?.intel
             icon: "developer_board"
-            label: Tr.tr("Driver version")
-            value: root.gpu?.driverVersion ?? ""
-            subtext: root.gpu?.openModules ? Tr.tr("Open kernel modules") : Tr.tr("Proprietary kernel modules")
+            label: Tr.tr("Kernel driver")
+            value: root.gpu?.driver ?? ""
+            subtext: {
+                const p = root.gpu?.params ?? {};
+                const parts = [];
+                if (p.enable_psr === "0")
+                    parts.push(Tr.tr("panel self refresh off (avoids OLED flicker)"));
+                if (p.enable_fbc === "0")
+                    parts.push(Tr.tr("frame buffer compression off"));
+                if (p.enable_dpcd_backlight === "1")
+                    parts.push(Tr.tr("OLED brightness through the panel"));
+                return parts.join(" · ");
+            }
         }
 
         InfoRow {
-            visible: !!root.gpu?.nvidia
-            icon: "display_settings"
-            label: Tr.tr("Display support")
-            value: root.gpu?.modeset === "Y" ? Tr.tr("Ready for Wayland") : Tr.tr("Modesetting off")
-            subtext: Tr.tr("Kernel modesetting %1 · framebuffer %2 · variable refresh is on for capable monitors (set per monitor in Display)").arg(root.gpu?.modeset === "Y" ? Tr.tr("on") : Tr.tr("off")).arg(root.gpu?.fbdev === "Y" ? Tr.tr("on") : Tr.tr("off"))
+            visible: !!root.gpu?.packages?.mesa
+            icon: "view_in_ar"
+            label: Tr.tr("OpenGL and Vulkan")
+            value: `Mesa ${root.gpu?.packages?.mesa ?? ""}`
+            subtext: root.gpu?.packages?.["vulkan-intel"] ? Tr.tr("Vulkan: ANV (vulkan-intel %1)").arg(root.gpu.packages["vulkan-intel"]) : Tr.tr("vulkan-intel isn't installed: Vulkan games and DXVK won't run")
+        }
+
+        InfoRow {
+            visible: !!root.gpu?.intel
+            icon: "smart_display"
+            label: Tr.tr("Video acceleration")
+            value: root.gpu?.packages?.["intel-media-driver"] ? "VA-API iHD" : Tr.tr("Missing")
+            subtext: root.gpu?.packages?.["intel-media-driver"] ? Tr.tr("intel-media-driver %1%2 · hardware AV1, HEVC and H.264 decode and encode").arg(root.gpu.packages["intel-media-driver"]).arg(root.gpu?.packages?.["vpl-gpu-rt"] ? Tr.tr(", oneVPL") : "") : Tr.tr("Install intel-media-driver for hardware video decoding (browsers, mpv, live wallpapers)")
         }
 
         // Live readings while shown
         Timer {
             running: root.visible
             repeat: true
-            interval: 2000
+            interval: 1500
             onTriggered: root.load()
         }
 
@@ -190,7 +275,7 @@ PageBase {
             stdout: StdioCollector {
                 onStreamFinished: {
                     try {
-                        root.gpu = JSON.parse(text);
+                        root.update(JSON.parse(text));
                     } catch (e) {}
                 }
             }

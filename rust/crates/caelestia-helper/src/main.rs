@@ -1,19 +1,18 @@
 //! Multicall binary consolidating Caelestia's Rust daemons and system helpers.
 //!
 //! Dispatches by `argv[0]` basename when invoked through a symlink
-//! (`caelestia-bt-agent`, `caelestia-netd`, `caelestia-fans`, `caelestia-vpn-split`,
+//! (`caelestia-bt-agent`, `caelestia-netd`, `caelestia-vpn-split`,
 //! `caelestia-disks`, `caelestia-spotify`, `caelestia-devices`, `caelestia-packages`,
 //! `caelestia-system`), or by first argument when invoked directly as
 //! `caelestia-helper <applet> ...`.
 
 use std::path::Path;
 
-const APPLETS: [&str; 16] = [
+const APPLETS: [&str; 15] = [
     "caelestia-adblock",
     "caelestia-dnsd",
     "caelestia-bt-agent",
     "caelestia-netd",
-    "caelestia-fans",
     "caelestia-vpn-split",
     "caelestia-disks",
     "caelestia-spotify",
@@ -33,7 +32,6 @@ fn dispatch(applet: &str, args: &[String]) -> Option<i32> {
         "caelestia-dnsd" => Some(caelestia_adblock::run_daemon(args)),
         "caelestia-bt-agent" => Some(caelestia_bt_agent::run(args)),
         "caelestia-netd" => Some(caelestia_netd::run(args)),
-        "caelestia-fans" => Some(caelestia_fans::run(args)),
         "caelestia-vpn-split" => Some(caelestia_vpn_split::run(args)),
         "caelestia-disks" => Some(caelestia_disks::run(args)),
         "caelestia-spotify" => Some(caelestia_spotify::run(args)),

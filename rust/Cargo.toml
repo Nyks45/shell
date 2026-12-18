@@ -5,7 +5,6 @@ members = [
     "crates/caelestia-bt-agent",
     "crates/caelestia-devices",
     "crates/caelestia-disks",
-    "crates/caelestia-fans",
     "crates/caelestia-helper",
     "crates/caelestia-netd",
     "crates/caelestia-packages",

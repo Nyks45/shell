@@ -4,14 +4,19 @@
 #include <qdir.h>
 #include <qfile.h>
 #include <qprocess.h>
+#include <qset.h>
+#include <qtconcurrentrun.h>
+#include <qfuturewatcher.h>
 
 #include <algorithm>
+#include <cstring>
 #include <optional>
 #include <csignal>
 #include <pwd.h>
 #include <sys/resource.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <time.h>
 
 namespace caelestia::shell::services {
 
@@ -244,42 +249,139 @@ QString Processes::userName(uint uid) {
     return name;
 }
 
+namespace {
+
+struct DrmClientSample {
+    int pid = 0;
+    // "client|class" -> {busy, total}
+    QHash<QString, QPair<quint64, quint64>> counters;
+    qreal memory = 0; // bytes
+};
+
+quint64 monotonicNs() {
+    timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<quint64>(ts.tv_sec) * 1000000000ULL + static_cast<quint64>(ts.tv_nsec);
+}
+
+// "123", "123 KiB", "4 MiB" -> bytes
+qreal drmBytes(const QByteArray& v) {
+    const QList<QByteArray> parts = v.simplified().split(' ');
+    qreal n = parts.value(0).toDouble();
+    const QByteArray unit = parts.value(1);
+    if (unit == "KiB")
+        n *= 1024.0;
+    else if (unit == "MiB")
+        n *= 1048576.0;
+    else if (unit == "GiB")
+        n *= 1073741824.0;
+    return n;
+}
+
+// Every DRM client of every process we may read, each client once (a client's
+// file can be shared by several fds and processes: the first owner keeps it)
+QList<DrmClientSample> scanDrmClients() {
+    QList<DrmClientSample> out;
+    QSet<QString> seenClients;
+    const quint64 now = monotonicNs();
+    const QStringList pids = QDir(u"/proc"_s).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    char link[256];
+    for (const QString& entry : pids) {
+        bool ok = false;
+        const int pid = entry.toInt(&ok);
+        if (!ok)
+            continue;
+        const QString fdDir = u"/proc/"_s + entry + u"/fd"_s;
+        const QStringList fds = QDir(fdDir).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
+        DrmClientSample sample;
+        sample.pid = pid;
+        for (const QString& fd : fds) {
+            const QByteArray path = (fdDir + u'/' + fd).toLocal8Bit();
+            const ssize_t n = readlink(path.constData(), link, sizeof(link) - 1);
+            if (n <= 0 || strncmp(link, "/dev/dri/", 9) != 0)
+                continue;
+            QFile info(u"/proc/"_s + entry + u"/fdinfo/"_s + fd);
+            if (!info.open(QIODevice::ReadOnly | QIODevice::Text))
+                continue;
+            QByteArray driver, pdev, clientId;
+            QHash<QByteArray, QPair<quint64, quint64>> engines;
+            qreal memory = 0;
+            for (const QByteArray& line : info.readAll().split('\n')) {
+                const qsizetype colon = line.indexOf(':');
+                if (colon < 0 || !line.startsWith("drm-"))
+                    continue;
+                const QByteArray key = line.left(colon);
+                const QByteArray val = line.mid(colon + 1).trimmed();
+                if (key == "drm-driver")
+                    driver = val;
+                else if (key == "drm-pdev")
+                    pdev = val;
+                else if (key == "drm-client-id")
+                    clientId = val;
+                else if (key.startsWith("drm-cycles-"))
+                    engines[key.mid(11)].first = val.toULongLong();
+                else if (key.startsWith("drm-total-cycles-"))
+                    engines[key.mid(17)].second = val.toULongLong();
+                else if (key.startsWith("drm-engine-") && !key.startsWith("drm-engine-capacity-")) {
+                    // Busy time in ns: compared with the wall clock
+                    auto& e = engines[key.mid(11)];
+                    e.first = val.split(' ').value(0).toULongLong();
+                    e.second = now;
+                } else if (key.startsWith("drm-total-") && !key.startsWith("drm-total-cycles-"))
+                    memory += drmBytes(val); // drm-total-system, -gtt, -vram0...
+            }
+            if (clientId.isEmpty())
+                continue;
+            const QString client = QString::fromLatin1(driver + '@' + pdev + '#' + clientId);
+            if (seenClients.contains(client))
+                continue;
+            seenClients.insert(client);
+            for (auto it = engines.cbegin(); it != engines.cend(); ++it)
+                sample.counters.insert(client + u'|' + QString::fromLatin1(it.key()), it.value());
+            sample.memory += memory;
+        }
+        if (!sample.counters.isEmpty())
+            out << sample;
+    }
+    return out;
+}
+
+} // namespace
+
 void Processes::readGpu() {
-    if (m_gpuReading || m_gpuMissing)
+    if (m_gpuReading)
         return;
     m_gpuReading = true;
-    auto* proc = new QProcess(this);
-    proc->setStandardErrorFile(QProcess::nullDevice());
-    connect(proc, &QProcess::finished, this, [this, proc](int code) {
+    auto* watcher = new QFutureWatcher<QList<DrmClientSample>>(this);
+    connect(watcher, &QFutureWatcher<QList<DrmClientSample>>::finished, this, [this, watcher] {
         m_gpuReading = false;
-        proc->deleteLater();
-        if (code != 0)
-            return;
-        // "# gpu pid type sm mem enc dec jpg ofa fb ccpm command": sm %, fb MB ("-" when none)
+        const QList<DrmClientSample> samples = watcher->result();
+        watcher->deleteLater();
         QHash<int, QPair<qreal, qreal>> gpu;
-        for (const QByteArray& line : proc->readAllStandardOutput().split('\n')) {
-            if (line.startsWith('#'))
-                continue;
-            const QList<QByteArray> f = line.simplified().split(' ');
-            if (f.size() < 10)
-                continue;
-            const int pid = f.at(1).toInt();
-            const qreal sm = f.at(3) == "-" ? 0 : f.at(3).toDouble() / 100.0;
-            const qreal fb = f.at(9) == "-" ? 0 : f.at(9).toDouble() * 1048576.0;
-            auto& slot = gpu[pid];
-            slot.first += sm;
-            slot.second += fb;
+        QHash<QString, QPair<quint64, quint64>> prev;
+        for (const DrmClientSample& s : samples) {
+            // Per engine class of this process: its clients' busy and total deltas
+            QHash<QString, QPair<quint64, quint64>> classes;
+            for (auto it = s.counters.cbegin(); it != s.counters.cend(); ++it) {
+                prev.insert(it.key(), it.value());
+                const auto old = m_gpuPrev.constFind(it.key());
+                if (old == m_gpuPrev.cend() || it.value().first < old->first || it.value().second <= old->second)
+                    continue;
+                const QString cls = it.key().section(u'|', 1);
+                auto& c = classes[cls];
+                c.first += it.value().first - old->first;
+                c.second = std::max(c.second, it.value().second - old->second);
+            }
+            qreal busiest = 0;
+            for (const auto& c : std::as_const(classes))
+                if (c.second > 0)
+                    busiest = std::max(busiest, std::min(1.0, static_cast<qreal>(c.first) / static_cast<qreal>(c.second)));
+            gpu.insert(s.pid, { busiest, s.memory });
         }
+        m_gpuPrev = prev;
         m_gpu = gpu;
     });
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart) {
-            m_gpuMissing = true; // (no NVIDIA tools: no per process GPU)
-            m_gpuReading = false;
-            proc->deleteLater();
-        }
-    });
-    proc->start(u"nvidia-smi"_s, { u"pmon"_s, u"-c"_s, u"1"_s, u"-s"_s, u"um"_s });
+    watcher->setFuture(QtConcurrent::run(&scanDrmClients));
 }
 
 void Processes::tick() {
@@ -459,6 +561,8 @@ QVariantMap Processes::info(int pid) const {
         { u"diskRead"_s, it->diskRead },
         { u"diskWrite"_s, it->diskWrite },
         { u"started"_s, static_cast<qreal>(it->started) },
+        { u"gpu"_s, m_gpu.value(pid).first },
+        { u"gpuMemory"_s, m_gpu.value(pid).second },
     };
 }
 

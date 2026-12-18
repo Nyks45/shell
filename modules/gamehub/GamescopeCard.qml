@@ -274,7 +274,7 @@ ColumnLayout {
                 value: "fsr"
             },
             MenuItem {
-                text: "NVIDIA NIS"
+                text: "NIS"
                 value: "nis"
             },
             MenuItem {

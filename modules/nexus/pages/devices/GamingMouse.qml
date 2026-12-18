@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
@@ -51,6 +52,27 @@ ColumnLayout {
     spacing: Tokens.spacing.extraSmall / 2
 
     Component.onCompleted: load()
+
+    // No mouse yet: a cheap sysfs look (a Logitech USB device or receiver, or a
+    // HID++ battery coming online) every few seconds while the page is open,
+    // then the full read; so the section appears when the mouse is plugged in.
+    Timer {
+        running: !root.mouse && !proc.running && (QsWindow.window?.visible ?? true)
+        interval: 4000
+        repeat: true
+        onTriggered: if (!presence.running)
+            presence.running = true
+    }
+
+    Process {
+        id: presence
+
+        command: ["sh", "-c", "grep -lqx 046d /sys/bus/usb/devices/*/idVendor 2>/dev/null || ls /sys/class/power_supply/ | grep -q '^hidpp_battery_'"]
+        onExited: code => {
+            if (code === 0)
+                root.load();
+        }
+    }
 
     Timer {
         running: root.visible && !!root.mouse && !root.mouse.awake

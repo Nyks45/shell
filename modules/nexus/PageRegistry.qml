@@ -63,8 +63,8 @@ QtObject {
             id: "devices",
             label: Tr.tr("Devices"),
             icon: "devices_other",
-            description: Tr.tr("Bluetooth, keyboard, mouse, lighting, fans"),
-            keywords: "rgb lighting openrgb mystic light leds colour effect keyboard lighting fans fan curve speed rpm cooling temperature cpu fan pump dpi polling report rate logitech solaar bluetooth pair headphones mouse keyboard battery layout language pointer sensitivity scroll touchpad cursor connected devices &"
+            description: Tr.tr("Bluetooth, keyboard, mouse, touchpad"),
+            keywords: "dpi polling report rate logitech solaar g hub gaming mouse bluetooth pair headphones mouse keyboard battery layout language pointer sensitivity scroll touchpad cursor connected devices &"
         },
         {
             id: "network",
@@ -120,7 +120,7 @@ QtObject {
             label: Tr.tr("Gaming"),
             icon: "sports_esports",
             description: Tr.tr("Overview, library, graphics, Proton, overlay"),
-            keywords: "library my games per game faugus add game launch options games gaming game mode tearing fullscreen performance nvidia nvidia-settings graphics card gpu power limit persistence driver dlss reflex smooth motion frame generation hdr ntsync shader cache proton proton-ge protonplus wine lutris heroic steam compatibility tool mangohud goverlay overlay fps counter frame limit"
+            keywords: "library my games per game faugus add game launch options games gaming game mode tearing fullscreen performance intel arc xe graphics gpu clock frequency power profile mesa vulkan va-api video acceleration glthread hdr ntsync shader cache proton proton-ge protonplus wine lutris heroic steam compatibility tool mangohud goverlay overlay fps counter frame limit"
         },
         {
             id: "account",
@@ -184,8 +184,6 @@ QtObject {
             disks: "storage",
             bluetooth: "devices",
             input: "devices",
-            lighting: "devices",
-            fans: "devices",
             startup: "apps",
             getapps: "apps",
             installed: "apps",

@@ -151,11 +151,15 @@ private:
     QHash<int, ProcessInfo> m_procs;
     QHash<int, QList<int>> m_children;
     QHash<uint, QString> m_users;
-    // Per process GPU use (0..1) and video memory (bytes), from `nvidia-smi pmon` (NVIDIA)
+    // Per process GPU use (0..1, its busiest engine class) and GPU memory (bytes),
+    // from the DRM clients in /proc/PID/fdinfo (xe and i915: engine cycles; amdgpu
+    // and others: engine busy nanoseconds), scanned off the GUI thread
     void readGpu();
     QHash<int, QPair<qreal, qreal>> m_gpu;
+    // The previous scan's counters: "client|class" -> {busy, total} (total = the
+    // engine's cycles, or the wall clock in ns for time-based drivers)
+    QHash<QString, QPair<quint64, quint64>> m_gpuPrev;
     bool m_gpuReading = false;
-    bool m_gpuMissing = false;
     quint64 m_lastTotalTicks = 0;
     qint64 m_lastTickMs = 0;
     int m_threads = 0;

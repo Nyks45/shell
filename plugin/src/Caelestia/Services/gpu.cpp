@@ -1,6 +1,9 @@
 #include "gpu.hpp"
 
+#include <algorithm>
+
 #include <qdir.h>
+#include <qelapsedtimer.h>
 #include <qdiriterator.h>
 #include <qfile.h>
 #include <qregularexpression.h>
@@ -33,17 +36,42 @@ QStringList gpuBusyFiles() {
     return files;
 }
 
+// Intel xe: per GT (graphics, media) the milliseconds it has spent idle (power-
+// gated). Readable without root, unlike the PMU; busy = the share of wall time it
+// wasn't idle between two reads.
+QStringList xeIdleFiles() {
+    static const QRegularExpression k_cardRe(u"^card\\d+$"_s);
+
+    QStringList files;
+    QDirIterator it(u"/sys/class/drm"_s, QDir::Dirs | QDir::NoDotAndDotDot);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (!k_cardRe.match(it.fileName()).hasMatch()) {
+            continue;
+        }
+        const QDir device(path + u"/device"_s);
+        for (const QString& tile : device.entryList({ u"tile*"_s }, QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QDir tileDir(device.filePath(tile));
+            for (const QString& gt : tileDir.entryList({ u"gt*"_s }, QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const QString idle = tileDir.filePath(gt) + u"/gtidle/idle_residency_ms"_s;
+                if (QFile::exists(idle)) {
+                    files << idle;
+                }
+            }
+        }
+        if (!files.isEmpty()) {
+            break; // one card
+        }
+    }
+    return files;
+}
+
 QString cleanName(QString s) {
     static const QRegularExpression k_noise(u"\\(R\\)|\\(TM\\)|Graphics"_s, QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression k_spaces(u"\\s+"_s);
     s.replace(k_noise, {});
     s.replace(k_spaces, u" "_s);
     return s.trimmed();
-}
-
-QString parseNvidiaName(const QByteArray& out) {
-    const QString first = QString::fromUtf8(out).split(u'\n').value(0).trimmed();
-    return first.isEmpty() ? QString() : cleanName(first);
 }
 
 QString parseGlxinfoName(const QByteArray& out) {
@@ -85,6 +113,25 @@ QString parseLspciName(const QByteArray& out) {
         return {};
     }
 
+    // Intel Lunar Lake: "Core Ultra 200V Series Processors Arc Graphics 130V/140V GPU";
+    // the CPU says which (Ultra 5: 130V, Ultra 7 and 9: 140V)
+    static const QRegularExpression k_arcRe(u"(Arc)\\s+Graphics\\s+([0-9A-Z/]+)"_s);
+    const auto arc = k_arcRe.match(match);
+    if (arc.hasMatch()) {
+        QString model = arc.captured(2);
+        if (model == u"130V/140V"_s) {
+            QFile cpu(u"/proc/cpuinfo"_s);
+            if (cpu.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                static const QRegularExpression k_ultraRe(u"Ultra (\\d)"_s);
+                const auto ultra = k_ultraRe.match(QString::fromUtf8(cpu.read(4096)));
+                if (ultra.hasMatch()) {
+                    model = ultra.captured(1) == u"5"_s ? u"130V"_s : u"140V"_s;
+                }
+            }
+        }
+        return u"Intel Arc "_s + model;
+    }
+
     static const QRegularExpression k_bracketRe(u"\\[([^\\]]+)\\][^\\[]*$"_s);
     const auto bracket = k_bracketRe.match(match);
     if (bracket.hasMatch()) {
@@ -108,40 +155,31 @@ struct NameSource {
     QString (*parse)(const QByteArray&);
 };
 
-// Name probes in priority order; the first non-empty result wins. Which of them run
-// depends on the resolved type.
-const std::array<NameSource, 3>& nameSources() {
-    static const std::array<NameSource, 3> k_sources = {
+// Name probes in priority order; the first non-empty result wins.
+const std::array<NameSource, 2>& nameSources() {
+    static const std::array<NameSource, 2> k_sources = {
         {
             {
-                .program = u"nvidia-smi"_s,
-                .args = { u"--query-gpu=name"_s, u"--format=csv,noheader"_s },
-                .parse = &parseNvidiaName,
+                .program = u"lspci"_s,
+                .args = {},
+                .parse = &parseLspciName,
             },
             {
                 .program = u"glxinfo"_s,
                 .args = { u"-B"_s },
                 .parse = &parseGlxinfoName,
             },
-            {
-                .program = u"lspci"_s,
-                .args = {},
-                .parse = &parseLspciName,
-            },
         },
     };
     return k_sources;
 }
-
-// Indices within nameSources(): nvidia-smi, then the driver-agnostic probes.
-constexpr int k_nvidiaSource = 0;
-constexpr int k_firstGenericSource = 1;
 
 } // namespace
 
 Gpu::Gpu(QObject* parent)
     : TickingService(parent) {
     m_busyFiles = gpuBusyFiles();
+    m_xeIdleFiles = xeIdleFiles();
 
     const auto* svc = caelestia::shell::config::ConfigSingleton::instance()->services();
     m_userType = svc->gpuType();
@@ -208,8 +246,6 @@ void Gpu::tick() {
     if (m_type == GpuType::Generic) {
         readGenericUsage();
         readGpuTemperature();
-    } else if (m_type == GpuType::Nvidia) {
-        startNvidiaUsage();
     } else {
         resetUsage();
     }
@@ -219,11 +255,16 @@ void Gpu::resolveGpu() {
     // Supersede any chain still in flight so its callbacks cannot write stale state
     const int generation = ++m_generation;
 
-    if (m_userType != GpuType::Auto) {
+    // Auto: a GPU whose load the kernel reports (amdgpu's busy file, xe's GT idle
+    // time). The old Nvidia choice (config files from before) reads the same way.
+    const bool readable = !m_busyFiles.isEmpty() || !m_xeIdleFiles.isEmpty();
+    if (m_userType == GpuType::Auto || m_userType == GpuType::Nvidia) {
+        setType(readable ? GpuType::Generic : GpuType::None);
+    } else {
         setType(m_userType);
     }
 
-    if (m_userType == GpuType::None) {
+    if (m_type == GpuType::None) {
         setName({});
         setDetecting(false);
         return;
@@ -231,11 +272,7 @@ void Gpu::resolveGpu() {
 
     setName({});
     setDetecting(true);
-    tryNameSource(m_userType == GpuType::Generic ? k_firstGenericSource : k_nvidiaSource, generation);
-}
-
-int Gpu::probeEnd() const {
-    return m_userType == GpuType::Nvidia ? k_firstGenericSource : static_cast<int>(nameSources().size());
+    tryNameSource(0, generation);
 }
 
 void Gpu::tryNameSource(int index, int generation) {
@@ -250,30 +287,15 @@ void Gpu::finishNameSource(int index, int generation, QString name) {
         return; // superseded by a newer resolution
     }
 
-    // Under Auto the NVIDIA name probe doubles as the type probe: a non-empty result
-    // means an NVIDIA GPU is present and queryable.
-    if (m_userType == GpuType::Auto && index == k_nvidiaSource) {
-        if (!name.isEmpty())
-            setType(GpuType::Nvidia);
-        else
-            setType(m_busyFiles.isEmpty() ? GpuType::None : GpuType::Generic);
-
-        if (m_type == GpuType::None) {
-            setName({});
-            setDetecting(false);
-            return;
-        }
-    }
-
     if (!name.isEmpty()) {
         setName(std::move(name));
         setDetecting(false);
         return;
     }
 
-    // Fall through to the next applicable source
+    // Fall through to the next source
     const int next = index + 1;
-    if (next < probeEnd()) {
+    if (next < static_cast<int>(nameSources().size())) {
         tryNameSource(next, generation);
     } else {
         setName({});
@@ -322,55 +344,39 @@ void Gpu::readGenericUsage() {
             ++count;
         }
     }
-    const qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
+    qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
+
+    // Intel xe: the busiest GT (graphics or media), like Windows' Task Manager
+    if (!m_xeIdleFiles.isEmpty()) {
+        const qint64 now = m_xeClock.isValid() ? m_xeClock.elapsed() : 0;
+        if (!m_xeClock.isValid()) {
+            m_xeClock.start();
+        }
+        QList<qint64> idle;
+        idle.reserve(m_xeIdleFiles.size());
+        for (const QString& path : std::as_const(m_xeIdleFiles)) {
+            QFile f(path);
+            idle << (f.open(QIODevice::ReadOnly | QIODevice::Text) ? f.readAll().trimmed().toLongLong() : -1);
+        }
+        const qint64 dt = now - m_xePrevAt;
+        if (m_xePrevIdle.size() == idle.size() && dt > 0) {
+            qreal busiest = 0.0;
+            for (qsizetype i = 0; i < idle.size(); ++i) {
+                if (idle.at(i) < 0 || m_xePrevIdle.at(i) < 0) {
+                    continue;
+                }
+                const qreal busy = 1.0 - static_cast<qreal>(idle.at(i) - m_xePrevIdle.at(i)) / static_cast<qreal>(dt);
+                busiest = std::max(busiest, std::clamp(busy, 0.0, 1.0));
+            }
+            newPerc = std::max(newPerc, busiest);
+        }
+        m_xePrevIdle = idle;
+        m_xePrevAt = now;
+    }
     if (std::abs(newPerc - m_percentage) > 0.0001) {
         m_percentage = newPerc;
         emit percentageChanged();
     }
-}
-
-void Gpu::startNvidiaUsage() {
-    if (m_nvidiaQuerying) {
-        return;
-    }
-    m_nvidiaQuerying = true;
-    const int generation = m_generation;
-    runProcess(u"nvidia-smi"_s,
-        { u"--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total"_s, u"--format=csv,noheader,nounits"_s },
-        [this, generation](const QByteArray& out) {
-            m_nvidiaQuerying = false;
-
-            // The type moved out from under the sample, so it no longer describes the GPU
-            if (generation != m_generation) {
-                return;
-            }
-
-            const QList<QByteArray> parts = out.trimmed().split(',');
-            if (parts.size() < 2) {
-                return;
-            }
-            bool ok1 = false;
-            bool ok2 = false;
-            const qreal usage = parts.at(0).trimmed().toDouble(&ok1) / 100.0;
-            const qreal temp = parts.at(1).trimmed().toDouble(&ok2);
-            if (ok1 && std::abs(usage - m_percentage) > 0.0001) {
-                m_percentage = usage;
-                emit percentageChanged();
-            }
-            if (ok2 && std::abs(temp - m_temperature) > 0.05) {
-                m_temperature = temp;
-                emit temperatureChanged();
-            }
-            if (parts.size() >= 4) {
-                const qreal used = parts.at(2).trimmed().toDouble() * 1048576.0;
-                const qreal total = parts.at(3).trimmed().toDouble() * 1048576.0;
-                if (used != m_memoryUsed || total != m_memoryTotal) {
-                    m_memoryUsed = used;
-                    m_memoryTotal = total;
-                    emit memoryChanged();
-                }
-            }
-        });
 }
 
 void Gpu::readGpuTemperature() {

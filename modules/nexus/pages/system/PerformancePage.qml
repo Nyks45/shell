@@ -44,19 +44,20 @@ PageBase {
     readonly property var order: ["scx_lavd", "scx_bpfland", "scx_flash", "scx_cosmos", "scx_pandemonium", "scx_p2dq", "scx_rusty", "scx_cake", "scx_beerland", "scx_tickless"]
     readonly property var modes: [["Auto", Tr.tr("Automatic")], ["Gaming", Tr.tr("Gaming")], ["LowLatency", Tr.tr("Low latency")], ["PowerSave", Tr.tr("Power saving")], ["Server", Tr.tr("Server")]]
 
-    // GPU types, ordered to match config::GpuType (Auto, Nvidia, Generic, None)
+    // GPU types by their config::GpuType value (Auto 0, Generic 2, None 3; the
+    // enum's Nvidia (1) stays for old config files but isn't offered here)
     readonly property list<MenuItem> gpuItems: [
         MenuItem {
             text: Tr.trCtx("Auto", "gpu type")
-        },
-        MenuItem {
-            text: "NVIDIA"
+            value: 0
         },
         MenuItem {
             text: Tr.trCtx("Generic", "gpu type")
+            value: 2
         },
         MenuItem {
             text: Tr.trCtx("None", "gpu type")
+            value: 3
         }
     ]
 
@@ -227,8 +228,8 @@ PageBase {
             subtext: Gpu.name ? Tr.tr("Detected: %1").arg(Gpu.name) : Tr.tr("Override which GPU the shell monitors")
             menuOnTop: true
             menuItems: root.gpuItems
-            active: root.gpuItems[GlobalConfig.services.gpuType]
-            onSelected: item => GlobalConfig.services.gpuType = root.gpuItems.indexOf(item)
+            active: root.gpuItems.find(i => i.value === GlobalConfig.services.gpuType) ?? root.gpuItems[0]
+            onSelected: item => GlobalConfig.services.gpuType = item.value
         }
 
         Process {

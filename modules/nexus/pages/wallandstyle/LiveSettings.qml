@@ -264,10 +264,6 @@ PageBase {
                     text: Tr.tr("Automatic")
                     value: "auto"
                 },
-                MenuItem {
-                    text: Tr.tr("NVIDIA (NVDEC)")
-                    value: "nvdec-copy"
-                },
                 MenuItem { text: Tr.tr("Automatic (safe)"); value: "auto-safe" },
                 MenuItem { text: Tr.tr("VA-API"); value: "vaapi" },
                 MenuItem { text: Tr.tr("VA-API (copy)"); value: "vaapi-copy" },

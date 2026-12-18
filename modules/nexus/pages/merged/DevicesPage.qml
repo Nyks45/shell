@@ -9,7 +9,7 @@ import qs.modules.nexus.pages
 import qs.modules.nexus.pages.bluetooth
 import qs.modules.nexus.pages.devices
 
-// Devices: Bluetooth and other devices, keyboard and mouse, lighting, fans;
+// Devices: Bluetooth and other devices, keyboard, mouse and touchpad;
 // one at a time (tabs).
 // The parts are the former pages, embedded (PageBase.embedded).
 PageBase {
@@ -24,7 +24,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         PartTabs {
-            parts: [bluetoothPart, inputPart, lightingPart, fansPart]
+            parts: [bluetoothPart, inputPart]
         }
 
         TabPart {
@@ -51,34 +51,6 @@ PageBase {
             summary: Tr.tr("Keyboard layouts, key repeat, mouse and cursor")
 
             InputPage {
-                embedded: true
-                nState: root.nState
-                hostFlickable: root.flickable
-            }
-        }
-
-        TabPart {
-            id: lightingPart
-
-            key: "lighting"
-            title: Tr.tr("Lighting")
-            icon: "light_mode"
-
-            LightingPage {
-                embedded: true
-                nState: root.nState
-                hostFlickable: root.flickable
-            }
-        }
-
-        TabPart {
-            id: fansPart
-
-            key: "fans"
-            title: Tr.tr("Fans")
-            icon: "mode_fan"
-
-            FansPage {
                 embedded: true
                 nState: root.nState
                 hostFlickable: root.flickable

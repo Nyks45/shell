@@ -10,6 +10,7 @@ import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 
 // Each device's last minute: CPU (and each core), memory, every disk and network interface,
 // the GPU. Pick one on the left to see it large with its details.
@@ -132,26 +133,40 @@ Item {
         }
     }
 
+    // The Intel GPU's engines, clocks and throttling (caelestia-gaming gpu: xe sysfs)
+    property var gpuPrev: null
     Process {
         id: gpuProc
 
-        command: ["nvidia-smi", "--query-gpu=driver_version,power.draw,power.limit,clocks.gr,clocks.mem,fan.speed,utilization.encoder,utilization.decoder,pcie.link.gen.current,pcie.link.width.current", "--format=csv,noheader,nounits"]
+        command: [`${Paths.libdir}/caelestia-gaming`, "gpu"]
         running: root.selected === "gpu"
         stdout: StdioCollector {
             onStreamFinished: {
-                const f = text.trim().split(",").map(x => x.trim());
-                if (f.length >= 10)
+                try {
+                    const d = JSON.parse(text);
+                    if (!d.intel)
+                        return;
+                    const busy = {};
+                    if (root.gpuPrev && d.t > root.gpuPrev.t)
+                        for (const g of d.gts) {
+                            const p = root.gpuPrev.gts.find(x => x.id === g.id);
+                            if (p)
+                                busy[g.id] = Math.max(0, Math.min(1, 1 - (g.idleMs - p.idleMs) / (d.t - root.gpuPrev.t)));
+                        }
+                    root.gpuPrev = d;
+                    const gfx = d.gts.find(g => g.id === "gt0") ?? {};
+                    const media = d.gts.find(g => g.id === "gt1") ?? {};
                     root.gpuInfo = {
-                        driver: f[0],
-                        power: f[1],
-                        powerLimit: f[2],
-                        clock: f[3],
-                        memClock: f[4],
-                        fan: f[5],
-                        encoder: f[6],
-                        decoder: f[7],
-                        pcie: `Gen ${f[8]} ×${f[9]}`
+                        driver: `${d.driver} · Mesa ${d.packages?.mesa ?? "?"}`,
+                        clock: gfx.act || 0,
+                        maxClock: gfx.max || 0,
+                        mediaClock: media.act || 0,
+                        render: busy.gt0,
+                        media: busy.gt1,
+                        profile: gfx.powerProfile === "power_saving" ? qsTr("Power saving") : qsTr("Balanced"),
+                        throttle: gfx.throttled ? (gfx.throttleReasons ?? []).join(", ") : qsTr("No")
                     };
+                } catch (e) {}
             }
         }
     }
@@ -251,6 +266,15 @@ Item {
                     buffer: root.window.history("gpu")
                     buffer2: Gpu.memoryTotal > 0 ? root.window.history("vram") : null
                 }
+
+                Device {
+                    visible: root.window.npu !== null
+                    key: "npu"
+                    title: qsTr("NPU")
+                    tag: qsTr("Intel AI Boost")
+                    value: root.window.npu ? `${root.window.percent(root.window.npu.busy)}${root.window.npu.state === "D0" ? "" : "  " + qsTr("asleep")}` : ""
+                    buffer: root.window.history("npu")
+                }
             }
         }
 
@@ -264,7 +288,7 @@ Item {
             Loader {
                 anchors.fill: parent
                 anchors.margins: Tokens.padding.large
-                sourceComponent: root.selected === "cpu" ? cpuDetail : root.selected === "memory" ? memoryDetail : root.selected === "gpu" ? gpuDetail : root.selected.startsWith("disk:") ? diskDetail : netDetail
+                sourceComponent: root.selected === "cpu" ? cpuDetail : root.selected === "memory" ? memoryDetail : root.selected === "gpu" ? gpuDetail : root.selected === "npu" ? npuDetail : root.selected.startsWith("disk:") ? diskDetail : netDetail
             }
         }
     }
@@ -454,7 +478,35 @@ Item {
             Stats {
                 model: {
                     const g = root.gpuInfo;
-                    return [[qsTr("Utilisation"), root.window.percent(Gpu.percentage)], [qsTr("Video memory"), Gpu.memoryTotal > 0 ? `${root.window.bytes(Gpu.memoryUsed)} / ${root.window.bytes(Gpu.memoryTotal)}` : "—"], [qsTr("Temperature"), Gpu.temperature > 0 ? `${Math.round(Gpu.temperature)} °C` : "—"], [qsTr("Power"), g.power ? `${Math.round(g.power)} W / ${Math.round(g.powerLimit)} W` : "—"], [qsTr("Clock"), g.clock ? `${g.clock} MHz` : "—"], [qsTr("Memory clock"), g.memClock ? `${g.memClock} MHz` : "—"], [qsTr("Fan"), g.fan ? `${g.fan}%` : "—"], [qsTr("Video encoder"), g.encoder ? `${g.encoder}%` : "—"], [qsTr("Video decoder"), g.decoder ? `${g.decoder}%` : "—"], [qsTr("PCIe link"), g.pcie ?? "—"], [qsTr("Driver"), g.driver ?? "—"]];
+                    const pc = v => v !== undefined ? root.window.percent(v) : "—";
+                    return [[qsTr("Utilisation"), root.window.percent(Gpu.percentage)], [qsTr("Graphics engines"), pc(g.render)], [qsTr("Media engines"), pc(g.media)], [qsTr("Clock"), g.clock ? `${g.clock} MHz` : (g.maxClock ? qsTr("asleep") : "—")], [qsTr("Highest clock"), g.maxClock ? `${g.maxClock} MHz` : "—"], [qsTr("Media clock"), g.mediaClock ? `${g.mediaClock} MHz` : "—"], [qsTr("Power profile"), g.profile ?? "—"], [qsTr("Throttled"), g.throttle ?? "—"], [qsTr("Memory"), qsTr("Shared with the system")], [qsTr("Driver"), g.driver ?? "—"]];
+                }
+            }
+        }
+    }
+
+    Component {
+        id: npuDetail
+
+        ColumnLayout {
+            spacing: Tokens.spacing.medium
+
+            Heading {
+                title: qsTr("NPU")
+                subtitle: qsTr("Intel AI Boost (NPU 4)")
+            }
+
+            Graph {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                buffer: root.window.history("npu")
+                label: qsTr("Utilisation")
+            }
+
+            Stats {
+                model: {
+                    const n = root.window.npu ?? {};
+                    return [[qsTr("Utilisation"), root.window.percent(n.busy ?? 0)], [qsTr("State"), n.state === "D0" ? qsTr("Active") : qsTr("Asleep (%1)").arg(n.state ?? "—")], [qsTr("Clock"), n.freq ? `${n.freq} MHz` : "—"], [qsTr("Highest clock"), n.maxFreq ? `${n.maxFreq} MHz` : "—"], [qsTr("Memory in use"), root.window.bytes(n.memory ?? 0)], [qsTr("Driver"), "intel_vpu"]];
                 }
             }
         }

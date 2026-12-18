@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qelapsedtimer.h>
 #include <qprocess.h>
 #include <qqmlintegration.h>
 #include <qstringlist.h>
@@ -21,7 +22,7 @@ class Gpu : public TickingService {
     Q_PROPERTY(bool detecting READ detecting NOTIFY detectingChanged)
     Q_PROPERTY(qreal percentage READ percentage NOTIFY percentageChanged)
     Q_PROPERTY(qreal temperature READ temperature NOTIFY temperatureChanged)
-    // Video memory in bytes (NVIDIA; 0 when unknown)
+    // Video memory in bytes (0 when unknown: integrated GPUs share system memory)
     Q_PROPERTY(qreal memoryUsed READ memoryUsed NOTIFY memoryChanged)
     Q_PROPERTY(qreal memoryTotal READ memoryTotal NOTIFY memoryChanged)
 
@@ -53,14 +54,10 @@ private:
     // chain still in flight and drops the old name until the new source answers.
     void resolveGpu();
 
-    // One past the last name source the running chain may advance to
-    [[nodiscard]] int probeEnd() const;
-
     void tryNameSource(int index, int generation);
     void finishNameSource(int index, int generation, QString name);
 
     void readGenericUsage();
-    void startNvidiaUsage();
     void readGpuTemperature();
     void resetUsage();
 
@@ -88,9 +85,14 @@ private:
     // set is static at runtime) and reused by resolution and the tick path.
     QStringList m_busyFiles;
 
+    // Intel xe GT idle-residency files, their previous readings (ms) and when
+    QStringList m_xeIdleFiles;
+    QList<qint64> m_xePrevIdle;
+    qint64 m_xePrevAt = 0;
+    QElapsedTimer m_xeClock;
+
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;
-    bool m_nvidiaQuerying = false;
 };
 
 } // namespace caelestia::shell::services
