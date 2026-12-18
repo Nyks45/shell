@@ -105,6 +105,79 @@ Scope {
         }
     }
 
+    // A swipe in from a screen edge (hyprflow's touch_edges sends these): what hides at that edge
+    // comes out (the pill, the island, the launcher, the volume island), and stays until a tap
+    // outside it, as a finger can't hover. The same swipe again puts it away.
+    function touchEdge(edge: string): void {
+        if (root.hasFullscreen)
+            return;
+        const s = ShellState.forActive();
+        if (!s)
+            return;
+        let open = false;
+        if (edge === "left") {
+            if (Config.bar.persistent)
+                return;
+            s.bar = open = !s.bar;
+        } else if (edge === "top") {
+            s.dashboard = open = !s.dashboard;
+        } else if (edge === "bottom") {
+            s.launcher = open = !s.launcher;
+        } else if (edge === "right") {
+            open = !(s.osd && s.osdExpanded);
+            s.osdExpanded = open;
+            s.osd = open;
+        }
+        if (open)
+            s.touchOpened = true;
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "touchLeft"
+        description: "Touch: swipe in from the left edge"
+        onPressed: root.touchEdge("left")
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "touchTop"
+        description: "Touch: swipe in from the top edge"
+        onPressed: root.touchEdge("top")
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "touchRight"
+        description: "Touch: swipe in from the right edge"
+        onPressed: root.touchEdge("right")
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "touchBottom"
+        description: "Touch: swipe in from the bottom edge"
+        onPressed: root.touchEdge("bottom")
+    }
+
+    // The bar (the pill) when it hides: out and back in
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "bar"
+        description: "Show or hide the bar"
+        onPressed: {
+            if (root.hasFullscreen)
+                return;
+            const screenState = ShellState.forActive();
+            screenState.bar = !screenState.bar;
+        }
+    }
+
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type

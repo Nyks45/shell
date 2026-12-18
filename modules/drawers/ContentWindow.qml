@@ -137,6 +137,13 @@ StyledWindow {
         win: root
     }
 
+    // All that touch brought out is away (however it went): back to the pointer's ways
+    readonly property bool touchShowing: !!screenState && screenState.touchOpened && (screenState.bar || screenState.dashboard || screenState.osd || screenState.launcher || panels.popouts.hasCurrent)
+    onTouchShowingChanged: {
+        if (!touchShowing && screenState)
+            screenState.touchOpened = false;
+    }
+
     HyprlandFocusGrab {
         id: focusGrab
 
@@ -151,6 +158,9 @@ StyledWindow {
                 return true;
             if (s.dashboard && s.dashboardSticky)
                 return true;
+            // Brought out by touch: a tap outside puts it away
+            if (s.touchOpened && (s.bar || s.dashboard || s.osd || panels.popouts.hasCurrent))
+                return true;
             if (s.osd && s.osdExpanded)
                 return true;
             if (panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1)
@@ -159,6 +169,9 @@ StyledWindow {
         }
         windows: [root]
         onCleared: {
+            if (root.screenState.touchOpened && !root.contentItem.Config.bar.persistent)
+                root.screenState.bar = false;
+            root.screenState.touchOpened = false;
             root.screenState.launcher = false;
             root.screenState.dashboard = false;
             root.screenState.osdExpanded = false;

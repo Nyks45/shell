@@ -78,9 +78,19 @@ CustomMouseArea {
     acceptedButtons: fullscreen ? Qt.NoButton : Qt.AllButtons
     hoverEnabled: true
 
-    onPressed: event => dragStart = Qt.point(event.x, event.y)
+    onPressed: event => {
+        dragStart = Qt.point(event.x, event.y);
+        // A finger on the bar: its menus open on a tap, as they do on hover for the pointer, and
+        // stay until a tap outside (ScreenState.touchOpened)
+        if (event.source !== Qt.MouseEventNotSynthesized && !fullscreen && event.x < bar.implicitWidth) {
+            bar.checkPopout(event.y);
+            if (popouts.hasCurrent)
+                screenState.touchOpened = true;
+        }
+    }
     onContainsMouseChanged: {
-        if (!containsMouse) {
+        // What touch brought out doesn't go when a finger lifts (which is a leave)
+        if (!containsMouse && !screenState.touchOpened) {
             // Only hide if not activated by shortcut
             if (!osdShortcutActive && !screenState.osdExpanded) {
                 screenState.osd = false;
@@ -184,7 +194,9 @@ CustomMouseArea {
         const showDashboard = Config.dashboard.showOnHover && inTopPanel(panels.dashboard, x, y);
         panels.dashboard.peeking = showDashboard;
 
-        if (!dashboardShortcutActive) {
+        if (screenState.touchOpened) {
+            // Brought out by touch: it stays (a tap outside puts it away)
+        } else if (!dashboardShortcutActive) {
             if (!showDashboard && !screenState.dashboardSticky)
                 screenState.dashboard = false;
         } else if (showDashboard) {
@@ -203,6 +215,8 @@ CustomMouseArea {
         // Show popouts on hover (not while a window is dragged over the bar)
         if (x < bar.implicitWidth && !Hypr.windowDragging) {
             bar.checkPopout(y);
+        } else if (screenState.touchOpened) {
+            // A menu opened by a tap stays while the finger works in it, or elsewhere
         } else if ((!popouts.currentName.startsWith("traymenu") || ((popouts.current as StackView)?.depth ?? 0) <= 1) && !inLeftPanel(panels.popoutsWrapper, x, y)) {
             popouts.hasCurrent = false;
             bar.closeTray();

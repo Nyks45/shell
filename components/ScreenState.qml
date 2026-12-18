@@ -14,6 +14,9 @@ PersistentProperties {
     property bool dashboard
     property bool utilities
     property bool sidebar
+    // Brought out by touch (a swipe in from an edge, a tap on the bar): a finger can't hover, so
+    // it stays until a tap outside it (ContentWindow's focus grab) or the same swipe again
+    property bool touchOpened
 
     // Dashboard state
     property int dashboardTab
