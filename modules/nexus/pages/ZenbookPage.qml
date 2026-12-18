@@ -66,6 +66,8 @@ PageBase {
     function secsLabel(s: int): string {
         if (s === 0)
             return Tr.tr("Never");
+        if (s === 1)
+            return Tr.tr("1 second");
         if (s < 60)
             return Tr.tr("%1 seconds").arg(s);
         return s === 60 ? Tr.tr("1 minute") : Tr.tr("%1 minutes").arg(s / 60);
@@ -534,6 +536,14 @@ PageBase {
             label: Laptop.presenceLock ? Tr.tr("Lock after I've been away for") : Tr.tr("Screen off after I've been away for")
             menuItems: [
                 MenuItem {
+                    text: root.secsLabel(10)
+                    value: 10
+                },
+                MenuItem {
+                    text: root.secsLabel(15)
+                    value: 15
+                },
+                MenuItem {
                     text: root.secsLabel(30)
                     value: 30
                 },
@@ -562,6 +572,32 @@ PageBase {
             subtext: Tr.tr("Turns the screen on as you sit down, ready for face unlock")
             checked: Laptop.presenceWake
             onToggled: Laptop.set("presenceWake", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.presenceAvailable && (Laptop.presenceLock || Laptop.presenceAwayOff || Laptop.presenceWake)
+            label: Tr.tr("Count me as gone after")
+            menuItems: [
+                MenuItem {
+                    text: root.secsLabel(1)
+                    value: 1
+                },
+                MenuItem {
+                    text: root.secsLabel(3)
+                    value: 3
+                },
+                MenuItem {
+                    text: root.secsLabel(5)
+                    value: 5
+                },
+                MenuItem {
+                    text: root.secsLabel(10)
+                    value: 10
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.presenceGoneDelay) ?? null
+            fallbackText: root.secsLabel(Laptop.presenceGoneDelay)
+            onSelected: item => Laptop.set("presenceGoneDelay", item.value)
         }
 
         ToggleRow {
@@ -597,6 +633,36 @@ PageBase {
             active: menuItems.find(i => Math.abs(i.value - Laptop.presenceDimAmount) < 0.001) ?? null
             fallbackText: Tr.tr("Dim by %1%").arg(Math.round(Laptop.presenceDimAmount * 100))
             onSelected: item => Laptop.set("presenceDimAmount", item.value)
+        }
+
+        SelectRow {
+            visible: Laptop.presenceAvailable && Laptop.presenceDim
+            label: Tr.tr("Dim after looking away for")
+            menuItems: [
+                MenuItem {
+                    text: root.secsLabel(2)
+                    value: 2
+                },
+                MenuItem {
+                    text: root.secsLabel(5)
+                    value: 5
+                },
+                MenuItem {
+                    text: root.secsLabel(10)
+                    value: 10
+                },
+                MenuItem {
+                    text: root.secsLabel(20)
+                    value: 20
+                },
+                MenuItem {
+                    text: root.secsLabel(30)
+                    value: 30
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.presenceDimDelay) ?? null
+            fallbackText: root.secsLabel(Laptop.presenceDimDelay)
+            onSelected: item => Laptop.set("presenceDimDelay", item.value)
         }
 
         // --- Firmware --------------------------------------------------------

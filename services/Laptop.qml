@@ -35,6 +35,11 @@ Singleton {
     readonly property bool presenceDim: saved.presenceDim ?? false
     // How much looking away lowers the brightness: a fraction, 1 = screen off
     readonly property real presenceDimAmount: saved.presenceDimAmount ?? 0.65
+    // Seconds of looking away (and no input) before dimming
+    readonly property int presenceDimDelay: saved.presenceDimDelay ?? 10
+    // Seconds the sensor must miss you before you count as gone (a short
+    // dropout, leaning back, shouldn't count)
+    readonly property int presenceGoneDelay: saved.presenceGoneDelay ?? 3
     // Screen off (no lock) once away, on again when back
     readonly property bool presenceAwayOff: saved.presenceAwayOff ?? false
 

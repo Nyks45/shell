@@ -205,14 +205,14 @@ Scope {
     Timer {
         id: awayDebounce
 
-        interval: 3000
+        interval: Math.max(1, Laptop.presenceGoneDelay) * 1000
         onTriggered: root.here = false
     }
 
     Timer {
         id: lookAwayDebounce
 
-        interval: 2000
+        interval: Math.max(1, Laptop.presenceDimDelay) * 1000
         onTriggered: root.facing = false
     }
 
@@ -277,7 +277,7 @@ Scope {
         id: shortIdle
 
         enabled: Laptop.presenceWake || Laptop.presenceDim
-        timeout: 10
+        timeout: Math.max(2, Laptop.presenceDimDelay)
         respectInhibitors: false
         onIsIdleChanged: if (!isIdle) {
             root.screenOff = false;
