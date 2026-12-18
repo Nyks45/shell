@@ -147,6 +147,24 @@ PageBase {
             onToggled: GlobalConfig.lock.enableHowdy = checked
         }
 
+        ToggleRow {
+            visible: root.hasHowdy && GlobalConfig.lock.enableHowdy
+            text: Tr.tr("Look for a face on wake")
+            subtext: Tr.tr("Face unlock starts as soon as the screen comes on")
+            checked: GlobalConfig.lock.triggerHowdyOnWake
+            onToggled: GlobalConfig.lock.triggerHowdyOnWake = checked
+        }
+
+        StepperRow {
+            visible: root.hasHowdy && GlobalConfig.lock.enableHowdy
+            label: Tr.tr("Face attempts")
+            value: GlobalConfig.lock.maxHowdyTries
+            from: 1
+            to: 10
+            stepSize: 1
+            onMoved: v => GlobalConfig.lock.maxHowdyTries = v
+        }
+
         // --- Your faces ------------------------------------------------------
         SectionHeader {
             visible: root.hasHowdy
@@ -199,24 +217,6 @@ PageBase {
             showProgress: root.faceBusy === "add"
             disabled: root.faceBusy !== "" || !Laptop.cameraEnabled
             onClicked: root.addFace()
-        }
-
-        ToggleRow {
-            visible: root.hasHowdy && GlobalConfig.lock.enableHowdy
-            text: Tr.tr("Look for a face on wake")
-            subtext: Tr.tr("Face unlock starts as soon as the screen comes on")
-            checked: GlobalConfig.lock.triggerHowdyOnWake
-            onToggled: GlobalConfig.lock.triggerHowdyOnWake = checked
-        }
-
-        StepperRow {
-            visible: root.hasHowdy && GlobalConfig.lock.enableHowdy
-            label: Tr.tr("Face attempts")
-            value: GlobalConfig.lock.maxHowdyTries
-            from: 1
-            to: 10
-            stepSize: 1
-            onMoved: v => GlobalConfig.lock.maxHowdyTries = v
         }
 
         // Non-visual helpers (the page takes one item: they live in its column)
