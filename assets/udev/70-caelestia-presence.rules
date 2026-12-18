@@ -1,0 +1,5 @@
+# The webcam's presence sensor (ASUS Zenbook S 14, USB 3277:0059: camera, IR camera and
+# presence sensor): the user at the seat may read it, for caelestia-presence (lock when
+# leaving, wake on approach, dim when looking away). Only its hidraw node: the cameras
+# themselves keep their usual access.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3277", ATTRS{idProduct}=="0059", TAG+="uaccess"

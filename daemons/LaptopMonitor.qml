@@ -1,24 +1,41 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Quickshell.Services.UPower
 import qs.services
+import qs.modules.lock
 
 // The laptop's automation (settings on the Zenbook page, Laptop service):
-// dynamic refresh rate: the internal panel at 60 Hz on battery and at its
-// highest rate on the charger. Changed live (a Hyprland monitor rule through
-// a Lua function), never written to the monitor settings, so Settings ›
-// Display keeps the panel's own mode.
+// - dynamic refresh rate: the internal panel at 60 Hz on battery and at its
+//   highest rate on the charger. Changed live (a Hyprland monitor rule through
+//   a Lua function), never written to the monitor settings, so Settings ›
+//   Display keeps the panel's own mode.
+// - automatic brightness from the ambient light sensor, learning the user's
+//   preference from their own changes.
+// - presence sensing (the webcam's presence sensor): lock and turn the screen
+//   off after the user has been away a while, wake the screen when they come
+//   back, dim it while they look away.
 Scope {
     id: root
+
+    required property Lock lock
 
     readonly property bool onBattery: UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery && UPower.onBattery
     readonly property bool want60: Laptop.loaded && Laptop.dynamicRefresh && onBattery
     property bool applied60
 
+    // The internal panel's backlight (Brightness service)
+    readonly property var panel: Brightness.monitors.find(m => m.hasBacklight && m.available) ?? null
+    readonly property bool locked: lock.lock.locked
+
     function apply(): void {
         if (!probe.running)
             probe.running = true;
+    }
+
+    function dpms(on: bool): void {
+        Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "${on ? "enable" : "disable"}" })` : `dpms ${on ? "on" : "off"}`);
     }
 
     onWant60Changed: apply()
@@ -68,6 +85,227 @@ Scope {
                 Hypr.dispatch(Hypr.usingLua ? `function() hl.monitor(${rule}) end` : `keyword monitor ${m.name},${m.width}x${m.height}@${target},${m.x}x${m.y},${m.scale}`);
                 root.applied60 = root.want60;
             }
+        }
+    }
+
+    // --- Brightness: one fade for automatic brightness and dimming -----------
+    property real fadeTarget: NaN
+
+    function fadeTo(value: real): void {
+        if (!panel)
+            return;
+        fadeTarget = Math.max(0.01, Math.min(1, value));
+        fade.restart();
+    }
+
+    Timer {
+        id: fade
+
+        interval: 60
+        repeat: true
+        onTriggered: {
+            const p = root.panel;
+            if (!p || !Number.isFinite(root.fadeTarget)) {
+                stop();
+                return;
+            }
+            const d = root.fadeTarget - p.brightness;
+            if (Math.abs(d) < 0.006) {
+                stop();
+                return;
+            }
+            p.applyBrightness(p.brightness + Math.sign(d) * Math.min(Math.abs(d), 0.02));
+        }
+    }
+
+    Connections {
+        function onUserAdjusted(): void {
+            root.fadeTarget = NaN;
+            fade.stop();
+            // A change while dimmed: the user's level wins, nothing to restore
+            root.dimmed = false;
+            root.dimRestore = NaN;
+            if (Laptop.autoBrightness && root.smoothLog >= 0) {
+                Laptop.set("autoBrightnessOffset", Math.max(-0.6, Math.min(0.6, root.panel.brightness - root.curve(root.smoothLog))));
+                root.lastUserChange = Date.now();
+            }
+        }
+
+        target: root.panel
+    }
+
+    // --- Automatic brightness -------------------------------------------------
+    // Brightness by log10(lux + 1): dark room, dim room (~30 lx), office
+    // (~300 lx), bright indoor, daylight
+    readonly property var curvePoints: [[0, 0.05], [1, 0.18], [1.5, 0.31], [2, 0.44], [2.7, 0.64], [3.3, 0.85], [4, 1]]
+    property real smoothLog: -1
+    property real lastUserChange: 0
+    readonly property bool autoActive: Laptop.autoBrightness && Laptop.alsPath !== "" && panel !== null && !dimmed
+
+    function curve(l: real): real {
+        const pts = curvePoints;
+        if (l <= pts[0][0])
+            return pts[0][1];
+        for (let i = 1; i < pts.length; i++)
+            if (l <= pts[i][0])
+                return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * (l - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+        return pts[pts.length - 1][1];
+    }
+
+    function autoStep(): void {
+        if (!Laptop.autoBrightness || Laptop.lux < 0)
+            return;
+        const l = Math.log10(Laptop.lux + 1);
+        // quick to brighten, slow to darken (a hand over the sensor, a shadow)
+        smoothLog = smoothLog < 0 ? l : smoothLog + (l - smoothLog) * (l > smoothLog ? 0.5 : 0.2);
+        if (!autoActive || locked || Date.now() - lastUserChange < 30000)
+            return;
+        const target = Math.max(0.02, Math.min(1, curve(smoothLog) + Laptop.autoBrightnessOffset));
+        if (Math.abs(target - panel.brightness) >= 0.03)
+            fadeTo(target);
+    }
+
+    Connections {
+        function onLuxChanged(): void {
+            root.autoStep();
+        }
+
+        target: Laptop
+    }
+
+    onAutoActiveChanged: if (autoActive)
+        autoStep()
+
+    // --- Presence: debounced (the sensor flickers while it starts) -----------
+    property bool here
+    property bool facing
+
+    Connections {
+        function onPresentChanged(): void {
+            if (Laptop.present) {
+                awayDebounce.stop();
+                root.here = true;
+            } else {
+                awayDebounce.restart();
+            }
+        }
+
+        function onAttentionChanged(): void {
+            if (Laptop.attention) {
+                lookAwayDebounce.stop();
+                root.facing = true;
+            } else {
+                lookAwayDebounce.restart();
+            }
+        }
+
+        target: Laptop
+    }
+
+    Timer {
+        id: awayDebounce
+
+        interval: 3000
+        onTriggered: root.here = false
+    }
+
+    Timer {
+        id: lookAwayDebounce
+
+        interval: 2000
+        onTriggered: root.facing = false
+    }
+
+    // No input for this long (and no idle inhibitor, e.g. a video): needed
+    // before locking, so a wrong reading can't lock someone who is typing
+    IdleMonitor {
+        id: leaveIdle
+
+        enabled: Laptop.presenceLock
+        timeout: Math.max(10, Laptop.presenceLockDelay)
+        respectInhibitors: true
+    }
+
+    Timer {
+        id: awayLong
+
+        property bool expired
+
+        interval: Math.max(10, Laptop.presenceLockDelay) * 1000
+        onTriggered: expired = true
+    }
+
+    onHereChanged: {
+        if (here) {
+            awayLong.stop();
+            awayLong.expired = false;
+            // Wake the screen when the user comes back (to the lock screen)
+            if (Laptop.presenceWake && screenOff)
+                dpms(true);
+        } else if (Laptop.presenceLock) {
+            awayLong.restart();
+        }
+    }
+
+    readonly property bool shouldLock: Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !locked
+
+    onShouldLockChanged: if (shouldLock) {
+        lock.lock.locked = true;
+        dpms(false);
+        screenOff = true;
+    }
+
+    // The screen off (our doing, or the idle timeouts'): input or a wake on
+    // approach turns it on again
+    property bool screenOff
+
+    IdleMonitor {
+        id: shortIdle
+
+        enabled: Laptop.presenceWake || Laptop.presenceDim
+        timeout: 10
+        respectInhibitors: false
+        onIsIdleChanged: if (!isIdle)
+            root.screenOff = false
+    }
+
+    // While away and idle, notice the idle timeouts turning the screen off
+    Timer {
+        running: Laptop.presenceWake && shortIdle.isIdle && !root.here && !root.screenOff
+        interval: 5000
+        repeat: true
+        onTriggered: dpmsProbe.running = true
+    }
+
+    Process {
+        id: dpmsProbe
+
+        command: ["hyprctl", "monitors", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.screenOff = JSON.parse(text).some(m => m.dpmsStatus === false);
+                } catch (e) {}
+            }
+        }
+    }
+
+    // --- Dim while looking away -----------------------------------------------
+    property bool dimmed
+    property real dimRestore: NaN
+    readonly property bool playing: Players.list.some(p => p.isPlaying)
+    readonly property bool shouldDim: Laptop.presenceDim && here && !facing && shortIdle.isIdle && !playing && !locked && !screenOff && panel !== null
+
+    onShouldDimChanged: {
+        if (shouldDim && !dimmed) {
+            dimRestore = panel.brightness;
+            dimmed = true;
+            fadeTo(Math.max(0.03, dimRestore * 0.35));
+        } else if (!shouldDim && dimmed) {
+            dimmed = false;
+            if (Number.isFinite(dimRestore))
+                fadeTo(dimRestore);
+            dimRestore = NaN;
         }
     }
 }

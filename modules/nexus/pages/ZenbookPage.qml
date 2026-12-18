@@ -16,8 +16,8 @@ import qs.modules.nexus.common
 
 // The laptop's own control centre (what MyASUS does on Windows): performance
 // mode with fans and temperature, battery health and care, the keyboard
-// backlight, the OLED panel's refresh and care, the camera, sensors and
-// firmware. Readings from the Laptop service while the page is shown.
+// backlight, the OLED panel's refresh, brightness and care, the camera,
+// sensors, presence sensing and firmware. Readings from the Laptop service while the page is shown.
 PageBase {
     id: root
 
@@ -418,6 +418,22 @@ PageBase {
             }
         }
 
+        ToggleRow {
+            visible: Laptop.alsPath !== ""
+            text: Tr.tr("Adjust brightness to the light")
+            subtext: Tr.tr("Follows the ambient light sensor%1. Change the brightness yourself and it learns how bright you like it").arg(Laptop.lux >= 0 ? " " + Tr.tr("(%1 lx now)").arg(Math.round(Laptop.lux)) : "")
+            checked: Laptop.autoBrightness
+            onToggled: Laptop.set("autoBrightness", checked)
+        }
+
+        RowButton {
+            visible: Laptop.autoBrightness && Math.abs(Laptop.autoBrightnessOffset) >= 0.01
+            icon: "restart_alt"
+            text: Tr.tr("Forget what it learnt")
+            subtext: Laptop.autoBrightnessOffset > 0 ? Tr.tr("You like it %1% brighter than the default curve").arg(Math.round(Laptop.autoBrightnessOffset * 100)) : Tr.tr("You like it %1% darker than the default curve").arg(Math.round(-Laptop.autoBrightnessOffset * 100))
+            onClicked: Laptop.set("autoBrightnessOffset", 0)
+        }
+
         RowButton {
             icon: "auto_awesome"
             text: Tr.tr("Pixel refresh now")
@@ -469,6 +485,83 @@ PageBase {
             label: Tr.tr("Ambient light sensor")
             value: Laptop.hasAls && Laptop.lux >= 0 ? `${Math.round(Laptop.lux)} lx` : ""
             subtext: Laptop.hasAls ? Tr.tr("Working") : Tr.tr("Not available: the sensor hub needs ASUS's signed firmware (intel/ish/ish_lnlm_ef534c00_fb3b8d86.bin)")
+        }
+
+        // --- Presence sensing ------------------------------------------------
+        SectionHeader {
+            visible: Laptop.presenceAvailable
+            text: Tr.tr("Presence sensing")
+        }
+
+        InfoRow {
+            visible: Laptop.presenceAvailable
+            icon: !Laptop.presenceAccess ? "sensors_off" : Laptop.present ? (Laptop.attention ? "visibility" : "visibility_off") : "person_off"
+            label: Tr.tr("Presence sensor")
+            value: Laptop.presenceRunning && Laptop.present && Laptop.distance > 0 ? Tr.tr("%1 cm").arg(Math.round(Laptop.distance / 10)) : ""
+            subtext: {
+                if (!Laptop.presenceAccess)
+                    return Tr.tr("No access: the shell package's udev rule (70-caelestia-presence.rules) gives it to you; reinstall the package, then sign in again");
+                if (Laptop.presenceError)
+                    return Laptop.presenceError;
+                if (!Laptop.presenceRunning)
+                    return Tr.tr("Off");
+                if (!Laptop.present)
+                    return Tr.tr("Nobody in front of the laptop");
+                return Laptop.attention ? Tr.tr("You're here, facing the screen") : Tr.tr("You're here, looking away");
+            }
+        }
+
+        ToggleRow {
+            visible: Laptop.presenceAvailable
+            enabled: Laptop.presenceAccess
+            text: Tr.tr("Lock when I leave")
+            subtext: Tr.tr("Locks and turns the screen off once you've been away a while (never while you type, or while a video keeps the screen on)")
+            checked: Laptop.presenceLock
+            onToggled: Laptop.set("presenceLock", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.presenceAvailable && Laptop.presenceLock
+            label: Tr.tr("Lock after I've been away for")
+            menuItems: [
+                MenuItem {
+                    text: root.secsLabel(30)
+                    value: 30
+                },
+                MenuItem {
+                    text: root.secsLabel(60)
+                    value: 60
+                },
+                MenuItem {
+                    text: root.secsLabel(120)
+                    value: 120
+                },
+                MenuItem {
+                    text: root.secsLabel(300)
+                    value: 300
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.presenceLockDelay) ?? null
+            fallbackText: root.secsLabel(Laptop.presenceLockDelay)
+            onSelected: item => Laptop.set("presenceLockDelay", item.value)
+        }
+
+        ToggleRow {
+            visible: Laptop.presenceAvailable
+            enabled: Laptop.presenceAccess
+            text: Tr.tr("Wake when I come back")
+            subtext: Tr.tr("Turns the screen on as you sit down, ready for face unlock")
+            checked: Laptop.presenceWake
+            onToggled: Laptop.set("presenceWake", checked)
+        }
+
+        ToggleRow {
+            visible: Laptop.presenceAvailable
+            enabled: Laptop.presenceAccess
+            text: Tr.tr("Dim when I look away")
+            subtext: Tr.tr("Lowers the brightness while you look elsewhere and restores it when you look back; saves battery and OLED wear. Not while media plays")
+            checked: Laptop.presenceDim
+            onToggled: Laptop.set("presenceDim", checked)
         }
 
         // --- Firmware --------------------------------------------------------

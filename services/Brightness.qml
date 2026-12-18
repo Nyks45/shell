@@ -27,7 +27,12 @@ Singleton {
 
     function getMonitor(query: string): var {
         if (query === "active") {
-            return monitors.find(m => Hypr.monitorFor(m.modelData)?.focused);
+            // Hyprland's per-monitor focus flag can go stale (e.g. after a config
+            // reload with a single screen, no new focus event arrives): fall back
+            // to the focused monitor's name, then to the only screen
+            return monitors.find(m => Hypr.monitorFor(m.modelData)?.focused)
+                ?? monitors.find(m => m.modelData.name === Hypr.focusedMonitor?.name)
+                ?? (monitors.length === 1 ? monitors[0] : monitors.find(m => m.hasBacklight));
         }
 
         if (query.startsWith("model:")) {
@@ -199,17 +204,26 @@ Singleton {
             }
         }
 
+        // A change the user asked for (keys, sliders, IPC): automatic brightness
+        // learns from these. Automation itself uses applyBrightness().
+        signal userAdjusted
+
         function setBrightness(value: real): void {
+            if (applyBrightness(value))
+                userAdjusted();
+        }
+
+        function applyBrightness(value: real): bool {
             if (!available || !Number.isFinite(value))
-                return;
+                return false;
             value = Math.max(0, Math.min(1, value));
             const rounded = Math.round(value * 100);
             if (Math.round(brightness * 100) === rounded)
-                return;
+                return false;
 
             if (isDdc && timer.running) {
                 queuedBrightness = value;
-                return;
+                return true;
             }
 
             brightness = value;
@@ -223,6 +237,7 @@ Singleton {
 
             if (isDdc)
                 timer.restart();
+            return true;
         }
 
         function initBrightness(): void {

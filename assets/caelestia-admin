@@ -26,6 +26,7 @@ import struct
 import subprocess
 import sys
 import termios
+import time
 
 DRY = False
 
@@ -235,30 +236,84 @@ CAMERA_IDS = ("3277", "0059")  # the Zenbook S 14's webcam: camera, IR camera an
 CAMERA_RULE = "/etc/udev/rules.d/90-caelestia-camera-off.rules"
 
 
+def camera_state(devs):
+    """The cameras' USB interfaces (video class) and whether they're on."""
+    ifaces = [i for d in devs for i in sorted(glob.glob(d + ":1.*"))
+              if open(os.path.join(i, "bInterfaceClass")).read().strip() == "0e"]
+    on = bool(ifaces) and all(open(os.path.join(d, "authorized")).read().strip() == "1" for d in devs) \
+        and any(open(os.path.join(i, "authorized")).read().strip() == "1" for i in ifaces)
+    return ifaces, on
+
+
+ASUS_WMI_DEBUGFS = "/sys/kernel/debug/asus-nb-wmi"
+ASUS_CAMERA_LED = 0x00060078  # DSTS: the controller's camera state (bit 0: on), and sets the F10 light
+
+
+def ec_camera_state():
+    """'on' or 'off' as the keyboard controller has it (F10), or None."""
+    try:
+        with open(os.path.join(ASUS_WMI_DEBUGFS, "dev_id"), "w") as f:
+            f.write(hex(ASUS_CAMERA_LED))
+        with open(os.path.join(ASUS_WMI_DEBUGFS, "dsts")) as f:
+            m = re.search(r"=\s*(0x[0-9a-fA-F]+)", f.read())
+    except OSError:
+        return None
+    if not m:
+        return None
+    v = int(m.group(1), 16)
+    if not v & 0x10000:  # not present
+        return None
+    return "on" if v & 1 else "off"
+
+
 def act_camera(args):
-    """camera on|off: the built-in webcam (with its IR camera) on or off, like
-    Windows' camera switch: the USB device is de-authorised (no app can open it)
-    and a udev rule keeps it off after a restart; on removes the rule."""
-    need(args, 1, "camera on|off")
-    if args[0] not in ("on", "off"):
-        raise Refused("on or off")
+    """camera on|off|toggle: the built-in webcam and IR camera on or off, like
+    Windows' camera switch (F10): their USB interfaces are de-authorised (no app
+    can open them) and a udev rule keeps them off after a restart; on removes the
+    rule. Only the video interfaces: the presence sensor on the same module keeps
+    working. No password for the user at the seat (org.caelestia.shell.camera)."""
+    need(args, 1, "camera on|off|toggle|sync")
+    if args[0] not in ("on", "off", "toggle", "sync"):
+        raise Refused("on, off, toggle or sync")
     devs = [d for d in glob.glob("/sys/bus/usb/devices/*")
             if os.path.exists(os.path.join(d, "idVendor"))
             and (open(os.path.join(d, "idVendor")).read().strip(), open(os.path.join(d, "idProduct")).read().strip()) == CAMERA_IDS]
     if not devs and not DRY:
         raise Refused("the webcam wasn't found")
-    if args[0] == "off":
-        write_file(CAMERA_RULE, "# Caelestia settings: the built-in camera is off (Settings > Zenbook)\n"
-                                f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{CAMERA_IDS[0]}", '
-                                f'ATTR{{idProduct}}=="{CAMERA_IDS[1]}", ATTR{{authorized}}="0"\n')
+    # Earlier versions switched the whole device off (the presence sensor too):
+    # authorise it again so its interfaces exist
+    for d in devs:
+        if open(os.path.join(d, "authorized")).read().strip() == "0" and not DRY:
+            with open(os.path.join(d, "authorized"), "w") as f:
+                f.write("1")
+            time.sleep(1.5)
+    ifaces, on = camera_state(devs)
+    if args[0] == "sync":
+        # F10: the keyboard's controller flips its camera state itself; asking the
+        # firmware for it (as ASUS's Windows software does) also sets the F10 light.
+        # Follow it. Without the firmware interface, F10 toggles.
+        ec = ec_camera_state()
+        want = ec if ec else ("off" if on else "on")
+    else:
+        want = args[0] if args[0] != "toggle" else ("off" if on else "on")
+    if want == "off":
+        write_file(CAMERA_RULE, "# Caelestia settings: the built-in camera is off (Settings > Zenbook, or F10)\n"
+                                'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", '
+                                f'ATTRS{{idVendor}}=="{CAMERA_IDS[0]}", ATTRS{{idProduct}}=="{CAMERA_IDS[1]}", '
+                                'ATTR{bInterfaceClass}=="0e", ATTR{authorized}="0"\n')
     elif os.path.exists(CAMERA_RULE):
         run("rm", "-f", CAMERA_RULE)
-    for d in devs:
-        path = os.path.join(d, "authorized")
-        print(f"$ write {path} {'1' if args[0] == 'on' else '0'}", flush=True)
+    for i in ifaces:
+        print(f"$ write {i}/authorized {'1' if want == 'on' else '0'}", flush=True)
         if not DRY:
-            with open(path, "w") as f:
-                f.write("1" if args[0] == "on" else "0")
+            with open(os.path.join(i, "authorized"), "w") as f:
+                f.write("1" if want == "on" else "0")
+    if want == "on" and not DRY:
+        # authorised again, the interfaces still need their driver
+        for i in ifaces:
+            with open("/sys/bus/usb/drivers_probe", "w") as f:
+                f.write(os.path.basename(i))
+    print(f"camera: {want}", flush=True)
 
 
 def act_install(args):

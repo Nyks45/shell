@@ -1,0 +1,162 @@
+#!/usr/bin/python3 -I
+"""Caelestia: the webcam's presence sensor (ASUS Zenbook S 14, USB 3277:0059).
+
+    caelestia-presence probe   {"available": bool, "access": bool, "device": "/dev/hidrawN"}
+    caelestia-presence watch   start the sensor and print one JSON line per change:
+                               {"present": bool, "attention": bool, "distance": mm}
+                               until stdin closes or a signal arrives; then stop it
+
+The camera module has a HID sensor with two collections. The standard one (report
+0x01, the kernel's iio "prox" device) always reads 0. The vendor one works: feature
+report 0x11 switches it (bytes 3 and 4: 2/2 reporting, 0/6 the idle state it boots
+in), and input report 0x12 then carries presence (byte 5), attention (byte 8: the
+person faces the screen) and distance in mm (bytes 11-12, little endian).
+
+/dev/hidrawN is root-only by default; 70-caelestia-presence.rules gives the seat's
+user access (uaccess).
+"""
+
+import fcntl
+import glob
+import json
+import os
+import select
+import signal
+import sys
+import time
+
+VID_PID = "00003277:00000059"
+FEATURE, INPUT = 0x11, 0x12
+START, STOP = (2, 2), (0, 6)
+
+
+def ioc(direction, nr, size):
+    return (direction << 30) | (size << 16) | (ord("H") << 8) | nr
+
+
+def hidiocsfeature(n):
+    return ioc(3, 0x06, n)
+
+
+def hidiocgfeature(n):
+    return ioc(3, 0x07, n)
+
+
+def out(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+
+def find_device():
+    for node in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            with open(os.path.join(node, "device/uevent")) as f:
+                if VID_PID not in f.read():
+                    continue
+            with open(os.path.join(node, "device/report_descriptor"), "rb") as f:
+                desc = f.read()
+        except OSError:
+            continue
+        # report IDs 0x11 (feature) and 0x12 (input) of the vendor collection
+        if b"\x85\x11" in desc and b"\x85\x12" in desc:
+            return "/dev/" + os.path.basename(node)
+    return None
+
+
+def set_mode(fd, mode):
+    buf = bytearray(64)
+    buf[0] = FEATURE
+    n = fcntl.ioctl(fd, hidiocgfeature(len(buf)), buf)
+    if n < 5:
+        raise OSError("short feature report")
+    rep = bytearray(buf[:n])
+    rep[3], rep[4] = mode
+    fcntl.ioctl(fd, hidiocsfeature(len(rep)), rep)
+
+
+def probe():
+    dev = find_device()
+    out({"available": dev is not None, "access": bool(dev) and os.access(dev, os.R_OK | os.W_OK), "device": dev or ""})
+
+
+def watch():
+    dev = find_device()
+    if not dev:
+        out({"error": "no presence sensor"})
+        return 1
+    try:
+        fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+    except OSError as e:
+        out({"error": f"{dev}: {e.strerror}"})
+        return 1
+
+    stopping = False
+
+    def stop(*_):
+        nonlocal stopping
+        stopping = True
+
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, stop)
+
+    try:
+        set_mode(fd, START)
+        last = None
+        last_dist_out = 0.0
+        stdin_open = True
+        while not stopping:
+            fds = [fd] + ([sys.stdin] if stdin_open else [])
+            try:
+                ready, _, _ = select.select(fds, [], [], 5)
+            except InterruptedError:
+                continue
+            if sys.stdin in ready:
+                if not sys.stdin.buffer.read1(4096):
+                    break  # the shell went away
+            if fd not in ready:
+                continue
+            try:
+                rep = os.read(fd, 64)
+            except BlockingIOError:
+                continue
+            if len(rep) < 13 or rep[0] != INPUT:
+                continue
+            state = (bool(rep[5]), bool(rep[8]))
+            dist = int.from_bytes(rep[11:13], "little")
+            now = time.monotonic()
+            # presence/attention at once; distance at most once a second when it moves
+            if (state != (last or (None, None, 0))[:2]
+                    or (last and abs(dist - last[2]) >= 50 and now - last_dist_out >= 1)):
+                out({"present": state[0], "attention": state[1], "distance": dist})
+                last = (*state, dist)
+                last_dist_out = now
+    except BrokenPipeError:
+        pass
+    except OSError as e:
+        try:
+            out({"error": f"{dev}: {e.strerror or e}"})
+        except BrokenPipeError:
+            pass
+        return 1
+    finally:
+        try:
+            set_mode(fd, STOP)
+        except OSError:
+            pass
+        os.close(fd)
+    return 0
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "probe":
+        probe()
+        return 0
+    if cmd == "watch":
+        return watch()
+    sys.stderr.write(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

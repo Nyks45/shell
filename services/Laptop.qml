@@ -9,7 +9,8 @@ import qs.utils
 
 // The laptop itself (written for the ASUS Zenbook S 14 UX5406SA, reading
 // generic sysfs where it can): live readings for the Zenbook page and the
-// battery/OLED automation, and the page's own settings (laptop.json).
+// automation in LaptopMonitor (refresh rate, brightness, presence), and the
+// page's own settings (laptop.json).
 //
 // Readings run only while something uses them: `users` counts the pages
 // showing them (use()/release()).
@@ -22,6 +23,16 @@ Singleton {
     property bool loaded
     // 60 Hz on battery, the panel's own rate (120 Hz) on the charger
     readonly property bool dynamicRefresh: saved.dynamicRefresh ?? true
+    // Brightness follows the ambient light; the offset is learnt from the
+    // user's own changes (brightness = curve(lux) + offset)
+    readonly property bool autoBrightness: saved.autoBrightness ?? false
+    readonly property real autoBrightnessOffset: saved.autoBrightnessOffset ?? 0
+    // Presence sensing (the webcam's presence sensor): lock after being away
+    // this long, wake the screen on approach, dim it when looking away
+    readonly property bool presenceLock: saved.presenceLock ?? false
+    readonly property int presenceLockDelay: saved.presenceLockDelay ?? 60
+    readonly property bool presenceWake: saved.presenceWake ?? false
+    readonly property bool presenceDim: saved.presenceDim ?? false
 
     function set(key: string, value: var): void {
         const next = Object.assign({}, saved);
@@ -71,9 +82,121 @@ Singleton {
     property bool hasAls
     property real lux: -1
 
+    // Presence sensor: present, facing the screen (attention), distance (mm)
+    property bool presenceAvailable
+    property bool presenceAccess
+    property string presenceError
+    property bool present
+    property bool attention
+    property int distance: -1
+    readonly property bool presenceRunning: presenceProc.running
+    readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceWake || presenceDim || active)
+
+    function probePresence(): void {
+        if (!presenceProbe.running)
+            presenceProbe.running = true;
+    }
+
+    // The light sensor on its own while automatic brightness needs it (the
+    // page's readings cover it while the page is open)
+    property string alsPath
+    property real alsScale: 1
+
     function setKbd(level: int): void {
         kbdLevel = Math.max(0, Math.min(kbdMax || 3, level));
         Quickshell.execDetached(["brightnessctl", "-q", "-d", "asus::kbd_backlight", "set", String(kbdLevel)]);
+    }
+
+    // The camera switch (F10, the page): no password (org.caelestia.shell.camera)
+    property bool cameraBusy
+
+    // F10: follow the keyboard controller's camera state (it flips it, and the
+    // F10 light with it); the page's switch sets on or off itself
+    function toggleCamera(): void {
+        if (cameraBusy)
+            return;
+        cameraBusy = true;
+        Admin.run("camera", ["sync"], Tr.tr("Turn the camera on or off"), (ok, output) => {
+            cameraBusy = false;
+            if (ok) {
+                const off = output.includes("camera: off");
+                root.cameraEnabled = !off;
+                Toaster.toast(off ? Tr.tr("Camera off") : Tr.tr("Camera on"), off ? Tr.tr("No app can use the webcam or the IR camera") : Tr.tr("Apps can use the webcam again"), off ? "videocam_off" : "videocam");
+            }
+            root.refresh();
+        });
+    }
+
+    // The screen switch (F7, which sends Super+P), like Windows' Win+P: each
+    // press moves to the next of extend, duplicate, second screen only and
+    // built-in screen only. Live only (monitor rules through Lua); a reload or
+    // the next login returns to the saved arrangement.
+    function switchDisplay(): void {
+        if (!displayProbe.running)
+            displayProbe.running = true;
+    }
+
+    function nextDisplayMode(text: string): void {
+        let mons;
+        try {
+            mons = JSON.parse(text);
+        } catch (e) {
+            return;
+        }
+        const internal = mons.find(m => /^(eDP|LVDS|DSI)/.test(m.name));
+        const ext = mons.filter(m => m !== internal);
+        if (!internal || ext.length === 0) {
+            Toaster.toast(Tr.tr("Screen switch"), Tr.tr("Only the built-in screen is connected"), "desktop_windows");
+            return;
+        }
+        const live = m => !m.disabled && m.width > 0;
+        const mirrored = ext.some(m => live(m) && m.mirrorOf && m.mirrorOf !== "none");
+        const cur = !live(internal) ? "second" : !ext.some(live) ? "pc" : mirrored ? "duplicate" : "extend";
+        const order = ["extend", "duplicate", "second", "pc"];
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        // a monitor as it is now, or its preferred mode if it's off
+        const on = (m, extra) => `hl.monitor({ output = "${m.name}", ${live(m) && !(m.mirrorOf && m.mirrorOf !== "none") ? `mode = "${m.width}x${m.height}@${m.refreshRate.toFixed(3)}", position = "${m.x}x${m.y}"` : `mode = "preferred", position = "auto"`}, scale = ${m.scale || 1}${extra ?? ""} })`;
+        const off = m => `hl.monitor({ output = "${m.name}", disabled = true })`;
+        let rules;
+        if (next === "extend")
+            rules = [on(internal), ...ext.map(m => on(m, `, mirror = ""`))];
+        else if (next === "duplicate")
+            rules = [on(internal), ...ext.map(m => on(m, `, mirror = "${internal.name}"`))];
+        else if (next === "second")
+            rules = [...ext.map(m => on(m, `, mirror = ""`)), off(internal)];
+        else
+            rules = [on(internal), ...ext.map(off)];
+        Hypr.dispatch(`function() ${rules.join("; ")} end`);
+        const names = {
+            extend: [Tr.tr("Extend"), Tr.tr("One desktop across both screens"), "desktop_windows"],
+            duplicate: [Tr.tr("Duplicate"), Tr.tr("The same picture on both screens"), "screen_share"],
+            second: [Tr.tr("Second screen only"), Tr.tr("The built-in screen is off"), "tv"],
+            pc: [Tr.tr("Built-in screen only"), Tr.tr("The other screens are off"), "laptop"]
+        };
+        Toaster.toast(names[next][0], names[next][1] + " · " + Tr.tr("press again for the next"), names[next][2]);
+    }
+
+    Process {
+        id: displayProbe
+
+        command: ["hyprctl", "monitors", "all", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: root.nextDisplayMode(text)
+        }
+    }
+
+    IpcHandler {
+        // qs -c caelestia ipc call laptop toggleCamera
+        function toggleCamera(): void {
+            root.toggleCamera();
+        }
+
+        // qs -c caelestia ipc call laptop switchDisplay
+        function switchDisplay(): void {
+            root.switchDisplay();
+        }
+
+        target: "laptop"
     }
 
     function refresh(): void {
@@ -120,7 +243,9 @@ for u in /sys/class/power_supply/ucsi-source-psy-*; do
 done
 echo charger=$w
 for d in /sys/bus/usb/devices/*; do
-  [ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 3277:0059 ] && echo camera=$(cat $d/authorized)
+  [ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 3277:0059 ] || continue
+  a=0; [ "$(cat $d/authorized)" = 1 ] && for i in $d:1.*; do [ "$(cat $i/bInterfaceClass)" = 0e ] && [ "$(cat $i/authorized)" = 1 ] && a=1; done
+  echo camera=$a
 done
 for i in /sys/bus/iio/devices/iio:device*; do
   [ "$(cat $i/name 2>/dev/null)" = als ] || continue
@@ -202,6 +327,92 @@ done
                 root.lux = als ?? -1;
             }
         }
+    }
+
+    Process {
+        id: presenceProbe
+
+        running: true
+        command: [`${Paths.libdir}/caelestia-presence`, "probe"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const r = JSON.parse(text);
+                    root.presenceAvailable = r.available === true;
+                    root.presenceAccess = r.access === true;
+                } catch (e) {
+                    root.presenceAvailable = false;
+                    root.presenceAccess = false;
+                }
+            }
+        }
+    }
+
+    // (re-check access when the page opens: the udev rule may be new)
+    onActiveChanged: if (active && !presenceAccess)
+        probePresence()
+
+    Process {
+        id: presenceProc
+
+        running: root.presenceWanted
+        // stdin stays open: the helper stops the sensor when it closes
+        stdinEnabled: true
+        command: [`${Paths.libdir}/caelestia-presence`, "watch"]
+        stdout: SplitParser {
+            onRead: line => {
+                let r;
+                try {
+                    r = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (r.error) {
+                    root.presenceError = r.error;
+                    return;
+                }
+                root.presenceError = "";
+                root.present = r.present === true;
+                root.attention = r.attention === true;
+                root.distance = r.distance ?? -1;
+            }
+        }
+        onRunningChanged: if (!running) {
+            root.present = false;
+            root.attention = false;
+            root.distance = -1;
+        }
+    }
+
+    Process {
+        running: true
+        command: ["sh", "-c", "for i in /sys/bus/iio/devices/iio:device*; do [ \"$(cat $i/name 2>/dev/null)\" = als ] && [ -r $i/in_illuminance_raw ] && echo $i $(cat $i/in_illuminance_scale 2>/dev/null || echo 1) && break; done"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const [path, scale] = text.trim().split(" ");
+                root.alsPath = path ?? "";
+                root.alsScale = Number(scale) || 1;
+            }
+        }
+    }
+
+    FileView {
+        id: alsFile
+
+        path: root.alsPath && root.autoBrightness && !root.active ? `${root.alsPath}/in_illuminance_raw` : ""
+        printErrors: false
+        onLoaded: {
+            const raw = Number(text().trim());
+            if (Number.isFinite(raw))
+                root.lux = raw * root.alsScale;
+        }
+    }
+
+    Timer {
+        running: alsFile.path !== ""
+        interval: 1500
+        repeat: true
+        onTriggered: alsFile.reload()
     }
 
     Process {
