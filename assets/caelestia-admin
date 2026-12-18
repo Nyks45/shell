@@ -266,6 +266,79 @@ def ec_camera_state():
     return "on" if v & 1 else "off"
 
 
+HOWDY = "/usr/bin/howdy"
+HOWDY_CONFIG = "/etc/howdy/config.ini"
+
+
+def ir_camera_path():
+    """The IR camera's stable path (a video interface named like "IR camera")."""
+    for v in sorted(glob.glob("/sys/class/video4linux/video*")):
+        try:
+            name = open(os.path.join(v, "name")).read()
+            index = open(os.path.join(v, "index")).read().strip()
+        except OSError:
+            continue
+        if "IR" not in name.split() and "infrared" not in name.lower() or index != "0":
+            continue
+        dev = "/dev/" + os.path.basename(v)
+        for link in glob.glob("/dev/v4l/by-path/*-video-index0"):
+            if os.path.realpath(link) == os.path.realpath(dev) and "usbv2" not in link:
+                return link
+        return dev
+    return None
+
+
+def act_face(args):
+    """face list|add LABEL|remove ID|clear: the caller's face unlock models
+    (Howdy, on the IR camera). list needs no password (org.caelestia.shell.facelist,
+    through caelestia-face-list): it shows labels and dates, no face data. Adding
+    asks for the password, so nobody can add their face to an unlocked session."""
+    if not args or args[0] not in ("list", "add", "remove", "clear"):
+        raise Refused("list, add LABEL, remove ID or clear")
+    if not os.path.exists(HOWDY):
+        raise Refused("Howdy isn't installed")
+    user = caller()
+    if args[0] == "list":
+        need(args, 1, "face list")
+        proc = subprocess.run([HOWDY, "-U", user, "--plain", "list"], text=True, capture_output=True)
+        faces = []
+        for line in proc.stdout.splitlines():
+            parts = line.split(",", 2)
+            if len(parts) == 3 and parts[0].strip().isdigit():
+                label = parts[2].strip()
+                if len(label) >= 2 and label[0] == label[-1] == '"':
+                    label = label[1:-1].replace('""', '"')
+                faces.append({"id": int(parts[0]), "time": parts[1].strip(), "label": label})
+        print("FACES " + json.dumps(faces), flush=True)
+        return
+    if args[0] == "add":
+        need(args, 2, "face add LABEL")
+        label = args[1].strip()
+        if not re.fullmatch(r"[\w .'-]{1,24}", label, re.UNICODE) or len(label.encode()) > 24:
+            raise Refused("a label of up to 24 letters, digits, spaces or . ' -")
+        # The IR camera, if Howdy has none yet (or an old one that's gone)
+        cfg = open(HOWDY_CONFIG).read()
+        m = re.search(r"^device_path\s*=\s*(.*)$", cfg, re.M)
+        current = m.group(1).strip() if m else "none"
+        if current in ("", "none") or not os.path.exists(current):
+            ir = ir_camera_path()
+            if not ir:
+                raise Refused("no IR camera found (is the camera switched off? F10)")
+            run(HOWDY, "set", "device_path", ir)
+        if not glob.glob("/usr/share/howdy/models/*.onnx"):
+            run(HOWDY, "download-models")
+        run(HOWDY, "-U", user, "-y", "--plain", "add", label)
+        return
+    if args[0] == "remove":
+        need(args, 2, "face remove ID")
+        if not args[1].isdigit():
+            raise Refused("a model number")
+        run(HOWDY, "-U", user, "-y", "--plain", "remove", args[1])
+        return
+    need(args, 1, "face clear")
+    run(HOWDY, "-U", user, "-y", "--plain", "clear")
+
+
 def act_camera(args):
     """camera on|off|toggle: the built-in webcam and IR camera on or off, like
     Windows' camera switch (F10): their USB interfaces are de-authorised (no app
@@ -2262,6 +2335,7 @@ ACTIONS = {
     "gpu-xe": act_gpu_xe,
     "battery-oneshot": act_battery_oneshot,
     "camera": act_camera,
+    "face": act_face,
     "install": act_install,
     "upgrade": act_upgrade,
     "remove": act_remove,

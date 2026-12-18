@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 import qs.utils
 
 // System changes from the settings, without a terminal: the root helper's
@@ -27,6 +28,11 @@ Singleton {
     // The camera switch: its own passwordless polkit action (caelestia-camera)
     function camera(args: list<string>, what: string, done: var): void {
         exec(["pkexec", Paths.libdir + "/caelestia-camera", ...args], what, done);
+    }
+
+    // Your face unlock models, without a password (caelestia-face-list)
+    function faceList(done: var): void {
+        exec(["pkexec", Paths.libdir + "/caelestia-face-list"], Tr.tr("List your faces"), done);
     }
 
     function run(action: string, args: list<string>, what: string, done: var): void {

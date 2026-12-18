@@ -114,6 +114,7 @@ if("shell" IN_LIST ENABLE_MODULES)
     # The webcam presence sensor (lock/wake/dim) and the rule that lets the seat user read it
     install(PROGRAMS assets/caelestia-presence DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-camera DESTINATION "${INSTALL_LIBDIR}")
+install(PROGRAMS assets/caelestia-face-list DESTINATION "${INSTALL_LIBDIR}")
     install(FILES assets/udev/70-caelestia-presence.rules DESTINATION "${CMAKE_INSTALL_LIBDIR}/udev/rules.d")
     if(ENABLE_RUST)
         find_program(CARGO_EXECUTABLE NAMES cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)

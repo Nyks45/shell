@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lists the caller's face unlock models (labels and dates, no face data): its
+# own path, so pkexec picks the passwordless org.caelestia.shell.facelist action.
+# Adding and removing faces go through caelestia-admin (password).
+exec /usr/lib/caelestia/caelestia-admin face list

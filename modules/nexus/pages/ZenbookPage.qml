@@ -475,10 +475,12 @@ PageBase {
         NavRow {
             icon: "face"
             text: Tr.tr("Face unlock")
-            subtext: Tr.tr("Unlock with the IR camera (howdy), like Windows Hello")
+            subtext: Tr.tr("Unlock with the IR camera, like Windows Hello: add your face")
             onClicked: root.nState.goTo({
-                page: PageRegistry.find("panels"),
-                path: []
+                page: PageRegistry.find("wallpaper"),
+                tab: "lockscreen",
+                path: [],
+                text: Tr.tr("Your faces")
             })
         }
 

@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus.common
+import qs.services
 
 PageBase {
     id: root
@@ -13,6 +14,59 @@ PageBase {
     property bool hasFprint
     property bool hasHowdy
     property bool checked
+
+    // Face unlock models (Howdy): labels and dates, listed without a password
+    property var faces: []
+    property bool facesLoaded
+    property string faceBusy  // "", "add", "remove"
+    property string faceError
+    property string newFaceLabel
+
+    function loadFaces(): void {
+        Admin.faceList((ok, output) => {
+            const line = (output ?? "").split("\n").find(l => l.startsWith("FACES "));
+            try {
+                root.faces = line ? JSON.parse(line.slice(6)) : [];
+            } catch (e) {
+                root.faces = [];
+            }
+            root.facesLoaded = true;
+        });
+    }
+
+    function addFace(): void {
+        const label = (newFaceLabel.trim() || (faces.length ? Tr.tr("Face %1").arg(faces.length + 1) : Tr.tr("My face"))).slice(0, 24);
+        faceBusy = "add";
+        faceError = "";
+        Admin.run("face", ["add", label], Tr.tr("Add a face for face unlock"), (ok, output, cancelled) => {
+            root.faceBusy = "";
+            if (ok) {
+                root.newFaceLabel = "";
+                // Like Windows Hello: a face set up is a face that unlocks
+                GlobalConfig.lock.enableHowdy = true;
+            } else if (!cancelled) {
+                const lines = (output ?? "").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("$"));
+                root.faceError = lines.length ? lines[lines.length - 1] : Tr.tr("It didn't work");
+            }
+            root.loadFaces();
+        });
+    }
+
+    function removeFace(id: int): void {
+        faceBusy = "remove";
+        faceError = "";
+        Admin.run("face", ["remove", String(id)], Tr.tr("Remove a face from face unlock"), () => {
+            root.faceBusy = "";
+            root.loadFaces();
+        });
+    }
+
+    onHasHowdyChanged: if (hasHowdy)
+        loadFaces()
+
+    // The camera's state (face unlock needs it on), kept live while open
+    Component.onCompleted: Laptop.use()
+    Component.onDestruction: Laptop.release()
 
     title: Tr.tr("Lock screen")
     isSubPage: false
@@ -87,9 +141,64 @@ PageBase {
 
         ToggleRow {
             visible: root.hasHowdy
-            text: Tr.tr("Face (Howdy)")
+            text: Tr.tr("Face")
+            subtext: root.faces.length ? Tr.tr("The IR camera recognises you, like Windows Hello; works in the dark, not with a photo") : Tr.tr("Add your face below first")
             checked: GlobalConfig.lock.enableHowdy
             onToggled: GlobalConfig.lock.enableHowdy = checked
+        }
+
+        // --- Your faces ------------------------------------------------------
+        SectionHeader {
+            visible: root.hasHowdy
+            text: Tr.tr("Your faces")
+        }
+
+        RequirementRow {
+            visible: root.hasHowdy && !Laptop.cameraEnabled
+            icon: "videocam_off"
+            text: Tr.tr("The camera is off")
+            subtext: Tr.tr("Face unlock uses the IR camera: turn the camera on (F10, or Settings > Zenbook)")
+        }
+
+        Repeater {
+            model: root.faces
+
+            RowButton {
+                required property var modelData
+
+                icon: "face"
+                text: modelData.label || Tr.tr("Face %1").arg(modelData.id)
+                subtext: Tr.tr("Added %1 · remove").arg(modelData.time)
+                trailingIcon: "delete"
+                disabled: root.faceBusy !== ""
+                onClicked: root.removeFace(modelData.id)
+            }
+        }
+
+        InfoRow {
+            visible: root.hasHowdy && root.facesLoaded && root.faces.length === 0
+            icon: "person_off"
+            label: Tr.tr("No face added yet")
+            subtext: Tr.tr("Add one, then more (with glasses, another light) for a quicker match")
+        }
+
+        TextFieldRow {
+            visible: root.hasHowdy
+            label: Tr.tr("Name")
+            placeholderText: root.faces.length ? Tr.tr("e.g. With glasses") : Tr.tr("My face")
+            maximumLength: 24
+            value: root.newFaceLabel
+            onValueEdited: v => root.newFaceLabel = v
+        }
+
+        RowButton {
+            visible: root.hasHowdy
+            icon: "add_reaction"
+            text: root.faceBusy === "add" ? Tr.tr("Look straight at the camera…") : root.faces.length ? Tr.tr("Add another face") : Tr.tr("Add my face")
+            subtext: root.faceError !== "" ? root.faceError : Tr.tr("After your password: look at the camera for a few seconds, at your usual distance")
+            showProgress: root.faceBusy === "add"
+            disabled: root.faceBusy !== "" || !Laptop.cameraEnabled
+            onClicked: root.addFace()
         }
 
         ToggleRow {
