@@ -1065,9 +1065,48 @@ def act_boot_theme(args):
     refind_write(lines)
 
 
+def panel_size():
+    """The internal panel's own mode (rEFInd draws at the firmware's mode: the panel's)."""
+    for c in sorted(glob.glob("/sys/class/drm/card*-eDP-*")) + sorted(glob.glob("/sys/class/drm/card*-DSI-*")):
+        try:
+            if open(c + "/status").read().strip() == "connected":
+                w, h = open(c + "/modes").readline().strip().split("x")
+                return int(w), int(h)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def write_boot_background(path):
+    """The picture as the boot menu's background: cropped to fill the internal
+    panel at its own size (rEFInd then has nothing to scale) and saved as a
+    baseline JPEG (a fraction of a PNG's size: the firmware reads and rEFInd
+    decodes it at every boot). Returns the banner path for refind.conf."""
+    local = REFIND + "/themes/local"
+    dst = local + "/background.jpg"
+    if not DRY:
+        os.makedirs(local, exist_ok=True)
+        for old in (local + "/background.png", dst):  # the first picture replaced, kept once
+            if os.path.exists(old) and not os.path.exists(old + ".caelestia-orig"):
+                run("cp", "-a", old, old + ".caelestia-orig")
+        from PIL import Image, ImageOps
+        img = Image.open(path)
+        img.load()
+        img = img.convert("RGB")
+        size = panel_size()
+        if size and img.size != size:
+            img = ImageOps.fit(img, size, Image.LANCZOS)
+        img.save(dst + ".tmp", "JPEG", quality=92, optimize=True, progressive=False)
+        os.replace(dst + ".tmp", dst)
+        if os.path.exists(local + "/background.png"):
+            os.remove(local + "/background.png")
+    print(f"$ background {path} -> {dst}", flush=True)
+    return "themes/local/background.jpg"
+
+
 def act_boot_background(args):
     """boot-background FILE|--theme: a picture of yours as the menu's
-    background (copied to the ESP as PNG), or the theme's own."""
+    background (fitted to the panel, as JPEG, on the ESP), or the theme's own."""
     need(args, 1, "boot-background FILE|--theme")
     lines = refind_lines()
     if args[0] == "--theme":
@@ -1079,19 +1118,7 @@ def act_boot_background(args):
     path = os.path.realpath(args[0])
     if not path.startswith(home + "/") or not os.path.isfile(path) or os.path.getsize(path) > 40 * 1024 * 1024:
         raise Refused("a picture (up to 40 MB) in your home folder")
-    dst = REFIND + "/themes/local/background.png"
-    if not DRY:
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        if os.path.exists(dst) and not os.path.exists(dst + ".caelestia-orig"):
-            run("cp", "-a", dst, dst + ".caelestia-orig")
-        # Read as the user (their file), written by us as PNG (rEFInd reads PNG/BMP)
-        from PIL import Image
-        img = Image.open(path)
-        img.load()
-        img.convert("RGB").save(dst + ".tmp", "PNG")
-        os.replace(dst + ".tmp", dst)
-    print(f"$ background {path} -> {dst}", flush=True)
-    refind_write(set_directive(lines, "banner", "themes/local/background.png"))
+    refind_write(set_directive(lines, "banner", write_boot_background(path)))
 
 
 OPTION = re.compile(r"^[A-Za-z0-9_.,=:/@+-]+$")
@@ -1367,17 +1394,7 @@ def act_boot_apply(args):
             path = os.path.realpath(bg)
             if not path.startswith(home + "/") or not os.path.isfile(path) or os.path.getsize(path) > 40 * 1024 * 1024:
                 raise Refused("a picture (up to 40 MB) in your home folder")
-            dst = REFIND + "/themes/local/background.png"
-            if not DRY:
-                if os.path.exists(dst) and not os.path.exists(dst + ".caelestia-orig"):
-                    run("cp", "-a", dst, dst + ".caelestia-orig")
-                from PIL import Image
-                img = Image.open(path)
-                img.load()
-                img.convert("RGB").save(dst + ".tmp", "PNG")
-                os.replace(dst + ".tmp", dst)
-            print(f"$ background {path} -> {dst}", flush=True)
-            lines = set_directive(lines, "banner", "themes/local/background.png")
+            lines = set_directive(lines, "banner", write_boot_background(path))
     renames = {}
     for e in d.get("entries") or []:
         name = e.get("name", "")

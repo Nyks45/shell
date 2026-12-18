@@ -1,7 +1,12 @@
 #!/usr/bin/python3 -I
 """Build the Nebula boot animation (a Plymouth "script" theme) to match the Nebula lock screen.
 
-    generate OUTDIR [WIDTH HEIGHT] [--scheme FILE]
+    generate OUTDIR [WIDTH HEIGHT] [--scale S] [--scheme FILE]
+
+WIDTH HEIGHT: the screen in pixels (default: the internal panel's own mode, else 2560x1440).
+--scale: the desktop's scale on that screen (default: Hyprland's, else 1); the lock screen
+sizes its scene by the logical size, so the boot scene does too. Use with DeviceScale=1 in
+plymouthd.conf: Plymouth otherwise doubles everything on a hiDPI panel.
 
 Same picture as modules/lock (BlackHole.qml, LockStars.qml, NebulaTheme.qml): the space
 colour, the star field (same positions), the black hole with its halo and the dots orbiting
@@ -117,13 +122,39 @@ def f(x):
     return f"{x:.5f}"
 
 
+def panel_mode():
+    """The internal panel's preferred mode (the first one the kernel lists), or None."""
+    import glob
+    for c in sorted(glob.glob("/sys/class/drm/card*-eDP-*")) + sorted(glob.glob("/sys/class/drm/card*-DSI-*")):
+        try:
+            if open(c + "/status").read().strip() != "connected":
+                continue
+            w, h = open(c + "/modes").readline().strip().split("x")
+            return int(w), int(h)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def hypr_scale(w, h):
+    """Hyprland's scale on the monitor of that size, if Hyprland is running."""
+    import subprocess
+    try:
+        mons = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=3).stdout)
+        return next((float(m["scale"]) for m in mons if (m["width"], m["height"]) == (w, h)), 1.0)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 1.0
+
+
 def main(argv):
-    args = [a for a in argv if not a.startswith("--")]
+    opt_values = {argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--scheme", "--scale")}
+    args = [a for a in argv if not a.startswith("--") and a not in opt_values]
     if not args:
         print(__doc__, file=sys.stderr)
         return 2
     out = args[0]
-    w, h = (int(args[1]), int(args[2])) if len(args) >= 3 else (2560, 1440)
+    w, h = (int(args[1]), int(args[2])) if len(args) >= 3 else (panel_mode() or (2560, 1440))
+    scale = float(argv[argv.index("--scale") + 1]) if "--scale" in argv else hypr_scale(w, h)
     scheme = os.path.expanduser("~/.local/state/caelestia/scheme.json")
     if "--scheme" in argv:
         scheme = argv[argv.index("--scheme") + 1]
@@ -135,8 +166,8 @@ def main(argv):
         pass
     primary, tertiary, inverse = (hexrgb(col[k]) for k in ("primary", "tertiary", "inversePrimary"))
 
-    unit = max(0.65, min(1.5, min(w / 1920, h / 1080)))  # LockScene.unit
-    hole_d = HOLE_SIZE * unit
+    unit = max(0.65, min(1.5, min(w / scale / 1920, h / scale / 1080)))  # LockScene.unit (logical size)
+    hole_d = HOLE_SIZE * unit * scale
     radius = hole_d / 2
     os.makedirs(out, exist_ok=True)
     for old in os.listdir(out):
@@ -147,9 +178,14 @@ def main(argv):
     halo(hole_d * 1.6, primary).save(os.path.join(out, "halo.png"))
     for i in range(HOLE_STEPS):  # hole-7 = full size ... hole-0 = smallest (the collapse)
         hole(hole_d * (i + 1) / HOLE_STEPS, inverse).save(os.path.join(out, f"hole-{i}.png"))
-    circle(3, primary, 0.75).save(os.path.join(out, "dot-p.png"))
-    circle(3, tertiary, 0.75).save(os.path.join(out, "dot-t.png"))
-    circle(2, STAR, 0.9).save(os.path.join(out, "twinkle.png"))
+    circle(3 * scale, primary, 0.75).save(os.path.join(out, "dot-p.png"))
+    circle(3 * scale, tertiary, 0.75).save(os.path.join(out, "dot-t.png"))
+    circle(2 * scale, STAR, 0.9).save(os.path.join(out, "twinkle.png"))
+    # The same stars one by one (stars.png stays for caelestia-plymouth-handoff): fading a
+    # full-screen picture in redraws every pixel each frame, in software, while the system
+    # starts; 160 small sprites redraw only themselves.
+    circle(1.6 * scale, STAR, STAR_FAINT).save(os.path.join(out, "star-f.png"))
+    circle(2.8 * scale, STAR, STAR_BRIGHT).save(os.path.join(out, "star-b.png"))
     spin = round(hole_d * 0.44 * 0.56)
     for i in range(SPIN_FRAMES):
         cookie(spin, primary, i * 40 / SPIN_FRAMES).save(os.path.join(out, f"spin-{i:02d}.png"))
@@ -160,7 +196,9 @@ def main(argv):
     s.append(f"Window.SetBackgroundBottomColor({f(SPACE[0] / 255)}, {f(SPACE[1] / 255)}, {f(SPACE[2] / 255)});")
     s.append("W = Window.GetWidth(); H = Window.GetHeight();")
     s.append(f"cx = W / 2; cy = H * {CENTER_HEIGHT}; R = {f(radius)}; TILT = {RING_TILT};")
-    s.append(f"NDOTS = {RING_DOTS}; NTW = {TWINKLERS}; NSPIN = {SPIN_FRAMES}; NHOLE = {HOLE_STEPS};")
+    s.append(f"NDOTS = {RING_DOTS}; NTW = {TWINKLERS}; NSPIN = {SPIN_FRAMES}; NHOLE = {HOLE_STEPS}; NSTARS = {STARS};")
+    for i in range(STARS):  # LockStars.qml: the static stars (same as stars())
+        s.append(f"sx[{i}] = {f(rand(i + 2))}; sy[{i}] = {f(rand(i + 3))}; sb[{i}] = {1 if rand(i + 1) > 0.9 else 0};")
     for i in range(RING_DOTS):  # BlackHole.qml: ring, start angle, colour
         ring = 1.5 + rand(i + 1) * 1.9
         s.append(f"ring[{i}] = {f(ring)}; ang0[{i}] = {f(rand(i + 50) * 2 * math.pi)}; "
@@ -175,16 +213,20 @@ def main(argv):
         fh.write("[Plymouth Theme]\nName=Nebula\nDescription=Caelestia: the Nebula lock screen's black hole, "
                  "fading out of and back into the dark\nModuleName=script\n\n[script]\n"
                  "ImageDir=/usr/share/plymouth/themes/nebula\nScriptFile=/usr/share/plymouth/themes/nebula/nebula.script\n")
-    print(f"Nebula boot animation for {w}x{h} in {out} (primary #{col['primary']})")
+    print(f"Nebula boot animation for {w}x{h} at scale {scale:g} in {out} (primary #{col['primary']})")
     return 0
 
 
 # The animation. t counts refreshes (50 a second). Everything is multiplied by `vis`:
 # 0 -> 1 while fading in, 1 -> 0 once "nebula-out" arrives (and it then stays dark).
 SCRIPT = r"""
-stars_img = Image("stars.png");
-if (stars_img.GetWidth() != W || stars_img.GetHeight() != H) stars_img = stars_img.Scale(W, H);
-stars = Sprite(stars_img); stars.SetPosition(0, 0, 0); stars.SetOpacity(0);
+star_f = Image("star-f.png"); star_b = Image("star-b.png");
+for (i = 0; i < NSTARS; i++) {
+    if (sb[i]) img = star_b; else img = star_f;
+    star[i] = Sprite(img);
+    star[i].SetPosition(Math.Int(sx[i] * W - img.GetWidth() / 2), Math.Int(sy[i] * H - img.GetHeight() / 2), 0);
+    star[i].SetOpacity(0);
+}
 
 halo_img = Image("halo.png");
 halo = Sprite(halo_img);
@@ -195,6 +237,7 @@ hole = Sprite(hole_img[NHOLE - 1]); hole.SetOpacity(0);
 hole_now = -1;
 
 dot_p = Image("dot-p.png"); dot_t = Image("dot-t.png");
+DOT_HALF = dot_p.GetWidth() / 2;
 for (i = 0; i < NDOTS; i++) {
     if (tert[i]) dot[i] = Sprite(dot_t); else dot[i] = Sprite(dot_p);
     dot[i].SetOpacity(0);
@@ -212,6 +255,7 @@ spin = Sprite(spin_img[0]);
 spin.SetPosition(cx - spin_img[0].GetWidth() / 2, cy - spin_img[0].GetHeight() / 2, 30); spin.SetOpacity(0);
 
 t = 0;          # refreshes since the start
+star_vis = -1;  # the stars' opacity last set
 out_at = -1;    # the refresh "nebula-out" arrived at
 phase = 0;      # the dots' shared spin (BlackHole.spinPhase)
 FADE_IN = 30;   # 0.6 s
@@ -242,7 +286,10 @@ fun refresh() {
     }
     global.phase = phase + 0.02 * rate * 1.6;
 
-    stars.SetOpacity(vis);
+    if (vis != star_vis) {                           # only while fading
+        for (i = 0; i < NSTARS; i++) star[i].SetOpacity(vis);
+        global.star_vis = vis;
+    }
     halo.SetOpacity(vis);
     spin.SetImage(spin_img[t % NSPIN]);
     spin.SetOpacity(front);
@@ -262,7 +309,7 @@ fun refresh() {
         sn = Math.Sin(a);
         r = ring[i] * R * pull;
         if (sn > 0) z = 20; else z = 5;              # in front of the hole, or behind it
-        dot[i].SetPosition(cx + Math.Cos(a) * r - 2, cy + sn * r * TILT - 2, z);
+        dot[i].SetPosition(cx + Math.Cos(a) * r - DOT_HALF, cy + sn * r * TILT - DOT_HALF, z);
         dot[i].SetOpacity(vis);
     }
 

@@ -474,9 +474,9 @@ def c_boot(args):
     out["flavours"] = flavours
     out["stockIcons"] = sorted(os.path.basename(f) for f in glob.glob(f"{base}/icons/os_*.png"))
     out["stockDir"] = f"{base}/icons"
-    out["localIcons"] = sorted(os.path.basename(f) for f in glob.glob(f"{base}/themes/local/*.png") if not f.endswith("background.png"))
+    out["localIcons"] = sorted(os.path.basename(f) for f in glob.glob(f"{base}/themes/local/*.png") if not os.path.basename(f).startswith("background."))
     out["localDir"] = f"{base}/themes/local"
-    out["localBackground"] = f"{base}/themes/local/background.png" if os.path.exists(f"{base}/themes/local/background.png") else ""
+    out["localBackground"] = next((f"{base}/themes/local/background.{e}" for e in ("jpg", "png") if os.path.exists(f"{base}/themes/local/background.{e}")), "")
     for e in entries:
         icon = (e.get("icon") or "").replace("\\", "/")
         m = re.search(r"/themes/catppuccin/assets/[^/]+/icons/([^/]+)$", icon)
