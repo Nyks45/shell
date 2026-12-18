@@ -1,12 +1,18 @@
 #include "gpu.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <time.h>
+#include <unistd.h>
 
+#include <QtConcurrent/QtConcurrent>
 #include <qdir.h>
 #include <qelapsedtimer.h>
 #include <qdiriterator.h>
 #include <qfile.h>
+#include <qfuturewatcher.h>
 #include <qregularexpression.h>
+#include <qset.h>
 
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
@@ -17,6 +23,84 @@ namespace caelestia::shell::services {
 using Qt::StringLiterals::operator""_s;
 
 namespace {
+
+quint64 monotonicNs() {
+    struct timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<quint64>(ts.tv_sec) * 1000000000ULL + static_cast<quint64>(ts.tv_nsec);
+}
+
+struct DrmEngineSnapshot {
+    QHash<QString, QPair<quint64, quint64>> counters;
+};
+
+// Per-client DRM fdinfo hardware engine cycle counters across all readable
+// processes (each client counted once, matching Processes::scanDrmClients()).
+DrmEngineSnapshot scanDrmEngineCounters() {
+    DrmEngineSnapshot snap;
+    auto& out = snap.counters;
+    QSet<QString> seenClients;
+    const quint64 now = monotonicNs();
+    const QStringList pids = QDir(u"/proc"_s).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    char link[256];
+    for (const QString& entry : pids) {
+        bool ok = false;
+        entry.toInt(&ok);
+        if (!ok) {
+            continue;
+        }
+        const QString fdDir = u"/proc/"_s + entry + u"/fd"_s;
+        const QStringList fds = QDir(fdDir).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
+        for (const QString& fd : fds) {
+            const QByteArray path = (fdDir + u'/' + fd).toLocal8Bit();
+            const ssize_t n = readlink(path.constData(), link, sizeof(link) - 1);
+            if (n <= 0 || std::strncmp(link, "/dev/dri/", 9) != 0) {
+                continue;
+            }
+            QFile info(u"/proc/"_s + entry + u"/fdinfo/"_s + fd);
+            if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                continue;
+            }
+            QByteArray driver, pdev, clientId;
+            QHash<QByteArray, QPair<quint64, quint64>> engines;
+            for (const QByteArray& line : info.readAll().split('\n')) {
+                const qsizetype colon = line.indexOf(':');
+                if (colon < 0 || !line.startsWith("drm-")) {
+                    continue;
+                }
+                const QByteArray key = line.left(colon);
+                const QByteArray val = line.mid(colon + 1).trimmed();
+                if (key == "drm-driver") {
+                    driver = val;
+                } else if (key == "drm-pdev") {
+                    pdev = val;
+                } else if (key == "drm-client-id") {
+                    clientId = val;
+                } else if (key.startsWith("drm-cycles-")) {
+                    engines[key.mid(11)].first = val.toULongLong();
+                } else if (key.startsWith("drm-total-cycles-")) {
+                    engines[key.mid(17)].second = val.toULongLong();
+                } else if (key.startsWith("drm-engine-") && !key.startsWith("drm-engine-capacity-")) {
+                    auto& e = engines[key.mid(11)];
+                    e.first = val.split(' ').value(0).toULongLong();
+                    e.second = now;
+                }
+            }
+            if (clientId.isEmpty() || engines.isEmpty()) {
+                continue;
+            }
+            const QString client = QString::fromLatin1(driver + '@' + pdev + '#' + clientId);
+            if (seenClients.contains(client)) {
+                continue;
+            }
+            seenClients.insert(client);
+            for (auto it = engines.cbegin(); it != engines.cend(); ++it) {
+                out.insert(client + u'|' + QString::fromLatin1(it.key()), it.value());
+            }
+        }
+    }
+    return snap;
+}
 
 QStringList gpuBusyFiles() {
     static const QRegularExpression k_cardRe(u"^card\\d+$"_s);
@@ -344,39 +428,105 @@ void Gpu::readGenericUsage() {
             ++count;
         }
     }
-    qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
+    if (count > 0) {
+        const qreal newPerc = sum / count / 100.0;
+        if (std::abs(newPerc - m_percentage) > 0.0001) {
+            m_percentage = newPerc;
+            emit percentageChanged();
+        }
+        return;
+    }
 
-    // Intel xe: the busiest GT (graphics or media), like Windows' Task Manager
+    // Intel xe: prefer true hardware engine utilization via DRM fdinfo
+    // (falling back to GT non-C6 residency if no DRM clients are readable).
     if (!m_xeIdleFiles.isEmpty()) {
-        const qint64 now = m_xeClock.isValid() ? m_xeClock.elapsed() : 0;
-        if (!m_xeClock.isValid()) {
-            m_xeClock.start();
+        readDrmEngineUsage();
+    }
+}
+
+void Gpu::readDrmEngineUsage() {
+    // Walking every process's open files costs CPU: every few seconds is enough for a meter
+    if (m_drmReading || (m_drmClock.isValid() && m_drmClock.elapsed() < 3000)) {
+        return;
+    }
+    m_drmClock.start();
+    m_drmReading = true;
+    auto* watcher = new QFutureWatcher<DrmEngineSnapshot>(this);
+    QObject::connect(watcher, &QFutureWatcher<DrmEngineSnapshot>::finished, this, [this, watcher] {
+        m_drmReading = false;
+        const auto snap = watcher->result();
+        watcher->deleteLater();
+        const auto& cur = snap.counters;
+        if (cur.isEmpty()) {
+            m_drmPrevCounters.clear();
+            m_drmHasPrev = false;
+            readXeIdleFallback();
+            return;
         }
-        QList<qint64> idle;
-        idle.reserve(m_xeIdleFiles.size());
-        for (const QString& path : std::as_const(m_xeIdleFiles)) {
-            QFile f(path);
-            idle << (f.open(QIODevice::ReadOnly | QIODevice::Text) ? f.readAll().trimmed().toLongLong() : -1);
-        }
-        const qint64 dt = now - m_xePrevAt;
-        if (m_xePrevIdle.size() == idle.size() && dt > 0) {
-            qreal busiest = 0.0;
-            for (qsizetype i = 0; i < idle.size(); ++i) {
-                if (idle.at(i) < 0 || m_xePrevIdle.at(i) < 0) {
+        QHash<QString, QPair<quint64, quint64>> classes;
+        if (m_drmHasPrev) {
+            for (auto it = cur.cbegin(); it != cur.cend(); ++it) {
+                const auto old = m_drmPrevCounters.constFind(it.key());
+                if (old == m_drmPrevCounters.cend() || it.value().first < old->first || it.value().second <= old->second) {
                     continue;
                 }
-                const qreal busy = 1.0 - static_cast<qreal>(idle.at(i) - m_xePrevIdle.at(i)) / static_cast<qreal>(dt);
-                busiest = std::max(busiest, std::clamp(busy, 0.0, 1.0));
+                const QString cls = it.key().section(u'|', 1);
+                auto& agg = classes[cls];
+                agg.first += it.value().first - old->first;
+                agg.second = std::max(agg.second, it.value().second - old->second);
             }
-            newPerc = std::max(newPerc, busiest);
         }
-        m_xePrevIdle = idle;
-        m_xePrevAt = now;
+        m_drmPrevCounters = cur;
+        if (m_drmHasPrev) {
+            qreal busiest = 0.0;
+            for (auto it = classes.cbegin(); it != classes.cend(); ++it) {
+                if (it.value().second > 0) {
+                    // Busy share of the engine class's time, like Task Manager's per-engine graphs
+                    const qreal util = std::clamp(static_cast<qreal>(it.value().first) / static_cast<qreal>(it.value().second), 0.0, 1.0);
+                    busiest = std::max(busiest, util);
+                }
+            }
+            if (std::abs(busiest - m_percentage) > 0.0001) {
+                m_percentage = busiest;
+                emit percentageChanged();
+            }
+        }
+        m_drmHasPrev = true;
+    });
+    watcher->setFuture(QtConcurrent::run(&scanDrmEngineCounters));
+}
+
+void Gpu::readXeIdleFallback() {
+    if (m_xeIdleFiles.isEmpty()) {
+        return;
     }
-    if (std::abs(newPerc - m_percentage) > 0.0001) {
-        m_percentage = newPerc;
-        emit percentageChanged();
+    const qint64 now = m_xeClock.isValid() ? m_xeClock.elapsed() : 0;
+    if (!m_xeClock.isValid()) {
+        m_xeClock.start();
     }
+    QList<qint64> idle;
+    idle.reserve(m_xeIdleFiles.size());
+    for (const QString& path : std::as_const(m_xeIdleFiles)) {
+        QFile f(path);
+        idle << (f.open(QIODevice::ReadOnly | QIODevice::Text) ? f.readAll().trimmed().toLongLong() : -1);
+    }
+    const qint64 dt = now - m_xePrevAt;
+    if (m_xePrevIdle.size() == idle.size() && dt > 0) {
+        qreal busiest = 0.0;
+        for (qsizetype i = 0; i < idle.size(); ++i) {
+            if (idle.at(i) < 0 || m_xePrevIdle.at(i) < 0) {
+                continue;
+            }
+            const qreal busy = 1.0 - static_cast<qreal>(idle.at(i) - m_xePrevIdle.at(i)) / static_cast<qreal>(dt);
+            busiest = std::max(busiest, std::clamp(busy, 0.0, 1.0));
+        }
+        if (std::abs(busiest - m_percentage) > 0.0001) {
+            m_percentage = busiest;
+            emit percentageChanged();
+        }
+    }
+    m_xePrevIdle = idle;
+    m_xePrevAt = now;
 }
 
 void Gpu::readGpuTemperature() {
@@ -389,6 +539,10 @@ void Gpu::readGpuTemperature() {
 }
 
 void Gpu::resetUsage() {
+    m_drmPrevCounters.clear();
+    m_drmHasPrev = false;
+    m_drmClock.invalidate();
+    m_xePrevIdle.clear();
     if (std::abs(m_percentage) > 0.0001) {
         m_percentage = 0.0;
         emit percentageChanged();

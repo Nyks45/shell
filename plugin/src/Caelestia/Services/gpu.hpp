@@ -1,6 +1,8 @@
 #pragma once
 
 #include <qelapsedtimer.h>
+#include <qhash.h>
+#include <qpair.h>
 #include <qprocess.h>
 #include <qqmlintegration.h>
 #include <qstringlist.h>
@@ -58,6 +60,8 @@ private:
     void finishNameSource(int index, int generation, QString name);
 
     void readGenericUsage();
+    void readDrmEngineUsage();
+    void readXeIdleFallback();
     void readGpuTemperature();
     void resetUsage();
 
@@ -90,6 +94,12 @@ private:
     QList<qint64> m_xePrevIdle;
     qint64 m_xePrevAt = 0;
     QElapsedTimer m_xeClock;
+
+    // DRM fdinfo hardware engine cycle counters (client|engine -> {busy, total})
+    QHash<QString, QPair<quint64, quint64>> m_drmPrevCounters;
+    bool m_drmHasPrev = false;
+    bool m_drmReading = false;
+    QElapsedTimer m_drmClock;
 
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;
