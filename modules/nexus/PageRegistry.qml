@@ -163,6 +163,13 @@ QtObject {
             icon: "settings_applications",
             description: Tr.tr("Services, logs, kernels, performance, plugins"),
             keywords: "systemd service services daemon unit start stop restart enable disable mask timer timers scheduled task cron failed journal journalctl log logs error errors warnings crash coredump dmesg kernel kernels linux-cachyos lts headers scheduler sched-ext scx lavd bpfland ananicy polling refresh rate gpu monitoring hyprpm plugins hyprland system"
+        },
+        {
+            id: "zenbook",
+            label: Tr.tr("Zenbook"),
+            icon: "laptop_chromebook",
+            description: Tr.tr("Performance mode, battery care, keyboard light, OLED, camera"),
+            keywords: "asus myasus armoury zenbook laptop whisper standard performance mode fan fans rpm temperature battery health cycles wear charge limit battery care charger usb-c watts keyboard backlight light idle oled refresh rate 60hz 120hz dynamic pixel refresh burn-in camera webcam privacy ir face unlock howdy sensor ambient light ish bios firmware"
         }
     ]
     // Former and tab-specific page ids -> the top-level page that holds them now
@@ -209,7 +216,9 @@ QtObject {
             overlay: "gaming",
             adblock: "network",
             adblocker: "network",
-            dns: "network"
+            dns: "network",
+            myasus: "zenbook",
+            laptop: "zenbook"
         })
 
     // A tab to show when a page opens at a former id (createAt "updates" ->

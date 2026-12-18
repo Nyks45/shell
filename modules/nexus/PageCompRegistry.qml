@@ -168,6 +168,10 @@ QtObject {
         [
             "merged/AdvancedPage.qml",
             "system/ServicePage.qml"
+        ],
+        // 22: Zenbook: the laptop's own controls (MyASUS)
+        [
+            "ZenbookPage.qml"
         ]
     ]
 

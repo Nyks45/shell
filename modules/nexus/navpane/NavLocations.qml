@@ -27,7 +27,7 @@ VerticalFadeFlickable {
                 key: "system",
                 label: Tr.tr("System"),
                 icon: "computer",
-                ids: ["display", "audio", "notifications", "power", "storage", "recovery", "about"]
+                ids: ["zenbook", "display", "audio", "notifications", "power", "storage", "recovery", "about"]
             },
             {
                 key: "connect",

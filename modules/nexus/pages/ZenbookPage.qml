@@ -1,0 +1,507 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Services.UPower
+import Caelestia.Services
+import Caelestia.Config
+import Caelestia.I18n
+import qs.components
+import qs.components.controls
+import qs.services
+import qs.utils
+import qs.modules.nexus
+import qs.modules.nexus.common
+
+// The laptop's own control centre (what MyASUS does on Windows): performance
+// mode with fans and temperature, battery health and care, the keyboard
+// backlight, the OLED panel's refresh and care, the camera, sensors and
+// firmware. Readings from the Laptop service while the page is shown.
+PageBase {
+    id: root
+
+    // The keyboard backlight's idle timeout: an idle action that saves the level
+    // and turns it off, restored on input (brightnessctl -s / -r)
+    readonly property list<string> kbdOff: ["brightnessctl", "-q", "-d", "asus::kbd_backlight", "-s", "set", "0"]
+    readonly property list<string> kbdRestore: ["brightnessctl", "-q", "-d", "asus::kbd_backlight", "-r"]
+    readonly property list<int> kbdTimeouts: [0, 10, 30, 60, 120, 300]
+    property bool chargeLimitPending
+    property bool cameraPending
+
+    function kbdTimeoutEntry(): var {
+        const list = GlobalConfig.general.idle.timeouts;
+        for (let i = 0; i < list.count; i++) {
+            const a = list.at(i).idleAction;
+            if (String(typeof a === "string" ? a : a?.join(" ") ?? "").includes("kbd_backlight"))
+                return {
+                    index: i,
+                    entry: list.at(i)
+                };
+        }
+        return null;
+    }
+
+    function setKbdTimeout(secs: int): void {
+        const list = GlobalConfig.general.idle.timeouts;
+        const found = kbdTimeoutEntry();
+        if (secs === 0) {
+            if (found)
+                list.remove(found.index);
+            return;
+        }
+        if (found) {
+            found.entry.timeout = secs;
+            return;
+        }
+        list.insert({
+            timeout: secs,
+            idleAction: root.kbdOff,
+            returnAction: root.kbdRestore,
+            inhibitWhenAudio: false,
+            respectInhibitors: false
+        });
+    }
+
+    function secsLabel(s: int): string {
+        if (s === 0)
+            return Tr.tr("Never");
+        if (s < 60)
+            return Tr.tr("%1 seconds").arg(s);
+        return s === 60 ? Tr.tr("1 minute") : Tr.tr("%1 minutes").arg(s / 60);
+    }
+
+    function setChargeLimit(pct: int): void {
+        chargeLimitPending = true;
+        Admin.run("battery-limit", [String(pct)], Tr.tr("Set battery charge limit"), () => {
+            chargeLimitPending = false;
+            Laptop.refresh();
+        });
+    }
+
+    function hours(h: real): string {
+        if (!Number.isFinite(h) || h <= 0)
+            return "";
+        const m = Math.round(h * 60);
+        return m >= 60 ? Tr.tr("%1 h %2 min").arg(Math.floor(m / 60)).arg(m % 60) : Tr.tr("%1 min").arg(m);
+    }
+
+    readonly property string batteryLine: {
+        const pct = Math.round(UPower.displayDevice.percentage * 100);
+        const st = Laptop.batteryStatus;
+        if (st === "Charging") {
+            const left = Laptop.powerNow > 0 ? (Laptop.energyFull * Math.min(Laptop.chargeLimit || 100, 100) / 100 - Laptop.energyNow) / Laptop.powerNow : 0;
+            return Tr.tr("%1% · charging at %2 W%3").arg(pct).arg(Laptop.powerNow.toFixed(1)).arg(left > 0.02 ? " · " + Tr.tr("full in %1").arg(hours(left)) : "");
+        }
+        if (st === "Discharging")
+            return Tr.tr("%1% · using %2 W · %3 left").arg(pct).arg(Laptop.powerNow.toFixed(1)).arg(hours(Laptop.powerNow > 0 ? Laptop.energyNow / Laptop.powerNow : 0));
+        if (st === "Not charging")
+            return Tr.tr("%1% · plugged in, held at the charge limit").arg(pct);
+        return Tr.tr("%1% · %2").arg(pct).arg(st === "Full" ? Tr.tr("full") : st);
+    }
+
+    title: Tr.tr("Zenbook")
+
+    Component.onCompleted: Laptop.use()
+    Component.onDestruction: Laptop.release()
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        width: root.cappedWidth
+        spacing: Tokens.spacing.extraSmall / 2
+
+        // The machine at a glance
+        StyledRect {
+            Layout.fillWidth: true
+            Layout.bottomMargin: Tokens.spacing.medium
+            implicitHeight: head.implicitHeight + Tokens.padding.large * 2
+            radius: Tokens.rounding.large
+            color: Colours.tPalette.m3primaryContainer
+
+            RowLayout {
+                id: head
+
+                anchors.fill: parent
+                anchors.margins: Tokens.padding.large
+                spacing: Tokens.spacing.large
+
+                MaterialIcon {
+                    text: "laptop_chromebook"
+                    color: Colours.palette.m3onPrimaryContainer
+                    fontStyle: Tokens.font.icon.extraLarge
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.spacing.extraSmall
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: Laptop.model || Tr.tr("This laptop")
+                        color: Colours.palette.m3onPrimaryContainer
+                        font: Tokens.font.title.large
+                        elide: Text.ElideRight
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: [Laptop.cpu, Gpu.name, Tr.tr("BIOS %1").arg(Laptop.bios)].filter(s => s && !s.endsWith(" ")).join(" · ")
+                        color: Colours.palette.m3onPrimaryContainer
+                        font: Tokens.font.body.small
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: UPower.displayDevice.isLaptopBattery
+                        text: root.batteryLine
+                        color: Colours.palette.m3onPrimaryContainer
+                        font: Tokens.font.body.medium
+                    }
+                }
+            }
+        }
+
+        // --- Performance -----------------------------------------------------
+        SectionHeader {
+            text: Tr.tr("Performance mode")
+        }
+
+        ConnectedRect {
+            Layout.fillWidth: true
+            implicitHeight: modes.implicitHeight + Tokens.padding.medium * 2
+
+            RowLayout {
+                id: modes
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: Tokens.padding.medium
+                spacing: Tokens.spacing.small
+
+                Repeater {
+                    model: [
+                        {
+                            p: PowerProfile.PowerSaver,
+                            icon: "eco",
+                            name: Tr.tr("Whisper"),
+                            what: Tr.tr("Quiet fans, longest battery")
+                        },
+                        {
+                            p: PowerProfile.Balanced,
+                            icon: "balance",
+                            name: Tr.tr("Standard"),
+                            what: Tr.tr("Balanced speed and noise")
+                        },
+                        {
+                            p: PowerProfile.Performance,
+                            icon: "rocket_launch",
+                            name: Tr.tr("Performance"),
+                            what: Tr.tr("Full speed, fans spin up")
+                        }
+                    ].filter(m => m.p !== PowerProfile.Performance || PowerProfiles.hasPerformanceProfile)
+
+                    StyledRect {
+                        id: modeCard
+
+                        required property var modelData
+                        readonly property bool chosen: PowerProfiles.profile === modelData.p
+
+                        Layout.fillWidth: true
+                        implicitHeight: modeCol.implicitHeight + Tokens.padding.medium * 2
+                        radius: Tokens.rounding.medium
+                        color: chosen ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainerHigh
+
+                        StateLayer {
+                            onClicked: PowerProfiles.profile = modeCard.modelData.p
+                        }
+
+                        ColumnLayout {
+                            id: modeCol
+
+                            anchors.fill: parent
+                            anchors.margins: Tokens.padding.medium
+                            spacing: Tokens.spacing.extraSmall
+
+                            MaterialIcon {
+                                text: modeCard.modelData.icon
+                                fill: modeCard.chosen ? 1 : 0
+                                color: modeCard.chosen ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurfaceVariant
+                                fontStyle: Tokens.font.icon.large
+                            }
+
+                            StyledText {
+                                text: modeCard.modelData.name
+                                font: Tokens.font.title.small
+                                color: modeCard.chosen ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: modeCard.modelData.what
+                                font: Tokens.font.body.small
+                                wrapMode: Text.WordWrap
+                                color: Colours.palette.m3onSurfaceVariant
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ToggleRow {
+            text: Tr.tr("Whisper mode on battery")
+            subtext: Tr.tr("Switches to Whisper when you unplug and back to Standard on the charger")
+            checked: GlobalConfig.general.battery.powerSaverOnBattery
+            onToggled: GlobalConfig.general.battery.powerSaverOnBattery = checked
+        }
+
+        InfoRow {
+            icon: "thermostat"
+            label: Tr.tr("Processor temperature")
+            value: Laptop.cpuTemp > 0 ? `${Math.round(Laptop.cpuTemp)} °C` : "—"
+            subtext: Laptop.cpuTemp >= 90 ? Tr.tr("Hot: the processor is slowing itself down") : Laptop.cpuTemp >= 75 ? Tr.tr("Warm") : Tr.tr("Normal")
+        }
+
+        Repeater {
+            model: Laptop.fans
+
+            InfoRow {
+                required property var modelData
+
+                icon: "mode_fan"
+                label: modelData.label === "cpu_fan" ? Tr.tr("Processor fan") : modelData.label === "gpu_fan" ? Tr.tr("Second fan") : modelData.label
+                value: modelData.rpm > 0 ? Tr.tr("%1 RPM").arg(modelData.rpm) : Tr.tr("Off")
+                subtext: modelData.rpm > 0 ? "" : Tr.tr("Silent: passive cooling is enough right now")
+            }
+        }
+
+        // --- Battery ---------------------------------------------------------
+        SectionHeader {
+            visible: Laptop.energyDesign > 0
+            text: Tr.tr("Battery")
+        }
+
+        InfoRow {
+            visible: Laptop.energyDesign > 0
+            icon: Laptop.health >= 0.8 ? "battery_full" : "battery_alert"
+            label: Tr.tr("Battery health")
+            value: `${Math.round(Laptop.health * 100)} %`
+            subtext: Tr.tr("Holds %1 Wh of its original %2 Wh%3").arg(Laptop.energyFull.toFixed(1)).arg(Laptop.energyDesign.toFixed(1)).arg(Laptop.cycles >= 0 ? " · " + (Laptop.cycles === 1 ? Tr.tr("1 charge cycle") : Tr.tr("%1 charge cycles").arg(Laptop.cycles)) : "")
+        }
+
+        InfoRow {
+            visible: Laptop.acOnline
+            icon: "power"
+            label: Tr.tr("Charger")
+            value: Laptop.chargerWatts > 0 ? `${Math.round(Laptop.chargerWatts)} W` : ""
+            subtext: Laptop.chargerWatts > 0 ? Tr.tr("USB-C Power Delivery: what the charger supplies right now") : Tr.tr("Plugged in")
+        }
+
+        SelectRow {
+            visible: Laptop.chargeLimit > 0
+            label: Tr.tr("Battery Care: stop charging at")
+            subtext: root.chargeLimitPending ? Tr.tr("Applying…") : Tr.tr("Kept below full, the battery ages much more slowly. Use 100% before a trip")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("60% · Maximum lifespan")
+                    icon: "battery_charging_60"
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("80% · Balanced (recommended)")
+                    icon: "battery_charging_80"
+                    value: 80
+                },
+                MenuItem {
+                    text: Tr.tr("100% · Full capacity")
+                    icon: "battery_charging_full"
+                    value: 100
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.chargeLimit) ?? null
+            fallbackText: `${Laptop.chargeLimit}%`
+            onSelected: item => root.setChargeLimit(item.value)
+        }
+
+        RowButton {
+            visible: Laptop.chargeLimit > 0 && Laptop.chargeLimit < 100
+            icon: "bolt"
+            text: Tr.tr("Charge to 100% once")
+            subtext: Tr.tr("For a long day away from a charger; the limit returns after the next restart")
+            disabled: root.chargeLimitPending
+            onClicked: {
+                root.chargeLimitPending = true;
+                Admin.run("battery-oneshot", [], Tr.tr("Charge battery to 100% once"), () => {
+                    root.chargeLimitPending = false;
+                    Laptop.refresh();
+                });
+            }
+        }
+
+        // --- Keyboard --------------------------------------------------------
+        SectionHeader {
+            visible: Laptop.kbdMax > 0
+            text: Tr.tr("Keyboard backlight")
+        }
+
+        ConnectedRect {
+            Layout.fillWidth: true
+            visible: Laptop.kbdMax > 0
+            implicitHeight: kbdRow.implicitHeight + Tokens.padding.medium * 2
+
+            RowLayout {
+                id: kbdRow
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Tokens.padding.largeIncreased
+                anchors.rightMargin: Tokens.padding.largeIncreased
+                spacing: Tokens.spacing.small
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Tr.tr("Brightness")
+                    font: Tokens.font.body.large
+                }
+
+                Repeater {
+                    model: [Tr.tr("Off"), Tr.tr("Low"), Tr.tr("Medium"), Tr.tr("High")].slice(0, Laptop.kbdMax + 1)
+
+                    TextButton {
+                        required property string modelData
+                        required property int index
+
+                        text: modelData
+                        isToggle: true
+                        followChecked: true
+                        checked: Laptop.kbdLevel === index
+                        type: TextButton.Tonal
+                        onClicked: Laptop.setKbd(index)
+                    }
+                }
+            }
+        }
+
+        SelectRow {
+            visible: Laptop.kbdMax > 0
+            label: Tr.tr("Turn off when idle")
+            subtext: Tr.tr("The backlight goes out after this long without typing and comes back with the next key")
+            menuItems: kbdItems.instances
+            active: kbdItems.instances.find(i => i.value === (root.kbdTimeoutEntry()?.entry.timeout ?? 0)) ?? null
+            fallbackText: root.secsLabel(root.kbdTimeoutEntry()?.entry.timeout ?? 0)
+            onSelected: item => root.setKbdTimeout(item.value)
+        }
+
+        // --- Display ---------------------------------------------------------
+        SectionHeader {
+            text: Tr.tr("OLED display")
+        }
+
+        ToggleRow {
+            text: Tr.tr("Dynamic refresh rate")
+            subtext: Tr.tr("120 Hz on the charger, 60 Hz on battery: a noticeably longer battery life with little difference in everyday use")
+            checked: Laptop.dynamicRefresh
+            onToggled: Laptop.set("dynamicRefresh", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Auto-hide the taskbar")
+            subtext: Tr.tr("OLED care: no static bar burning into the panel; it shows when the pointer touches the top edge")
+            checked: GlobalConfig.bar.showOnHover && !GlobalConfig.bar.persistent
+            onToggled: {
+                GlobalConfig.bar.persistent = !checked;
+                GlobalConfig.bar.showOnHover = checked;
+            }
+        }
+
+        RowButton {
+            icon: "auto_awesome"
+            text: Tr.tr("Pixel refresh now")
+            subtext: Tr.tr("Turns the panel off so it can even out its pixels (it also does this by itself in standby). Any key or touch brings it back")
+            onClicked: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "disable" })` : "dpms off")
+        }
+
+        NavRow {
+            icon: "monitor"
+            text: Tr.tr("Display settings")
+            subtext: Tr.tr("Resolution, scale, brightness, night light, colour profile")
+            onClicked: root.nState.goTo({
+                page: PageRegistry.find("display"),
+                path: []
+            })
+        }
+
+        // --- Camera & sensors ------------------------------------------------
+        SectionHeader {
+            text: Tr.tr("Camera & sensors")
+        }
+
+        ToggleRow {
+            visible: Laptop.cameraPresent || root.cameraPending
+            text: Tr.tr("Camera")
+            subtext: root.cameraPending ? Tr.tr("Applying…") : Laptop.cameraEnabled ? Tr.tr("The webcam and IR camera are available to apps") : Tr.tr("Off: no app can use the webcam or the IR camera, even after a restart")
+            checked: Laptop.cameraEnabled
+            onToggled: {
+                root.cameraPending = true;
+                Admin.run("camera", [checked ? "on" : "off"], checked ? Tr.tr("Turn the camera on") : Tr.tr("Turn the camera off"), () => {
+                    root.cameraPending = false;
+                    Laptop.refresh();
+                });
+            }
+        }
+
+        NavRow {
+            icon: "face"
+            text: Tr.tr("Face unlock")
+            subtext: Tr.tr("Unlock with the IR camera (howdy), like Windows Hello")
+            onClicked: root.nState.goTo({
+                page: PageRegistry.find("panels"),
+                path: []
+            })
+        }
+
+        InfoRow {
+            icon: Laptop.hasAls ? "light_mode" : "sensors_off"
+            label: Tr.tr("Ambient light sensor")
+            value: Laptop.hasAls && Laptop.lux >= 0 ? `${Math.round(Laptop.lux)} lx` : ""
+            subtext: Laptop.hasAls ? Tr.tr("Working") : Tr.tr("Not available: the sensor hub needs ASUS's signed firmware (intel/ish/ish_lnlm_ef534c00_fb3b8d86.bin)")
+        }
+
+        // --- Firmware --------------------------------------------------------
+        SectionHeader {
+            text: Tr.tr("Firmware")
+        }
+
+        NavRow {
+            icon: "memory"
+            text: Tr.tr("BIOS and firmware updates")
+            subtext: Tr.tr("BIOS %1 · webcam, Secure Boot keys and more through fwupd").arg(Laptop.bios)
+            onClicked: root.nState.goTo({
+                page: PageRegistry.find("recovery"),
+                path: []
+            })
+        }
+
+        // (non-visual)
+        ServiceRef {
+            service: Gpu
+        }
+
+        Variants {
+            id: kbdItems
+
+            model: root.kbdTimeouts
+
+            MenuItem {
+                required property int modelData
+
+                text: root.secsLabel(modelData)
+                value: modelData
+            }
+        }
+    }
+}

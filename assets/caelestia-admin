@@ -231,6 +231,36 @@ def act_battery_oneshot(args):
                 f.write("100\n")
 
 
+CAMERA_IDS = ("3277", "0059")  # the Zenbook S 14's webcam: camera, IR camera and presence sensor
+CAMERA_RULE = "/etc/udev/rules.d/90-caelestia-camera-off.rules"
+
+
+def act_camera(args):
+    """camera on|off: the built-in webcam (with its IR camera) on or off, like
+    Windows' camera switch: the USB device is de-authorised (no app can open it)
+    and a udev rule keeps it off after a restart; on removes the rule."""
+    need(args, 1, "camera on|off")
+    if args[0] not in ("on", "off"):
+        raise Refused("on or off")
+    devs = [d for d in glob.glob("/sys/bus/usb/devices/*")
+            if os.path.exists(os.path.join(d, "idVendor"))
+            and (open(os.path.join(d, "idVendor")).read().strip(), open(os.path.join(d, "idProduct")).read().strip()) == CAMERA_IDS]
+    if not devs and not DRY:
+        raise Refused("the webcam wasn't found")
+    if args[0] == "off":
+        write_file(CAMERA_RULE, "# Caelestia settings: the built-in camera is off (Settings > Zenbook)\n"
+                                f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{CAMERA_IDS[0]}", '
+                                f'ATTR{{idProduct}}=="{CAMERA_IDS[1]}", ATTR{{authorized}}="0"\n')
+    elif os.path.exists(CAMERA_RULE):
+        run("rm", "-f", CAMERA_RULE)
+    for d in devs:
+        path = os.path.join(d, "authorized")
+        print(f"$ write {path} {'1' if args[0] == 'on' else '0'}", flush=True)
+        if not DRY:
+            with open(path, "w") as f:
+                f.write("1" if args[0] == "on" else "0")
+
+
 def act_install(args):
     """install PKG...: from the repositories (never a local file)."""
     run("pacman", "-S", "--needed", "--noconfirm", "--", *check_pkgs(args))
@@ -2159,6 +2189,7 @@ ACTIONS = {
     "battery-limit": act_battery_limit,
     "gpu-xe": act_gpu_xe,
     "battery-oneshot": act_battery_oneshot,
+    "camera": act_camera,
     "install": act_install,
     "upgrade": act_upgrade,
     "remove": act_remove,

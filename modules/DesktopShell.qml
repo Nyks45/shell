@@ -66,6 +66,7 @@ Scope {
     // Daemons
     Shortcuts {}
     BatteryMonitor {}
+    LaptopMonitor {}
     GameMode {}
     LiveWallpaperKeys {}
     IdleInhibit {}
