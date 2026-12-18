@@ -99,7 +99,8 @@ Item {
                 label: Tr.tr("Storage")
                 value: Storage.primaryDisk?.perc ?? Storage.percentage
                 detailIcon: "data_usage"
-                detail: Storage.primaryDisk ? Units.formatKibUsage(Storage.primaryDisk.used, Storage.primaryDisk.total) : ""
+                // Free space: shorter than used / total, and what one wants to know
+                detail: Storage.primaryDisk ? Tr.tr("%1 free").arg(Units.formatBytes(Math.max(0, Storage.primaryDisk.total - Storage.primaryDisk.used) * 1024)) : ""
                 sub: Storage.primaryDisk?.mount ?? ""
                 colour: Colours.palette.m3secondary
             }
@@ -196,8 +197,10 @@ Item {
                 }
             }
 
+            // Never wider than the card: the text shrinks to fit, then elides
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: gauge.width - Tokens.padding.small * 2
                 visible: gauge.detail !== ""
                 spacing: 2
 
@@ -208,9 +211,14 @@ Item {
                 }
 
                 StyledText {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: implicitWidth
                     text: gauge.detail
                     color: Colours.palette.m3onSurfaceVariant
                     font: Tokens.font.label.small
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPointSize: 6
+                    elide: Text.ElideRight
                 }
             }
 

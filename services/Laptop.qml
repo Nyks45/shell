@@ -72,6 +72,9 @@ Singleton {
     // RPM per fan ({label, rpm}), the CPU package temperature (°C)
     property var fans: []
     property real cpuTemp: 0
+    // The GPU and NPU (lnl-pmt-temp: Lunar Lake telemetry as hwmon "lnl_pmt")
+    property real gpuTemp: 0
+    property real npuTemp: 0
     // Battery (Wh, W, %)
     property real energyFull: 0
     property real energyDesign: 0
@@ -233,6 +236,7 @@ for h in /sys/class/hwmon/hwmon*; do
   if [ "$n" = asus ]; then
     for f in $h/fan*_input; do [ -r "$f" ] || continue; l=\${f%_input}_label; echo "fan=$(cat $l 2>/dev/null || basename \${f%_input}):$(cat $f)"; done
   elif [ "$n" = coretemp ]; then echo cputemp=$(cat $h/temp1_input)
+  elif [ "$n" = lnl_pmt ]; then echo gputemp=$(cat $h/temp1_input); echo nputemp=$(cat $h/temp3_input)
   fi
 done
 for b in /sys/class/power_supply/BAT*; do
@@ -290,6 +294,12 @@ done
                         }
                     case "cputemp":
                         root.cpuTemp = n / 1000;
+                        break;
+                    case "gputemp":
+                        root.gpuTemp = n / 1000;
+                        break;
+                    case "nputemp":
+                        root.npuTemp = n / 1000;
                         break;
                     case "efull":
                         root.energyFull = n / 1e6;

@@ -267,6 +267,14 @@ PageBase {
             subtext: Laptop.cpuTemp >= 90 ? Tr.tr("Hot: the processor is slowing itself down") : Laptop.cpuTemp >= 75 ? Tr.tr("Warm") : Tr.tr("Normal")
         }
 
+        InfoRow {
+            visible: Laptop.gpuTemp > 0
+            icon: "developer_board"
+            label: Tr.tr("Graphics temperature")
+            value: `${Math.round(Laptop.gpuTemp)} °C`
+            subtext: Laptop.npuTemp > 0 ? Tr.tr("Arc 140V · the NPU (AI engine) %1 °C").arg(Math.round(Laptop.npuTemp)) : Tr.tr("Arc 140V")
+        }
+
         Repeater {
             model: Laptop.fans
 
