@@ -221,7 +221,7 @@ Scope {
     IdleMonitor {
         id: leaveIdle
 
-        enabled: Laptop.presenceLock
+        enabled: Laptop.presenceLock || Laptop.presenceAwayOff
         timeout: Math.max(10, Laptop.presenceLockDelay)
         respectInhibitors: true
     }
@@ -239,12 +239,26 @@ Scope {
         if (here) {
             awayLong.stop();
             awayLong.expired = false;
-            // Wake the screen when the user comes back (to the lock screen)
-            if (Laptop.presenceWake && screenOff)
+            // Wake the screen when the user comes back (to the lock screen),
+            // always when it went off because they left
+            if (screenOff && (Laptop.presenceWake || awayOff)) {
                 dpms(true);
-        } else if (Laptop.presenceLock) {
+                screenOff = false;
+            }
+            awayOff = false;
+        } else if (Laptop.presenceLock || Laptop.presenceAwayOff) {
             awayLong.restart();
         }
+    }
+
+    // Screen off without locking once away (any key or the mouse wakes it too)
+    property bool awayOff
+    readonly property bool shouldScreenOff: Laptop.presenceAwayOff && !Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !screenOff && !locked
+
+    onShouldScreenOffChanged: if (shouldScreenOff) {
+        dpms(false);
+        screenOff = true;
+        awayOff = true;
     }
 
     readonly property bool shouldLock: Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !locked
@@ -265,8 +279,10 @@ Scope {
         enabled: Laptop.presenceWake || Laptop.presenceDim
         timeout: 10
         respectInhibitors: false
-        onIsIdleChanged: if (!isIdle)
-            root.screenOff = false
+        onIsIdleChanged: if (!isIdle) {
+            root.screenOff = false;
+            root.awayOff = false;
+        }
     }
 
     // While away and idle, notice the idle timeouts turning the screen off
@@ -292,6 +308,7 @@ Scope {
 
     // --- Dim while looking away -----------------------------------------------
     property bool dimmed
+    property bool dimOff  // "dimmed" all the way: the screen off
     property real dimRestore: NaN
     readonly property bool playing: Players.list.some(p => p.isPlaying)
     readonly property bool shouldDim: Laptop.presenceDim && here && !facing && shortIdle.isIdle && !playing && !locked && !screenOff && panel !== null
@@ -300,11 +317,21 @@ Scope {
         if (shouldDim && !dimmed) {
             dimRestore = panel.brightness;
             dimmed = true;
-            fadeTo(Math.max(0.03, dimRestore * 0.35));
+            if (Laptop.presenceDimAmount >= 1) {
+                // a key, the mouse or looking back turns it on again
+                dimOff = true;
+                dpms(false);
+            } else {
+                fadeTo(Math.max(0.01, dimRestore * (1 - Laptop.presenceDimAmount)));
+            }
         } else if (!shouldDim && dimmed) {
             dimmed = false;
-            if (Number.isFinite(dimRestore))
+            if (dimOff) {
+                dimOff = false;
+                dpms(true);
+            } else if (Number.isFinite(dimRestore)) {
                 fadeTo(dimRestore);
+            }
             dimRestore = NaN;
         }
     }

@@ -33,6 +33,10 @@ Singleton {
     readonly property int presenceLockDelay: saved.presenceLockDelay ?? 60
     readonly property bool presenceWake: saved.presenceWake ?? false
     readonly property bool presenceDim: saved.presenceDim ?? false
+    // How much looking away lowers the brightness: a fraction, 1 = screen off
+    readonly property real presenceDimAmount: saved.presenceDimAmount ?? 0.65
+    // Screen off (no lock) once away, on again when back
+    readonly property bool presenceAwayOff: saved.presenceAwayOff ?? false
 
     function set(key: string, value: var): void {
         const next = Object.assign({}, saved);
@@ -90,7 +94,7 @@ Singleton {
     property bool attention
     property int distance: -1
     readonly property bool presenceRunning: presenceProc.running
-    readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceWake || presenceDim || active)
+    readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceAwayOff || presenceWake || presenceDim || active)
 
     function probePresence(): void {
         if (!presenceProbe.running)

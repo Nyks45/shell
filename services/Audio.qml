@@ -8,6 +8,7 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
+import qs.components.misc
 
 Singleton {
     id: root
@@ -69,7 +70,29 @@ Singleton {
     readonly property alias cava: cava
     readonly property alias beatTracker: beatTracker
 
+    // The OSD shows only for the user's own changes: the volume keys (Hyprland
+    // runs wpctl and tells us through caelestia:volumeKey) and the shell's own
+    // controls; not apps, a new output or a headset plugged in
+    property real userChangeAt: 0
+
+    function noteUserChange(): void {
+        userChangeAt = Date.now();
+    }
+
+    function userChanged(): bool {
+        return Date.now() - userChangeAt < 1500;
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "volumeKey"
+        description: "A volume or mute key was pressed (shows the OSD)"
+        onPressed: root.noteUserChange()
+    }
+
     function setVolume(newVolume: real): void {
+        noteUserChange();
         if (sink?.ready && sink?.audio) {
             sink.audio.muted = false;
             sink.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
@@ -85,6 +108,7 @@ Singleton {
     }
 
     function setSourceVolume(newVolume: real): void {
+        noteUserChange();
         if (source?.ready && source?.audio) {
             source.audio.muted = false;
             source.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));

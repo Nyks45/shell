@@ -74,24 +74,30 @@ Item {
         target: root.shouldBeActive ? 1 : 0
     }
 
+    // Only the user's own changes open it (keys, the shell's controls; hovering
+    // opens it elsewhere): not automatic brightness, dimming, apps or devices
     Connections {
         function onMutedChanged(): void {
-            root.show();
+            if (Audio.userChanged())
+                root.show();
             root.muted = Audio.muted;
         }
 
         function onVolumeChanged(): void {
-            root.show();
+            if (Audio.userChanged())
+                root.show();
             root.volume = Audio.volume;
         }
 
         function onSourceMutedChanged(): void {
-            root.show();
+            if (Audio.userChanged())
+                root.show();
             root.sourceMuted = Audio.sourceMuted;
         }
 
         function onSourceVolumeChanged(): void {
-            root.show();
+            if (Audio.userChanged())
+                root.show();
             root.sourceVolume = Audio.sourceVolume;
         }
 
@@ -100,8 +106,11 @@ Item {
 
     Connections {
         function onBrightnessChanged(): void {
-            root.show();
             root.brightness = root.monitor?.brightness ?? 0;
+        }
+
+        function onUserAdjusted(): void {
+            root.show();
         }
 
         target: root.monitor

@@ -520,9 +520,18 @@ PageBase {
             onToggled: Laptop.set("presenceLock", checked)
         }
 
+        ToggleRow {
+            visible: Laptop.presenceAvailable && !Laptop.presenceLock
+            enabled: Laptop.presenceAccess
+            text: Tr.tr("Turn the screen off when I leave")
+            subtext: Tr.tr("Without locking; it comes back on when you return, or with any key or the mouse")
+            checked: Laptop.presenceAwayOff
+            onToggled: Laptop.set("presenceAwayOff", checked)
+        }
+
         SelectRow {
-            visible: Laptop.presenceAvailable && Laptop.presenceLock
-            label: Tr.tr("Lock after I've been away for")
+            visible: Laptop.presenceAvailable && (Laptop.presenceLock || Laptop.presenceAwayOff)
+            label: Laptop.presenceLock ? Tr.tr("Lock after I've been away for") : Tr.tr("Screen off after I've been away for")
             menuItems: [
                 MenuItem {
                     text: root.secsLabel(30)
@@ -559,9 +568,35 @@ PageBase {
             visible: Laptop.presenceAvailable
             enabled: Laptop.presenceAccess
             text: Tr.tr("Dim when I look away")
-            subtext: Tr.tr("Lowers the brightness while you look elsewhere and restores it when you look back; saves battery and OLED wear. Not while media plays")
+            subtext: Tr.tr("While you look elsewhere; back as you look at it again, or with any key or the mouse. Saves battery and OLED wear. Not while media plays")
             checked: Laptop.presenceDim
             onToggled: Laptop.set("presenceDim", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.presenceAvailable && Laptop.presenceDim
+            label: Tr.tr("When I look away")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Dim by half")
+                    value: 0.5
+                },
+                MenuItem {
+                    text: Tr.tr("Dim by two thirds")
+                    value: 0.65
+                },
+                MenuItem {
+                    text: Tr.tr("Dim by 85%")
+                    value: 0.85
+                },
+                MenuItem {
+                    text: Tr.tr("Turn the screen off")
+                    value: 1
+                }
+            ]
+            active: menuItems.find(i => Math.abs(i.value - Laptop.presenceDimAmount) < 0.001) ?? null
+            fallbackText: Tr.tr("Dim by %1%").arg(Math.round(Laptop.presenceDimAmount * 100))
+            onSelected: item => Laptop.set("presenceDimAmount", item.value)
         }
 
         // --- Firmware --------------------------------------------------------
