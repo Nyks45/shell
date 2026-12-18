@@ -20,6 +20,7 @@ import os
 import pty
 import pwd
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -150,6 +151,83 @@ def act_power_key(args):
         raise Refused(f"unknown power key action {args[0]!r}")
     write_file("/etc/systemd/logind.conf.d/10-power-key.conf", f"[Login]\nHandlePowerKey={args[0]}\n")
     run("systemctl", "kill", "-s", "HUP", "systemd-logind")
+
+
+LID_SWITCH_KEYS = {"undocked": "HandleLidSwitch", "docked": "HandleLidSwitchDocked"}
+LID_SWITCH_ACTIONS = {"suspend", "lock", "ignore"}
+
+
+def act_lid_switch(args):
+    """lid-switch CONDITION ACTION: what logind does when the laptop lid closes."""
+    need(args, 2, "lid-switch undocked|docked suspend|lock|ignore")
+    condition, action = args
+    if condition not in LID_SWITCH_KEYS or action not in LID_SWITCH_ACTIONS:
+        raise Refused("unknown lid switch condition or action")
+    key = LID_SWITCH_KEYS[condition]
+    write_file(f"/etc/systemd/logind.conf.d/90-caelestia-lid-{condition}.conf", f"[Login]\n{key}={action}\n")
+    run("systemctl", "kill", "-s", "HUP", "systemd-logind")
+
+
+BATTERY_LIMITS = {"60", "80", "100"}
+
+
+def _battery_threshold_paths():
+    base = "/sys/class/power_supply"
+    if not os.path.isdir(base):
+        return []
+    paths = []
+    for name in sorted(os.listdir(base)):
+        if not name.startswith("BAT"):
+            continue
+        p = os.path.join(base, name, "charge_control_end_threshold")
+        if os.path.exists(p):
+            paths.append(p)
+    return paths
+
+
+def act_battery_limit(args):
+    """battery-limit PCT: set persistent battery charge limit (60, 80, or 100)."""
+    need(args, 1, "battery-limit 60|80|100")
+    pct = args[0]
+    if pct not in BATTERY_LIMITS:
+        raise Refused(f"unsupported battery charge limit {pct!r}")
+    paths = _battery_threshold_paths()
+    if not paths and not DRY:
+        raise Refused("no battery charge_control_end_threshold interface found")
+    for p in paths:
+        print(f"$ write {p} = {pct}", flush=True)
+        if not DRY:
+            with open(p, "w") as f:
+                f.write(f"{pct}\n")
+    rule = (
+        "# Managed by Caelestia Settings > Power & sleep (ASUS / Linux Battery Care)\n"
+        f'ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", ATTR{{charge_control_end_threshold}}="{pct}"\n'
+    )
+    write_file("/etc/udev/rules.d/90-caelestia-battery-limit.rules", rule)
+    if shutil.which("asusctl"):
+        run("asusctl", "battery", "limit", pct, check=False)
+
+
+def act_battery_oneshot(args):
+    """battery-oneshot: allow a one-time 100% charge without changing the saved limit."""
+    need(args, 0, "battery-oneshot")
+    if shutil.which("asusctl"):
+        proc = subprocess.run(["asusctl", "battery", "oneshot"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if not DRY else None
+        if DRY:
+            print("$ asusctl battery oneshot", flush=True)
+            return
+        if proc.stdout:
+            print(proc.stdout, end="" if proc.stdout.endswith("\n") else "\n", flush=True)
+        if proc.returncode == 0:
+            return
+    paths = _battery_threshold_paths()
+    if not paths and not DRY:
+        raise Refused("no battery charge_control_end_threshold interface found")
+    for p in paths:
+        print(f"$ write {p} = 100", flush=True)
+        if not DRY:
+            with open(p, "w") as f:
+                f.write("100\n")
 
 
 def act_install(args):
@@ -2083,6 +2161,9 @@ def act_vpn_tailscale_operator(args):
 
 ACTIONS = {
     "power-key": act_power_key,
+    "lid-switch": act_lid_switch,
+    "battery-limit": act_battery_limit,
+    "battery-oneshot": act_battery_oneshot,
     "install": act_install,
     "upgrade": act_upgrade,
     "remove": act_remove,

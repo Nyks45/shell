@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.controls
@@ -36,6 +37,45 @@ PageBase {
     // A command list for the sleep action. (A JS array would arrive as a
     // generic list, which the option's string-or-string-list type drops.)
     readonly property list<string> suspendAction: ["suspend"]
+
+    readonly property bool laptopBattery: UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery && UPower.displayDevice.isPresent
+    property string lidUndocked
+    property string lidDocked
+    property bool lidPending
+
+    function setLidAction(condition: string, action: string): void {
+        if (lidPending)
+            return;
+        lidPending = true;
+        Admin.run("lid-switch", [condition, action], Tr.tr("Set what happens when the laptop lid closes"), () => {
+            lidPending = false;
+            lidProc.running = true;
+        });
+    }
+
+    property bool hasChargeLimit
+    property int chargeLimit: 0
+    property bool chargeLimitPending
+
+    function setChargeLimit(pct: int): void {
+        if (chargeLimitPending)
+            return;
+        chargeLimitPending = true;
+        Admin.run("battery-limit", [String(pct)], Tr.tr("Set battery charge limit"), () => {
+            chargeLimitPending = false;
+            chargeLimitProc.running = true;
+        });
+    }
+
+    function requestOneShotCharge(): void {
+        if (chargeLimitPending)
+            return;
+        chargeLimitPending = true;
+        Admin.run("battery-oneshot", [], Tr.tr("Charge battery to 100% once"), () => {
+            chargeLimitPending = false;
+            chargeLimitProc.running = true;
+        });
+    }
 
     // Minutes; 0 = never
     readonly property list<int> minutes: [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -270,6 +310,153 @@ PageBase {
             ]
             active: menuItems.find(i => i.value === root.powerKey) ?? null
             onSelected: item => root.setPowerKey(item.value)
+        }
+
+        SectionHeader {
+            visible: root.laptopBattery
+            text: Tr.tr("Laptop & OLED power")
+        }
+
+        ToggleRow {
+            visible: root.laptopBattery
+            text: Tr.tr("Switch to Power saver on battery")
+            subtext: Tr.tr("Automatically use Power saver when unplugged and Balanced on AC")
+            checked: GlobalConfig.general.battery.powerSaverOnBattery
+            onToggled: GlobalConfig.general.battery.powerSaverOnBattery = checked
+        }
+
+        ToggleRow {
+            visible: root.laptopBattery
+            text: Tr.tr("Pause live wallpaper on battery")
+            subtext: Tr.tr("Pauses animated wallpapers while unplugged to save battery and keep the OLED cool")
+            checked: GlobalConfig.general.battery.pauseLiveWallpaperOnBattery
+            onToggled: GlobalConfig.general.battery.pauseLiveWallpaperOnBattery = checked
+        }
+
+        SelectRow {
+            visible: root.laptopBattery
+            label: Tr.tr("When the lid is closed")
+            subtext: root.lidPending ? Tr.tr("Applying…") : Tr.tr("Action when running on the built-in display")
+            menuOnTop: true
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Sleep")
+                    icon: "bedtime"
+                    value: "suspend"
+                },
+                MenuItem {
+                    text: Tr.tr("Lock")
+                    icon: "lock"
+                    value: "lock"
+                },
+                MenuItem {
+                    text: Tr.tr("Do nothing")
+                    icon: "block"
+                    value: "ignore"
+                }
+            ]
+            active: menuItems.find(i => i.value === root.lidUndocked) ?? null
+            onSelected: item => root.setLidAction("undocked", item.value)
+        }
+
+        SelectRow {
+            visible: root.laptopBattery
+            label: Tr.tr("When the lid is closed (docked)")
+            subtext: root.lidPending ? Tr.tr("Applying…") : Tr.tr("Action when an external monitor is connected")
+            menuOnTop: true
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Sleep")
+                    icon: "bedtime"
+                    value: "suspend"
+                },
+                MenuItem {
+                    text: Tr.tr("Lock")
+                    icon: "lock"
+                    value: "lock"
+                },
+                MenuItem {
+                    text: Tr.tr("Do nothing")
+                    icon: "block"
+                    value: "ignore"
+                }
+            ]
+            active: menuItems.find(i => i.value === root.lidDocked) ?? null
+            onSelected: item => root.setLidAction("docked", item.value)
+        }
+
+        SectionHeader {
+            visible: root.hasChargeLimit
+            text: Tr.tr("Battery care")
+        }
+
+        SelectRow {
+            visible: root.hasChargeLimit
+            label: Tr.tr("Maximum battery charge")
+            subtext: root.chargeLimitPending ? Tr.tr("Applying…") : Tr.tr("Stops charging early to extend long-term battery health (ASUS Battery Care)")
+            menuOnTop: true
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("60% — Maximum lifespan")
+                    icon: "battery_charging_60"
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("80% — Balanced (Recommended)")
+                    icon: "battery_charging_80"
+                    value: 80
+                },
+                MenuItem {
+                    text: Tr.tr("100% — Full capacity")
+                    icon: "battery_charging_full"
+                    value: 100
+                }
+            ]
+            active: menuItems.find(i => i.value === root.chargeLimit) ?? null
+            fallbackText: root.chargeLimit > 0 ? `${root.chargeLimit}%` : ""
+            onSelected: item => root.setChargeLimit(item.value)
+        }
+
+        RowButton {
+            visible: root.hasChargeLimit && root.chargeLimit > 0 && root.chargeLimit < 100
+            icon: "bolt"
+            text: Tr.tr("Charge to 100% once")
+            subtext: Tr.tr("Temporarily lift the charge cap for travel; your saved limit returns on next reboot")
+            disabled: root.chargeLimitPending
+            onClicked: root.requestOneShotCharge()
+        }
+
+        Process {
+            id: lidProc
+
+            running: true
+            command: ["sh", "-c", "busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch HandleLidSwitchDocked"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const m = Strings.allMatches(text, /"([^"]+)"/g).map(x => x[1]);
+                    if (m.length >= 1)
+                        root.lidUndocked = m[0];
+                    if (m.length >= 2)
+                        root.lidDocked = m[1];
+                    root.lidPending = false;
+                }
+            }
+        }
+
+        Process {
+            id: chargeLimitProc
+
+            running: true
+            command: ["sh", "-c", "for f in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -r \"$f\" ] && cat \"$f\" && exit 0; done"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const n = parseInt(text.trim(), 10);
+                    root.hasChargeLimit = Number.isFinite(n) && n > 0;
+                    if (root.hasChargeLimit)
+                        root.chargeLimit = n;
+                    root.chargeLimitPending = false;
+                }
+            }
         }
 
         Process {

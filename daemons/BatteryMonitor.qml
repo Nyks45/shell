@@ -5,12 +5,62 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
+import qs.services
 
 Scope {
     id: root
 
     readonly property list<var> warnLevels: [...GlobalConfig.general.battery.warnLevels.values].sort((a, b) => a.level - b.level)
     property real lastPercentage: 100
+    property bool pausedLiveByBattery: false
+
+    readonly property string automaticPowerMode: {
+        const battery = UPower.displayDevice;
+        if (!GlobalConfig.general.battery.powerSaverOnBattery || !battery.ready || !battery.isLaptopBattery || !battery.isPresent)
+            return "";
+        return UPower.onBattery ? "battery" : "pluggedIn";
+    }
+
+    onAutomaticPowerModeChanged: {
+        if (automaticPowerMode !== "")
+            PowerProfiles.profile = automaticPowerMode === "battery" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
+    }
+
+    readonly property string automaticWallpaperMode: {
+        const battery = UPower.displayDevice;
+        if (!GlobalConfig.general.battery.pauseLiveWallpaperOnBattery || !battery.ready || !battery.isLaptopBattery || !battery.isPresent)
+            return "off";
+        return UPower.onBattery ? "battery" : "pluggedIn";
+    }
+
+    function syncLiveWallpaperPower(): void {
+        if (automaticWallpaperMode === "battery") {
+            if (LiveWallpaper.running && !LiveWallpaper.paused) {
+                pausedLiveByBattery = true;
+                LiveWallpaper.togglePause();
+            }
+        } else if (pausedLiveByBattery) {
+            pausedLiveByBattery = false;
+            if (LiveWallpaper.paused)
+                LiveWallpaper.togglePause();
+        }
+    }
+
+    onAutomaticWallpaperModeChanged: syncLiveWallpaperPower()
+
+    Connections {
+        function onRunningChanged(): void {
+            if (LiveWallpaper.running && root.automaticWallpaperMode === "battery" && !LiveWallpaper.paused)
+                root.syncLiveWallpaperPower();
+        }
+
+        function onPausedChanged(): void {
+            if (!LiveWallpaper.paused)
+                root.pausedLiveByBattery = false;
+        }
+
+        target: LiveWallpaper
+    }
 
     function handleBatteryWarnings(): void {
         const p = UPower.displayDevice.percentage * 100;

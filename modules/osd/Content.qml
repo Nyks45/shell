@@ -122,7 +122,7 @@ Item {
 
             // Microphone volume
             WrappedLoader {
-                shouldBeActive: Config.osd.enableMicrophone && !Config.osd.enableBrightness
+                shouldBeActive: Config.osd.enableMicrophone && !(Config.osd.enableBrightness && (root.monitor?.available ?? false))
 
                 sourceComponent: CustomMouseArea {
                     function onWheel(event: WheelEvent) {
@@ -148,7 +148,7 @@ Item {
 
             // Brightness
             WrappedLoader {
-                shouldBeActive: Config.osd.enableBrightness
+                shouldBeActive: Config.osd.enableBrightness && (root.monitor?.available ?? false)
 
                 sourceComponent: CustomMouseArea {
                     function onWheel(event: WheelEvent) {
@@ -191,7 +191,7 @@ Item {
     component WrappedLoader: Loader {
         required property bool shouldBeActive
 
-        asynchronous: true
+        asynchronous: false
         Layout.preferredHeight: shouldBeActive ? Tokens.sizes.osd.sliderHeight : 0
         opacity: shouldBeActive ? 1 : 0
         active: opacity > 0

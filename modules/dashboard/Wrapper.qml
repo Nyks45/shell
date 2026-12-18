@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell.Services.UPower
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.services
 
@@ -149,7 +151,10 @@ Item {
         function onUtilitiesChanged(): void {
             if (root.screenState.utilities) {
                 root.screenState.utilities = false;
-                root.openPage("quick");
+                if (root.shouldBeActive && root.pages[root.screenState.dashboardTab]?.key === "quick")
+                    root.screenState.dashboard = false;
+                else
+                    root.openPage("quick");
             }
         }
 
@@ -284,9 +289,8 @@ Item {
         }
     }
 
-    // The settings: a small tab hanging under the pill's clock (a gear and an arrow down), shown
-    // with the pill; a click grows the island into the settings
-    StyledRect {
+    // The settings & laptop battery pill hanging under the clock
+    Row {
         id: settingsTab
 
         readonly property real showT: Math.max(0, Math.min(1, root.peek)) * Math.max(0, 1 - root.morph * 8)
@@ -294,50 +298,109 @@ Item {
         anchors.top: parent.bottom
         anchors.topMargin: 4
         anchors.horizontalCenter: parent.horizontalCenter
-        implicitWidth: tabRow.implicitWidth + Tokens.padding.medium * 2
-        implicitHeight: tabRow.implicitHeight + 6
-        radius: height / 2
-        color: tabLayer.containsMouse ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surface, 0.6)
-        border.width: 1
-        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
+        spacing: Tokens.spacing.small
         visible: showT > 0.01
         opacity: showT
         transform: Translate {
             y: -8 * (1 - settingsTab.showT)
         }
 
-        Behavior on color {
-            CAnim {}
-        }
+        StatusBubble {
+            id: battery
 
-        StateLayer {
-            id: tabLayer
+            readonly property UPowerDevice device: UPower.displayDevice
+            readonly property int level: Math.round(device.percentage * 100)
+            readonly property bool charging: device.state === UPowerDeviceState.Charging
+            readonly property bool low: device.state === UPowerDeviceState.Discharging && level <= 15
+            readonly property color foreground: low ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
 
-            radius: settingsTab.height / 2
-            color: Colours.palette.m3onPrimaryContainer
-            onClicked: root.openPage("settings")
-        }
+            anchors.verticalCenter: parent.verticalCenter
+            visible: device.ready && device.isLaptopBattery && device.isPresent
+            implicitWidth: batteryRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: gear.implicitHeight
+            Accessible.role: Accessible.Button
+            Accessible.name: Tr.tr("Battery %1%. Open Power & sleep").arg(level)
+            Accessible.onPressAction: openPowerSettings()
 
-        Row {
-            id: tabRow
-
-            anchors.centerIn: parent
-            spacing: 2
-
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "settings"
-                color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
-                fontStyle: Tokens.font.icon.small
+            function openPowerSettings(): void {
+                root.screenState.dashboardSettingsPage = "power";
+                root.openPage("settings");
             }
 
-            MaterialIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "keyboard_arrow_down"
-                color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
-                fontStyle: Tokens.font.icon.small
+            StateLayer {
+                radius: battery.radius
+                onClicked: battery.openPowerSettings()
+            }
+
+            Row {
+                id: batteryRow
+
+                anchors.centerIn: parent
+                spacing: 3
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: battery.charging ? "battery_charging_full" : battery.low ? "battery_alert" : "battery_full"
+                    color: battery.foreground
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: `${battery.level}%`
+                    font: Tokens.font.label.small
+                    color: battery.foreground
+                }
             }
         }
+
+        StatusBubble {
+            id: gear
+
+            implicitWidth: tabRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: tabRow.implicitHeight + 6
+            color: tabLayer.containsMouse ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surface, 0.6)
+
+            Behavior on color {
+                CAnim {}
+            }
+
+            StateLayer {
+                id: tabLayer
+
+                radius: gear.height / 2
+                color: Colours.palette.m3onPrimaryContainer
+                onClicked: root.openPage("settings")
+            }
+
+            Row {
+                id: tabRow
+
+                anchors.centerIn: parent
+                spacing: 2
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "settings"
+                    color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "keyboard_arrow_down"
+                    color: tabLayer.containsMouse ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.small
+                }
+            }
+        }
+    }
+
+    component StatusBubble: StyledRect {
+        radius: height / 2
+        color: Qt.alpha(Colours.palette.m3surface, 0.6)
+        border.width: 1
+        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.4)
     }
 
     component PillButton: StyledRect {
