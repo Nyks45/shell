@@ -621,13 +621,29 @@ pub async fn run_api_server(listener: TcpListener, state: SharedState) {
     }
 }
 
+/// Keeps the block lists at most a day old. Checked by the files' age once an hour: a 24 h
+/// interval timer stops while the laptop sleeps and restarts with every boot, so it rarely
+/// fired, and a fresh setup (no files yet) blocked nothing until it did.
 pub async fn run_periodic_filter_refresh(state: SharedState) {
-    let mut interval = tokio::time::interval(std::time::Duration::from_secs(24 * 3600));
-    interval.tick().await; // skip initial immediate tick (files were loaded on startup)
     loop {
-        interval.tick().await;
-        let _ = download_filters(&state, None).await;
+        if filters_stale(&state) {
+            let _ = download_filters(&state, None).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
     }
+}
+
+fn filters_stale(state: &SharedState) -> bool {
+    const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    let ids: Vec<u32> = {
+        let cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
+        cfg.filters.iter().filter(|f| f.enabled).map(|f| f.id).collect()
+    };
+    ids.iter().any(|&id| {
+        std::fs::metadata(crate::config::filter_file_path(&state.data_dir, id))
+            .and_then(|m| m.modified())
+            .map_or(true, |t| t.elapsed().map_or(false, |age| age > MAX_AGE))
+    })
 }
 
 pub fn ensure_initial_rules_counts(cfg: &mut DnsdConfig, data_dir: &std::path::Path) -> (FilterEngine, bool) {
