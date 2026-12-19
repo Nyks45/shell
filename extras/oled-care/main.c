@@ -113,6 +113,7 @@ static struct zwlr_layer_surface_v1* g_layer_surface = NULL;
 static int32_t g_logical_w = 0;
 static int32_t g_logical_h = 0;
 static bool g_configured = false;
+static bool g_configuring = false;
 static bool g_overlay_mapped = false;
 static bool g_frame_pending = false;
 static double g_frame_pending_since = 0.0;
@@ -424,7 +425,7 @@ static void refresh_monitor_pos(void) {
 }
 
 static bool poll_cursor_pos(double now) {
-    if (!g_configured || g_logical_w <= 0 || g_logical_h <= 0 || g_gw <= 0 || g_gh <= 0)
+    if (g_logical_w <= 0 || g_logical_h <= 0 || g_gw <= 0 || g_gh <= 0)
         return false;
     char* resp = hypr_query("cursorpos", 128);
     if (!resp)
@@ -575,13 +576,8 @@ static void ls_configure(void* data, struct zwlr_layer_surface_v1* ls, uint32_t 
         if (changed)
             refresh_monitor_pos();
     }
-    if (!g_configured) {
-        g_configured = true;
-        // Start unmapped (NULL buffer) so zero GPU work happens until something actually dims.
-        wl_surface_attach(g_surface, NULL, 0, 0);
-        wl_surface_commit(g_surface);
-        g_overlay_mapped = false;
-    }
+    g_configured = true;
+    g_configuring = false;
 }
 
 static void ls_closed(void* data, struct zwlr_layer_surface_v1* ls) {
@@ -634,14 +630,30 @@ static const struct wl_callback_listener frame_listener = {
     .done = on_frame_done,
 };
 
-static bool setup_overlay(void) {
-    g_surface = wl_compositor_create_surface(g_compositor);
-    if (!g_surface)
-        return false;
+static void request_layer_configure(void) {
+    if (!g_surface || !g_layer_surface || g_configuring || g_configured)
+        return;
     // Empty input region: 100% click-through.
     struct wl_region* empty = wl_compositor_create_region(g_compositor);
     wl_surface_set_input_region(g_surface, empty);
     wl_region_destroy(empty);
+
+    zwlr_layer_surface_v1_set_anchor(g_layer_surface,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(g_layer_surface, -1);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(g_layer_surface, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    zwlr_layer_surface_v1_set_size(g_layer_surface, 0, 0);
+    // Bufferless commit: per wlr-layer-shell-unstable-v1, required before mapping or re-mapping.
+    wl_surface_commit(g_surface);
+    wl_display_flush(g_display);
+    g_configuring = true;
+}
+
+static bool setup_overlay(void) {
+    g_surface = wl_compositor_create_surface(g_compositor);
+    if (!g_surface)
+        return false;
 
     g_viewport = wp_viewporter_get_viewport(g_viewporter, g_surface);
     if (!g_viewport)
@@ -652,13 +664,7 @@ static bool setup_overlay(void) {
     if (!g_layer_surface)
         return false;
     zwlr_layer_surface_v1_add_listener(g_layer_surface, &ls_listener, NULL);
-    zwlr_layer_surface_v1_set_anchor(g_layer_surface,
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-    zwlr_layer_surface_v1_set_exclusive_zone(g_layer_surface, -1);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(g_layer_surface, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
-    zwlr_layer_surface_v1_set_size(g_layer_surface, 0, 0);
-    wl_surface_commit(g_surface);
+    request_layer_configure();
 
     while (g_running && !g_configured) {
         if (wl_display_dispatch(g_display) < 0)
@@ -667,11 +673,15 @@ static bool setup_overlay(void) {
     return g_configured;
 }
 
-static void detach_overlay(void) {
+static void unmap_overlay_surface(void) {
     if (g_surface && g_overlay_mapped) {
+        // Per wlr-layer-shell-unstable-v1, attaching NULL unmaps and returns the surface
+        // to its unconfigured state until a bufferless commit + configure + ack completes.
         wl_surface_attach(g_surface, NULL, 0, 0);
         wl_surface_commit(g_surface);
         wl_display_flush(g_display);
+        g_configured = false;
+        g_configuring = false;
     }
     g_overlay_mapped = false;
     g_frame_pending = false;
@@ -682,10 +692,14 @@ static void detach_overlay(void) {
         memset(g_applied_alpha, 0, (size_t)g_on);
     if (g_pending_alpha && g_on > 0)
         memset(g_pending_alpha, 0, (size_t)g_on);
-    if (g_display_mat && g_gn > 0)
-        memset(g_display_mat, 0, (size_t)g_gn * sizeof(float));
     if (g_rendered_mat && g_gn > 0)
         memset(g_rendered_mat, 0, (size_t)g_gn * sizeof(float));
+}
+
+static void detach_overlay(void) {
+    unmap_overlay_surface();
+    if (g_display_mat && g_gn > 0)
+        memset(g_display_mat, 0, (size_t)g_gn * sizeof(float));
 }
 
 // --- One-shot ext_image_copy_capture_v1 ---
@@ -1425,7 +1439,7 @@ static inline float sample_display_mat(int gx, int gy, int sx, int sy) {
 
 static bool step_overlay(double now, bool* fast_anim) {
     *fast_anim = false;
-    if (!g_configured || g_gn == 0 || g_on == 0)
+    if (g_gn == 0 || g_on == 0)
         return false;
 
     if (g_frame_pending) {
@@ -1499,20 +1513,7 @@ static bool step_overlay(double now, bool* fast_anim) {
 
     if (max_a < UNMAP_EPS) {
         if (g_overlay_mapped) {
-            wl_surface_attach(g_surface, NULL, 0, 0);
-            wl_surface_commit(g_surface);
-            wl_display_flush(g_display);
-            g_overlay_mapped = false;
-            g_frame_pending = false;
-            g_prev_dmg_valid = false;
-            g_pending_dmg_valid = false;
-            g_applied_dmg_valid = false;
-            if (g_applied_alpha && g_on > 0)
-                memset(g_applied_alpha, 0, (size_t)g_on);
-            if (g_pending_alpha && g_on > 0)
-                memset(g_pending_alpha, 0, (size_t)g_on);
-            if (g_rendered_mat && g_gn > 0)
-                memset(g_rendered_mat, 0, (size_t)g_gn * sizeof(float));
+            unmap_overlay_surface();
             if (g_verbose)
                 fprintf(stderr, "[oled-care] overlay unmapped\n");
         }
@@ -1524,6 +1525,13 @@ static bool step_overlay(double now, bool* fast_anim) {
 
     if (!dirty && g_overlay_mapped)
         return animating;
+
+    if (!g_configured) {
+        if (!g_configuring)
+            request_layer_configure();
+        *fast_anim = true;
+        return true;
+    }
 
     struct shm_buf* buf = !g_ov_buf[0].busy ? &g_ov_buf[0] : (!g_ov_buf[1].busy ? &g_ov_buf[1] : NULL);
     if (!buf) {
@@ -1594,17 +1602,10 @@ static bool step_overlay(double now, bool* fast_anim) {
         buf->prev_dmg_valid = false;
         g_pending_dmg_valid = false;
         if (g_overlay_mapped) {
-            wl_surface_attach(g_surface, NULL, 0, 0);
-            wl_surface_commit(g_surface);
-            wl_display_flush(g_display);
-            g_overlay_mapped = false;
-            g_frame_pending = false;
-            g_applied_dmg_valid = false;
-            memset(g_applied_alpha, 0, (size_t)g_on);
+            unmap_overlay_surface();
             if (g_verbose)
                 fprintf(stderr, "[oled-care] overlay detached (luminance gate empty)\n");
         }
-        g_prev_dmg_valid = false;
         memcpy(g_rendered_mat, g_display_mat, (size_t)g_gn * sizeof(float));
         g_lw2_updated = false;
         return animating;
@@ -1980,9 +1981,23 @@ int main(int argc, char** argv) {
             handle_socket2(now_sec(), &next_sample, &animating, &fast_anim, &next_fade);
         }
         if (fds[0].revents & POLLIN) {
-            if (wl_display_dispatch(g_display) < 0)
+            if (wl_display_dispatch(g_display) < 0) {
+                int werr = wl_display_get_error(g_display);
+                if (werr == EPROTO) {
+                    const struct wl_interface* iface = NULL;
+                    uint32_t id = 0;
+                    uint32_t code = wl_display_get_protocol_error(g_display, &iface, &id);
+                    fprintf(stderr, "[oled-care] wayland protocol error %u on %s#%u\n",
+                            code, iface ? iface->name : "?", id);
+                } else {
+                    fprintf(stderr, "[oled-care] wayland display error: %s (%d)\n", strerror(werr), werr);
+                }
                 break;
+            }
+            if (animating && g_configured && !g_overlay_mapped)
+                next_fade = now_sec();
         } else if (fds[0].revents & (POLLHUP | POLLERR)) {
+            fprintf(stderr, "[oled-care] wayland socket closed (revents=0x%x)\n", fds[0].revents);
             break;
         }
     }

@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.controls
+import qs.components.effects
 import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -126,8 +127,8 @@ PageBase {
             visible: !root.hyprflowLoaded
             text: Tr.tr("Needs the hyprflow plugin")
             subtext: Tr.tr("Touch gestures, edge swipes and per-app touch rules come from hyprflow. It isn't loaded right now.")
-            buttonText: Tr.tr("Plugins")
-            onClicked: root.nState.goTo({
+            actionText: Tr.tr("Plugins")
+            onAction: root.nState.goTo({
                 page: PageRegistry.find("plugins"),
                 path: [],
                 tab: "plugins"
