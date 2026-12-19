@@ -54,8 +54,8 @@ Item {
     property real pull: -1
     property real pullBase
     readonly property bool pulling: pull >= 0
-    readonly property real pillPull: pillHeight + floatGap + Tokens.padding.large
-    readonly property real openPull: pillPull + fullHeight * 0.8
+    readonly property real pillPull: pillHeight + floatGap
+    readonly property real openPull: pillPull + fullHeight * 0.6
     readonly property real pullPeek: Math.max(0, Math.min(1, pull / pillPull))
     readonly property real pullMorph: Math.max(0, Math.min(1, (pull - pillPull) / (openPull - pillPull)))
 
