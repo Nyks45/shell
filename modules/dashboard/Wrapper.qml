@@ -465,17 +465,17 @@ Item {
             id: pods
 
             readonly property var dev: AirPods.device
-            readonly property var left: dev?.battery?.left ?? null
-            readonly property var right: dev?.battery?.right ?? null
+            readonly property var podL: dev?.battery?.left ?? null
+            readonly property var podR: dev?.battery?.right ?? null
             readonly property var podCase: dev?.battery?.case ?? null
             readonly property string budsText: {
-                if (left && right)
-                    return left.level === right.level ? `${left.level}%` : `${left.level}% ${right.level}%`;
-                const one = left ?? right;
+                if (podL && podR)
+                    return podL.level === podR.level ? `${podL.level}%` : `${podL.level}% ${podR.level}%`;
+                const one = podL ?? podR;
                 return one ? `${one.level}%` : "";
             }
-            readonly property bool budsCharging: !!(left?.charging || right?.charging)
-            readonly property bool budsLow: [left, right].some(b => b && !b.charging && b.level <= 10)
+            readonly property bool budsCharging: !!(podL?.charging || podR?.charging)
+            readonly property bool budsLow: [podL, podR].some(b => b && !b.charging && b.level <= 10)
 
             anchors.verticalCenter: parent.verticalCenter
             visible: !!dev && (budsText.length > 0 || !!podCase)
