@@ -189,8 +189,11 @@ Singleton {
     // Each monitor changed while the countdown runs keeps its own "before" in
     // displayUndo.monitors (name -> settings, null = from the config files), so
     // a revert puts every one of them back, not only the first
-    function changeMonitorWithRevert(name: string, nextSettings: var): void {
-        const prev = saved.monitors?.[name] ? JSON.parse(JSON.stringify(saved.monitors[name])) : null;
+    // running: the monitor's settings as they are on screen now. Reverting goes back to those,
+    // not to the saved entry, which can be stale (e.g. scale 1 saved while the default config's
+    // 1.6 was in use: reverting a scale change then gave 1)
+    function changeMonitorWithRevert(name: string, nextSettings: var, running: var): void {
+        const prev = running ? JSON.parse(JSON.stringify(running)) : saved.monitors?.[name] ? JSON.parse(JSON.stringify(saved.monitors[name])) : null;
         if (!displayUndo) {
             displayUndo = {
                 name,

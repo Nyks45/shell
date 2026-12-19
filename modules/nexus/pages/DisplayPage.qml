@@ -86,7 +86,8 @@ PageBase {
     function change(changes: var): void {
         if (!monitor)
             return;
-        HyprSettings.changeMonitorWithRevert(monitor.name, Object.assign(currentSettings(), changes));
+        const running = currentSettings();
+        HyprSettings.changeMonitorWithRevert(monitor.name, Object.assign({}, running, changes), running);
         refreshTimer.restart();
     }
 
