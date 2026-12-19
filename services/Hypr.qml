@@ -303,8 +303,17 @@ Singleton {
         // qmllint enable unresolved-type
         name: "refreshDevices"
         description: "Reload devices"
-        onPressed: extras.refreshDevices()
-        onReleased: extras.refreshDevices()
+        // Caps/Num Lock: press and release become one refresh (two overlapping ones crashed the
+        // shell in HyprExtras::refreshDevices)
+        onPressed: devicesRefreshTimer.restart()
+        onReleased: devicesRefreshTimer.restart()
+    }
+
+    Timer {
+        id: devicesRefreshTimer
+
+        interval: 120
+        onTriggered: extras.refreshDevices()
     }
 
     HyprExtras {

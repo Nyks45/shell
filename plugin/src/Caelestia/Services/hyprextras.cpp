@@ -1,5 +1,7 @@
 #include "hyprextras.hpp"
 
+#include <utility>
+
 #include <qdir.h>
 #include <qjsonarray.h>
 #include <qlocalsocket.h>
@@ -114,10 +116,14 @@ void HyprExtras::applyOptions(const QVariantHash& options) {
 }
 
 void HyprExtras::refreshOptions() {
-    if (m_optionsRefresh) {
-        m_optionsRefresh->close();
-        m_optionsRefresh->deleteLater();
-        m_optionsRefresh.clear();
+    // Drop a request still in flight without running its callback: close() finishes it at once
+    // (readChannelFinished), and that callback clears m_optionsRefresh under us (it crashed in
+    // deleteLater() on the then-null pointer when Caps Lock's press and release overlapped)
+    if (const SocketPtr old = std::exchange(m_optionsRefresh, SocketPtr{}); old) {
+        QObject::disconnect(old, nullptr, this, nullptr);
+        old->close();
+        if (old)
+            old->deleteLater();
     }
 
     m_optionsRefresh = makeRequestJson(u"descriptions"_s, [this](bool success, const QJsonDocument& response) {
@@ -146,10 +152,14 @@ void HyprExtras::refreshOptions() {
 }
 
 void HyprExtras::refreshDevices() {
-    if (m_devicesRefresh) {
-        m_devicesRefresh->close();
-        m_devicesRefresh->deleteLater();
-        m_devicesRefresh.clear();
+    // Drop a request still in flight without running its callback: close() finishes it at once
+    // (readChannelFinished), and that callback clears m_devicesRefresh under us (it crashed in
+    // deleteLater() on the then-null pointer when Caps Lock's press and release overlapped)
+    if (const SocketPtr old = std::exchange(m_devicesRefresh, SocketPtr{}); old) {
+        QObject::disconnect(old, nullptr, this, nullptr);
+        old->close();
+        if (old)
+            old->deleteLater();
     }
 
     m_devicesRefresh = makeRequestJson(u"devices"_s, [this](bool success, const QJsonDocument& response) {
