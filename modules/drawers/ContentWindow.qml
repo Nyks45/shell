@@ -144,9 +144,9 @@ StyledWindow {
     }
 
     // All that touch brought out is away (however it went): back to the pointer's ways
-    readonly property bool touchShowing: !!screenState && screenState.touchOpened && (screenState.bar || screenState.dashboard || screenState.touchPeek || screenState.osd || screenState.launcher || panels.popouts.hasCurrent)
+    readonly property bool touchShowing: !!screenState && (screenState.bar || screenState.dashboard || screenState.touchPeek || screenState.osd || screenState.launcher || panels.popouts.hasCurrent)
     onTouchShowingChanged: {
-        if (!touchShowing && screenState)
+        if (!touchShowing && screenState?.touchOpened)
             screenState.touchOpened = false;
     }
 
