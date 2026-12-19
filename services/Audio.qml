@@ -522,7 +522,7 @@ Singleton {
         applyAvailableNodes();
         root.streams = newStreams;
         root.recordingStreams = newRec;
-        if (newSinks.some(n => !(n.name in root.sinkMeta)) || newSources.some(n => !(n.name in root.sourceMeta)))
+        if (root.cardsUsers > 0 && (newSinks.some(n => !(n.name in root.sinkMeta)) || newSources.some(n => !(n.name in root.sourceMeta))))
             cardsRefreshTimer.restart();
     }
 
@@ -556,7 +556,6 @@ Singleton {
     // lazily-loaded singleton is created, so onValuesChanged would never fire.
     Component.onCompleted: {
         refreshNodes();
-        refreshCards();
         previousSinkName = sink?.description || sink?.name || Tr.trCtx("Unknown device", "unknown audio device");
         previousSourceName = source?.description || source?.name || Tr.trCtx("Unknown device", "unknown audio device");
     }

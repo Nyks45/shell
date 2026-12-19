@@ -29,6 +29,7 @@ public:
     Q_INVOKABLE static bool deleteFile(const QUrl& path);
     Q_INVOKABLE static QString toLocalFile(const QUrl& url);
     Q_INVOKABLE static bool fileExists(const QString& path);
+    Q_INVOKABLE static bool hasGameWindow(const QList<int>& pids);
 
     Q_INVOKABLE static qreal clamp(qreal value, qreal min, qreal max);
 

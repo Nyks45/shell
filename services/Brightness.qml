@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
+import Caelestia.Services
 import qs.components.misc
 import qs.services
 
@@ -178,6 +179,8 @@ Singleton {
         readonly property string busNum: ddcInfo?.busNum ?? ""
         readonly property bool isAppleDisplay: root.appleDisplayPresent && modelData.model.startsWith("StudioDisplay")
         readonly property bool hasBacklight: /^(eDP|LVDS|DSI)(-|$)/i.test(modelData.name)
+        property string backlightDevice
+        property int backlightMax: 0
         property bool available
         property real brightness
         property real queuedBrightness: NaN
@@ -185,8 +188,19 @@ Singleton {
         readonly property Process initProc: Process {
             stdout: StdioCollector {
                 onStreamFinished: {
-                    const [, , , cur, max] = text.trim().split(/\s+/);
-                    const value = monitor.isAppleDisplay ? parseInt(text.trim()) / 101 : parseInt(cur) / parseInt(max);
+                    const parts = text.trim().split(/\s+/);
+                    let value = NaN;
+                    if (monitor.isAppleDisplay) {
+                        value = parseInt(text.trim()) / 101;
+                    } else if (monitor.isDdc) {
+                        value = parseInt(parts[3]) / parseInt(parts[4]);
+                    } else if (parts.length >= 3) {
+                        monitor.backlightDevice = parts[0];
+                        const cur = parseInt(parts[1]);
+                        const max = parseInt(parts[2]);
+                        monitor.backlightMax = Number.isFinite(max) && max > 0 ? max : 0;
+                        value = monitor.backlightMax > 0 ? cur / monitor.backlightMax : NaN;
+                    }
                     monitor.available = Number.isFinite(value) && value >= 0 && value <= 1;
                     if (monitor.available)
                         monitor.brightness = value;
@@ -232,7 +246,7 @@ Singleton {
                 Quickshell.execDetached(["asdbctl", "set", rounded]);
             else if (isDdc)
                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
-            else
+            else if (!backlightDevice || backlightMax <= 0 || !SessionManager.setBrightness("backlight", backlightDevice, Math.round(value * backlightMax)))
                 Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${rounded}%`]);
 
             if (isDdc)
@@ -250,7 +264,7 @@ Singleton {
             else if (isDdc)
                 initProc.command = ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"];
             else if (hasBacklight)
-                initProc.command = ["sh", "-c", "echo a b c $(brightnessctl --class=backlight g) $(brightnessctl --class=backlight m)"];
+                initProc.command = ["sh", "-c", "for d in /sys/class/backlight/*; do [ -r \"$d/brightness\" ] && [ -r \"$d/max_brightness\" ] && printf '%s %s %s\\n' \"${d##*/}\" \"$(cat \"$d/brightness\")\" \"$(cat \"$d/max_brightness\")\" && break; done"];
             else
                 return;
 

@@ -27,6 +27,7 @@ public:
     Q_INVOKABLE void reboot();
 
     Q_INVOKABLE bool exec(const QStringList& command);
+    Q_INVOKABLE bool setBrightness(const QString& subsystem, const QString& device, quint32 value);
 
 signals:
     void aboutToSleep();

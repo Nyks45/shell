@@ -24,11 +24,15 @@ Searcher {
     // Defer the recursive wallpaper folder scan past Frame 0 unless searched earlier
     property bool scanReady: false
 
-    function transformSearch(search: string): string {
+    function ensureScanned(): void {
         if (!scanReady)
             Qt.callLater(() => {
                 scanReady = true;
             });
+    }
+
+    function transformSearch(search: string): string {
+        ensureScanned();
         return search;
     }
 
@@ -89,6 +93,7 @@ Searcher {
         }
 
         function list(): string {
+            root.ensureScanned();
             return root.list.map(w => w.path).join("\n");
         }
 
@@ -122,12 +127,6 @@ Searcher {
         recursive: true
         path: root.scanReady ? Paths.wallsdir : ""
         filter: FileSystemModel.Images | FileSystemModel.Videos
-    }
-
-    Timer {
-        interval: 350
-        running: !root.scanReady
-        onTriggered: root.scanReady = true
     }
 
     Process {

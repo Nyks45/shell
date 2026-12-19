@@ -188,6 +188,26 @@ void SessionManager::callSession(const QString& method) {
     call(m_sessionPath, k_sessionIface, method);
 }
 
+bool SessionManager::setBrightness(const QString& subsystem, const QString& device, quint32 value) {
+    if (m_sessionPath.isEmpty() || subsystem.isEmpty() || device.isEmpty()) {
+        return false;
+    }
+    auto bus = getSystemBus();
+    if (!bus) {
+        return false;
+    }
+    auto msg = QDBusMessage::createMethodCall(k_loginService, m_sessionPath, k_sessionIface, u"SetBrightness"_s);
+    msg.setArguments({ subsystem, device, value });
+    const auto* watcher = new QDBusPendingCallWatcher(bus->asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [](QDBusPendingCallWatcher* self) {
+        const QDBusPendingReply<> reply = *self;
+        if (reply.isError())
+            qCWarning(lcSessionManager) << "Call to SetBrightness failed:" << reply.error().message();
+        self->deleteLater();
+    });
+    return true;
+}
+
 void SessionManager::handlePrepareForSleep(bool sleep) {
     if (sleep) {
         emit aboutToSleep();

@@ -32,6 +32,8 @@ Item {
     implicitWidth: Tokens.sizes.dashboard.islandWidth
     implicitHeight: Tokens.sizes.dashboard.islandHeight
 
+    Component.onCompleted: Wallpapers.ensureScanned()
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Tokens.padding.medium

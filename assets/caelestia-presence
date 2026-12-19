@@ -92,6 +92,11 @@ def watch():
 
     stopping = False
 
+    sig_r, sig_w = os.pipe()
+    os.set_blocking(sig_r, False)
+    os.set_blocking(sig_w, False)
+    prev_wakeup = signal.set_wakeup_fd(sig_w, warn_on_full_buffer=False)
+
     def stop(*_):
         nonlocal stopping
         stopping = True
@@ -105,10 +110,16 @@ def watch():
         last_dist_out = 0.0
         stdin_open = True
         while not stopping:
-            fds = [fd] + ([sys.stdin] if stdin_open else [])
+            fds = [fd, sig_r] + ([sys.stdin] if stdin_open else [])
             try:
-                ready, _, _ = select.select(fds, [], [], 5)
+                ready, _, _ = select.select(fds, [], [], None)
             except InterruptedError:
+                continue
+            if sig_r in ready:
+                try:
+                    os.read(sig_r, 64)
+                except BlockingIOError:
+                    pass
                 continue
             if sys.stdin in ready:
                 if not sys.stdin.buffer.read1(4096):
@@ -143,6 +154,9 @@ def watch():
             set_mode(fd, STOP)
         except OSError:
             pass
+        signal.set_wakeup_fd(prev_wakeup)
+        os.close(sig_r)
+        os.close(sig_w)
         os.close(fd)
     return 0
 

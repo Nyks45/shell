@@ -403,8 +403,10 @@ done
         }
     }
 
+    property bool alsWanted: true
+
     Process {
-        running: true
+        running: (root.autoBrightness || root.active) && root.alsPath === ""
         command: ["sh", "-c", "for i in /sys/bus/iio/devices/iio:device*; do [ \"$(cat $i/name 2>/dev/null)\" = als ] && [ -r $i/in_illuminance_raw ] && echo $i $(cat $i/in_illuminance_scale 2>/dev/null || echo 1) && break; done"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -418,7 +420,7 @@ done
     FileView {
         id: alsFile
 
-        path: root.alsPath && root.autoBrightness && !root.active ? `${root.alsPath}/in_illuminance_raw` : ""
+        path: root.alsPath && root.autoBrightness && root.alsWanted && !root.active ? `${root.alsPath}/in_illuminance_raw` : ""
         printErrors: false
         onLoaded: {
             const raw = Number(text().trim());
@@ -434,17 +436,21 @@ done
         onTriggered: alsFile.reload()
     }
 
-    Process {
-        running: true
-        command: ["sh", "-c", "cat /sys/class/dmi/id/product_name /sys/class/dmi/id/bios_version; grep -m1 'model name' /proc/cpuinfo | cut -d: -f2"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const l = text.split("\n").map(s => s.trim());
-                // "ASUS Zenbook S 14 UX5406SA_UX5406SA" -> "ASUS Zenbook S 14 UX5406SA"
-                root.model = (l[0] ?? "").replace(/_([A-Z0-9]+)$/, "");
-                root.bios = l[1] ?? "";
-                root.cpu = (l[2] ?? "").replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim();
-            }
+    readonly property string bios: SysInfo.firmware
+
+    FileView {
+        path: root.active ? "/sys/class/dmi/id/product_name" : ""
+        printErrors: false
+        onLoaded: root.model = text().trim().replace(/_([A-Z0-9]+)$/, "")
+    }
+
+    FileView {
+        path: root.active ? "/proc/cpuinfo" : ""
+        printErrors: false
+        onLoaded: {
+            const m = text().match(/^model name\s*:\s*(.+)$/m);
+            if (m)
+                root.cpu = m[1].replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim();
         }
     }
 

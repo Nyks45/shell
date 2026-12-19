@@ -100,6 +100,7 @@ PageBase {
                 id: localWalls
 
                 model: {
+                    Wallpapers.ensureScanned();
                     const walls = Wallpapers.list;
                     const baseDir = Paths.wallsdir;
                     const categories = {};

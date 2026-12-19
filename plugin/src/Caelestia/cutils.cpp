@@ -10,6 +10,10 @@
 #include <qregularexpression.h>
 #include <qtconcurrentrun.h>
 
+#include <fcntl.h>
+#include <string_view>
+#include <unistd.h>
+
 #include "util/metaenum.hpp"
 
 namespace {
@@ -115,6 +119,81 @@ QString CUtils::toLocalFile(const QUrl& url) {
 
 bool CUtils::fileExists(const QString& path) {
     return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+bool CUtils::hasGameWindow(const QList<int>& pids) {
+    char pathBuf[64];
+    char envBuf[65536];
+    for (const int pid : pids) {
+        if (pid <= 0) {
+            continue;
+        }
+        const int len = std::snprintf(pathBuf, sizeof(pathBuf), "/proc/%d/environ", pid);
+        if (len <= 0 || static_cast<size_t>(len) >= sizeof(pathBuf)) {
+            continue;
+        }
+        const int fd = ::open(pathBuf, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            continue;
+        }
+        size_t total = 0;
+        while (total < sizeof(envBuf)) {
+            const ssize_t n = ::read(fd, envBuf + total, sizeof(envBuf) - total);
+            if (n <= 0) {
+                break;
+            }
+            total += static_cast<size_t>(n);
+        }
+        ::close(fd);
+        if (total == 0) {
+            continue;
+        }
+
+        bool heroicName = false;
+        bool heroicRunner = false;
+        std::string_view rest(envBuf, total);
+        while (!rest.empty()) {
+            const size_t nul = rest.find('\0');
+            const std::string_view entry = nul == std::string_view::npos ? rest : rest.substr(0, nul);
+            rest = nul == std::string_view::npos ? std::string_view{} : rest.substr(nul + 1);
+            const size_t eq = entry.find('=');
+            if (eq == std::string_view::npos) {
+                continue;
+            }
+            const std::string_view key = entry.substr(0, eq);
+            const std::string_view val = entry.substr(eq + 1);
+            if (key == "SteamAppId") {
+                bool allDigits = !val.empty();
+                bool nonZero = false;
+                for (const char c : val) {
+                    if (c < '0' || c > '9') {
+                        allDigits = false;
+                        break;
+                    }
+                    if (c != '0') {
+                        nonZero = true;
+                    }
+                }
+                if (allDigits && nonZero) {
+                    return true;
+                }
+            } else if (key == "LUTRIS_GAME_UUID" && !val.empty()) {
+                return true;
+            } else if (key == "UMU_ID" && val.starts_with("umu-")) {
+                return true;
+            } else if (key == "FAUGUSID" && !val.empty()) {
+                return true;
+            } else if (key == "HEROIC_APP_NAME" && !val.empty()) {
+                heroicName = true;
+            } else if (key == "HEROIC_APP_RUNNER" && !val.empty()) {
+                heroicRunner = true;
+            }
+        }
+        if (heroicName && heroicRunner) {
+            return true;
+        }
+    }
+    return false;
 }
 
 qreal CUtils::clamp(qreal value, qreal min, qreal max) {

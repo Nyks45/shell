@@ -83,25 +83,9 @@ Scope {
         onTriggered: {
             if (root.gameWindows === "game" || !root.gameWindows) {
                 root.updateGameSession(root.gameWindows === "game");
-            } else if (gameWindowProbe.running) {
-                restart();
             } else {
-                gameWindowProbe.windows = root.gameWindows;
-                gameWindowProbe.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: gameWindowProbe
-
-        property string windows
-
-        command: [`${Paths.libdir}/caelestia-gaming`, "game-windows", ...windows.split(",")]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                if (gameWindowProbe.windows === root.gameWindows)
-                    root.updateGameSession(text.trim() === "true");
+                const pids = root.gameWindows.split(",").map(s => parseInt(s, 10)).filter(n => n > 0);
+                root.updateGameSession(CUtils.hasGameWindow(pids));
             }
         }
     }

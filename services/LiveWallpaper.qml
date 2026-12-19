@@ -7,6 +7,7 @@ import Quickshell.Services.UPower
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import qs.utils
 
 // Live wallpapers (Wallpaper Engine wallpapers, drawn by linux-wallpaperengine)
@@ -479,10 +480,15 @@ Singleton {
         Quickshell.execDetached(["live-wallpaper", covered ? "cover" : "uncover"]);
     }
 
+    property bool coverChecked: false
+
     Process {
-        running: true
+        running: !root.coverChecked && (Object.keys(root.screens).length > 0 || root.settingsOpen > 0)
         command: ["grep", "-qa", "Covered: ", "/opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so"]
-        onExited: code => root.coverSupported = code === 0
+        onExited: code => {
+            root.coverChecked = true;
+            root.coverSupported = code === 0;
+        }
     }
 
     function evaluateRules(reapply: bool): void {
@@ -617,7 +623,7 @@ Singleton {
         }
         if (prev === "stop" && best !== "stop")
             restartTimer.restart();
-        if (best === "mute")
+        if (best === "mute" && Audio.streams.some(s => isRendererStream(s) && s.audio && !s.audio.muted))
             muteRenderer(true);
         if (best === "pause" && !paused)
             rulePausePending = true;
@@ -1217,19 +1223,13 @@ Singleton {
             restartTimer.restart();
     }
 
-    Process {
-        id: sleepMonitor
+    Connections {
+        enabled: root.ownsPlayback && root.running && !!root.current && root.setting("restartAfterSleep", false)
+        target: SessionManager
 
-        running: root.ownsPlayback && root.running && !!root.current && root.setting("restartAfterSleep", false)
-        command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1",
-            "--object-path", "/org/freedesktop/login1"]
-        stdout: SplitParser {
-            onRead: line => {
-                // logind sends true before sleeping and false after resuming.
-                if (sleepMonitor.running && root.ruleAction !== "stop"
-                    && line.trim() === "/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)")
-                    restartTimer.restart();
-            }
+        function onResumed(): void {
+            if (root.ruleAction !== "stop")
+                restartTimer.restart();
         }
     }
 
@@ -1335,7 +1335,7 @@ Singleton {
         repeat: true
         interval: 1000
         onTriggered: {
-            if (root.readsAudioRules)
+            if (root.readsAudioRules && Audio.streams.some(s => !root.isRendererStream(s)))
                 ruleAudioProc.running = true;
             else
                 root.audioRuleStreams = [];
@@ -1469,47 +1469,62 @@ Singleton {
         }
     }
 
+    function handleWatchMissing(code: int): void {
+        if (code === 0 || startProc.running || restartTimer.running || Object.keys(root.screens).length === 0 || root.ruleAction === "stop") {
+            root.missing = 0;
+            return;
+        }
+        if (code === 2) {
+            root.missing = 0;
+            root.running = false;
+            root.seenRunning = false;
+            return;
+        }
+        // Twice in a row (20 s): not a restart in progress
+        if (++root.missing < 2)
+            return;
+        root.missing = 0;
+        const protect = root.setting("protectAfterCrash", false);
+        if (protect)
+            crashHold.setText(JSON.stringify(root.config.screens ?? {}));
+        const restart = !protect && root.setting("restartAfterCrash", true);
+        const action = protect ? "crash protection held the wallpaper selection"
+            : restart ? "restart requested by the shell" : "automatic restart disabled";
+        Quickshell.execDetached(["sh", "-c", `d="\${XDG_STATE_HOME:-$HOME/.local/state}/live-wallpaper"; c=$(coredumpctl -q --no-pager --since=-2min list linux-wallpaperengine 2>/dev/null | tail -1); printf '%s gone without a stop%s: %s\\n' "$(date '+%F %T')" "\${c:+ (crashed: $c)}" "$1" >> "$d/events.log"`, "sh", action]);
+        root.running = false;
+        if (restart)
+            restartTimer.restart();
+        else {
+            root.waitingAfterCrash = true;
+            root.seenRunning = false;
+        }
+    }
+
+    FileView {
+        id: watchCommFile
+
+        property string checkedPid: ""
+
+        path: checkedPid !== "" ? `/proc/${checkedPid}/comm` : ""
+        printErrors: false
+        onLoaded: root.handleWatchMissing(text().trim() === "linux-wallpaper" ? 0 : 1)
+        onLoadFailed: root.handleWatchMissing(1)
+    }
+
     Timer {
         running: root.ownsPlayback && root.seenRunning && Object.keys(root.screens).length > 0 && root.ruleAction !== "stop"
         repeat: true
         interval: 10000
-        onTriggered: if (!watchProc.running)
-            watchProc.running = true
-    }
-
-    Process {
-        id: watchProc
-
-        command: ["sh", "-c", `p=$(cat "\${XDG_STATE_HOME:-$HOME/.local/state}/live-wallpaper/pid" 2>/dev/null); [ -n "$p" ] || exit 2; [ "$(cat /proc/$p/comm 2>/dev/null)" = linux-wallpaper ] && { [ -z "$HYPRLAND_INSTANCE_SIGNATURE" ] || tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null | grep -qx "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE"; }`]
-        onExited: code => {
-            if (code === 0 || startProc.running || restartTimer.running || Object.keys(root.screens).length === 0 || root.ruleAction === "stop") {
-                root.missing = 0;
+        onTriggered: {
+            const pid = rendererPid.text().trim();
+            if (!pid) {
+                root.handleWatchMissing(2);
                 return;
             }
-            if (code === 2) {
-                root.missing = 0;
-                root.running = false;
-                root.seenRunning = false;
-                return;
-            }
-            // Twice in a row (20 s): not a restart in progress
-            if (++root.missing < 2)
-                return;
-            root.missing = 0;
-            const protect = root.setting("protectAfterCrash", false);
-            if (protect)
-                crashHold.setText(JSON.stringify(root.config.screens ?? {}));
-            const restart = !protect && root.setting("restartAfterCrash", true);
-            const action = protect ? "crash protection held the wallpaper selection"
-                : restart ? "restart requested by the shell" : "automatic restart disabled";
-            Quickshell.execDetached(["sh", "-c", `d="\${XDG_STATE_HOME:-$HOME/.local/state}/live-wallpaper"; c=$(coredumpctl -q --no-pager --since=-2min list linux-wallpaperengine 2>/dev/null | tail -1); printf '%s gone without a stop%s: %s\\n' "$(date '+%F %T')" "\${c:+ (crashed: $c)}" "$1" >> "$d/events.log"`, "sh", action]);
-            root.running = false;
-            if (restart)
-                restartTimer.restart();
-            else {
-                root.waitingAfterCrash = true;
-                root.seenRunning = false;
-            }
+            if (watchCommFile.checkedPid === pid)
+                watchCommFile.reload();
+            else
+                watchCommFile.checkedPid = pid;
         }
     }
 

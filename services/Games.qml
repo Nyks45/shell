@@ -268,7 +268,7 @@ Singleton {
     Timer {
         running: Object.keys(root.pending).length > 0 || root.queued.length > 0
         repeat: true
-        interval: 4000
+        interval: 15000
         onTriggered: root.load()
     }
 

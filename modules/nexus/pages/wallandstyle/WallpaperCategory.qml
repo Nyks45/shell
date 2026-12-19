@@ -16,6 +16,8 @@ PageBase {
     }
     isSubPage: true
 
+    Component.onCompleted: Wallpapers.ensureScanned()
+
     GridLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top

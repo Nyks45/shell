@@ -298,8 +298,8 @@ Scope {
 
     // The internal panel's connector (card0-eDP-1 ...), once
     Process {
-        running: true
-        command: ["sh", "-c", "for f in /sys/class/drm/card*-eDP-*/dpms /sys/class/drm/card*-LVDS-*/dpms /sys/class/drm/card*-DSI-*/dpms; do [ -r \"$f\" ] && echo \"$f\" && break; done"]
+        running: Laptop.presenceWake && root.dpmsPath === ""
+        command: ["sh", "-c", "for f in /sys/class/drm/card*-eDP-*/dpms /sys/class/drm/card*-LVDS-*/dpms /sys/class/drm/card*-DSI-*/dpms; do [ -r \"$f\" ] && [ \"$(cat \"${f%/dpms}/enabled\" 2>/dev/null)\" = enabled ] && echo \"$f\" && break; done"]
         stdout: StdioCollector {
             onStreamFinished: root.dpmsPath = text.trim()
         }
@@ -310,7 +310,26 @@ Scope {
 
         path: root.dpmsPath
         printErrors: false
-        onLoaded: root.screenOff = text().trim() === "Off"
+        onLoaded: {
+            const s = text().trim();
+            if (s)
+                root.screenOff = s !== "On";
+        }
+    }
+
+    Binding {
+        target: Laptop
+        property: "alsWanted"
+        value: !root.screenOff && !root.locked && !root.dimmed
+    }
+
+    Connections {
+        function onDpmsOffChanged(): void {
+            if (ShellState.dpmsOff)
+                root.screenOff = true;
+        }
+
+        target: ShellState
     }
 
     // --- Dim while looking away -----------------------------------------------
