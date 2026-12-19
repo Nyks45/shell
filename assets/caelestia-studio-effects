@@ -12,6 +12,8 @@ Zero idle power: while no app holds /dev/video10 open, the daemon sleeps on
 inotify + stdin with 0 wakeups/s and keeps the physical webcam closed (LED off).
 """
 
+from __future__ import annotations
+
 import argparse
 import ctypes
 import fcntl
@@ -26,8 +28,18 @@ import sys
 import time
 from typing import Dict, List, Optional, Tuple
 
-import cv2
-import numpy as np
+# OpenCV and numpy (~100 MB) load only when an app opens the camera: idle, the daemon stays small
+cv2 = None
+np = None
+
+
+def _load_cv() -> None:
+    global cv2, np
+    if cv2 is None:
+        import cv2 as _cv2
+        import numpy as _np
+
+        cv2, np = _cv2, _np
 
 # V4L2 constants (x86_64 Linux)
 V4L2_BUF_TYPE_VIDEO_OUTPUT = 2
@@ -47,6 +59,8 @@ OUT_W = 1280
 OUT_H = 720
 OUT_FPS = 30
 DEBOUNCE_SEC = 0.12
+# A minute after the last app lets go of the camera, start afresh (small again)
+RELOAD_AFTER_SEC = 60.0
 
 DEFAULT_MODELS_DIR = pathlib.Path.home() / ".local/share/caelestia/studio-effects/models"
 SYSTEM_YUNET_PATH = pathlib.Path("/usr/share/howdy/models/face_detection_yunet_2026may.onnx")
@@ -136,7 +150,22 @@ def bgr_to_yuyv(bgr: np.ndarray) -> bytes:
     return out.tobytes()
 
 
+STANDBY_CACHE = pathlib.Path.home() / ".cache/caelestia/studio-effects/standby.yuyv"
+
+
+def standby_frame(width: int, height: int) -> bytes:
+    """The standby picture without loading OpenCV: cached from the last call, else plain dark grey."""
+    try:
+        data = STANDBY_CACHE.read_bytes()
+        if len(data) == width * height * 2:
+            return data
+    except OSError:
+        pass
+    return bytes((16, 128, 16, 128)) * (width * height // 2)
+
+
 def make_standby_frame(width: int, height: int) -> bytes:
+    _load_cv()
     frame = np.full((height, width, 3), 16, dtype=np.uint8)
     text = "Studio Effects"
     font = cv2.FONT_HERSHEY_SIMPLEX
@@ -237,7 +266,12 @@ class StudioEffectsEngine:
         self._yunet_w = 320
         self._yunet_h = 192
         self._strides = (8, 16, 32)
+        # (built on loading, with numpy)
         self._anchors: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+
+    def _build_anchors(self) -> None:
+        if self._anchors:
+            return
         for s in self._strides:
             gh = self._yunet_h // s
             gw = self._yunet_w // s
@@ -277,6 +311,8 @@ class StudioEffectsEngine:
         raise RuntimeError(f"Failed to compile {model_path.name}: {last_err}")
 
     def ensure_loaded(self) -> None:
+        _load_cv()
+        self._build_anchors()
         if self._loaded:
             return
         import openvino as ov
@@ -581,6 +617,7 @@ class StudioEffectsEngine:
 
 
 def run_self_test(engine: StudioEffectsEngine) -> int:
+    _load_cv()
     t0 = time.perf_counter()
     engine.ensure_loaded()
     t_load = (time.perf_counter() - t0) * 1000.0
@@ -660,7 +697,7 @@ def main() -> int:
     try:
         v4l2_fd = os.open(args.device, os.O_RDWR | os.O_CLOEXEC)
         configure_v4l2_output(v4l2_fd, OUT_W, OUT_H)
-        standby_bytes = make_standby_frame(OUT_W, OUT_H)
+        standby_bytes = standby_frame(OUT_W, OUT_H)
         os.write(v4l2_fd, standby_bytes)
     except OSError as e:
         emit_status({"available": False, "streaming": False, "device": "", "fps": 0.0, "error": f"v4l2 open failed: {e}"})
@@ -700,8 +737,11 @@ def main() -> int:
                 parse_config_line(line, cfg)
         return True
 
+    stopped_at: Optional[float] = None
+
     def stop_stream() -> None:
-        nonlocal cap, fps_ema
+        nonlocal cap, fps_ema, stopped_at
+        stopped_at = time.monotonic()
         if cap is not None:
             try:
                 cap.release()
@@ -733,6 +773,13 @@ def main() -> int:
                 timeout = None
                 if pending_start_at is not None:
                     timeout = max(0.0, pending_start_at - time.monotonic())
+                elif stopped_at is not None and consumers == 0 and cv2 is not None:
+                    left = stopped_at + RELOAD_AFTER_SEC - time.monotonic()
+                    if left <= 0:
+                        # Same pid, stdin and stdout: the shell sees nothing but the memory go
+                        sys.stdout.flush()
+                        os.execv(sys.executable, [sys.executable] + sys.argv)
+                    timeout = left
                 try:
                     ready, _, _ = select.select(fds, [], [], timeout)
                 except (OSError, ValueError):
@@ -754,6 +801,14 @@ def main() -> int:
                         emit_status({"available": True, "streaming": False, "device": engine.primary_device() or "NPU", "fps": 0.0, "error": "No physical RGB camera found"})
                         consumers = 0
                         continue
+                    _load_cv()
+                    if not STANDBY_CACHE.exists():
+                        try:
+                            standby_bytes = make_standby_frame(OUT_W, OUT_H)
+                            STANDBY_CACHE.parent.mkdir(parents=True, exist_ok=True)
+                            STANDBY_CACHE.write_bytes(standby_bytes)
+                        except OSError:
+                            pass
                     try:
                         engine.ensure_loaded()
                     except Exception as e:
