@@ -21,6 +21,8 @@ Singleton {
         })
 
     property bool connectPending: false
+    // On-demand providers (see Adapter.onDemand): connect attempts left while the service starts
+    property int onDemandRetries: 0
     property bool disconnectPending: false
     readonly property bool connecting: connectProc.running || connectPending
     readonly property bool disconnecting: disconnectProc.running || disconnectPending
@@ -102,12 +104,13 @@ Singleton {
             connectHint: adapter ? adapter.connectHint : null,
             registerCmd: adapter ? adapter.registerCmd : null,
             serverCmd: adapter ? adapter.serverCmd : null,
-            parseServer: adapter ? adapter.parseServer : null
+            parseServer: adapter ? adapter.parseServer : null,
+            onDemand: adapter ? adapter.onDemand === true : false
         };
     }
 
     readonly property bool activeCliMissing: availabilityChecked && active.cliBin.length > 0 && !isInstalled(active.name)
-    readonly property bool activeServiceStopped: availabilityChecked && !activeCliMissing && active.service.length > 0 && active.service !== "NetworkManager" && serviceStates[active.service] !== undefined && serviceStates[active.service] !== "active"
+    readonly property bool activeServiceStopped: availabilityChecked && !activeCliMissing && !active.onDemand && active.service.length > 0 && active.service !== "NetworkManager" && serviceStates[active.service] !== undefined && serviceStates[active.service] !== "active"
     readonly property string activeServiceUnit: active.service
     readonly property string activeDevice: (status.device && status.device.length > 0) ? status.device : active.interface
 
@@ -260,6 +263,12 @@ Singleton {
             reportConnectFailure(Tr.tr("%1 is not installed").arg(active.displayName), "missing-cli");
             return;
         }
+        if (active.onDemand && !connected && !connecting && serviceStates[active.service] !== "active") {
+            connectPending = true;
+            onDemandRetries = 15;
+            onDemandService("start");
+            return;
+        }
         if (activeServiceStopped || status.state === "service-stopped") {
             reportConnectFailure(Tr.tr("%1 service is not running").arg(active.displayName), "service-stopped");
             return;
@@ -295,7 +304,17 @@ Singleton {
         connected ? disconnect() : connect();
     }
 
+    // Start or stop an on-demand provider's service (polkit lets the seat user do it without a
+    // password: assets/polkit/50-caelestia-vpn-on-demand.rules).
+    function onDemandService(verb: string): void {
+        svcProc.verb = verb;
+        svcProc.exec(["systemctl", verb, `${active.service}.service`]);
+    }
+
     function reportConnectFailure(reason: string, nextState = "error"): void {
+        onDemandRetries = 0;
+        if (active.onDemand && nextState !== "needs-auth")
+            onDemandService("stop");
         connectPending = false;
         connected = false;
         status = {
@@ -805,6 +824,7 @@ Singleton {
         display: "Cloudflare WARP"
         iface: "CloudflareWARP"
         service: "warp-svc"
+        onDemand: true // warp-svc wakes ~56 times a second even when disconnected
         cliBin: "warp-cli"
         pkgName: "cloudflare-warp-bin"
         pkgSource: "repo"
@@ -905,6 +925,16 @@ Singleton {
             const err = errText;
             const combined = `${out}\n${err}`;
             const daemonDown = combined.includes("doesn't appear to be running") || combined.includes("failed to connect") || combined.includes("daemon is not running") || combined.includes("Unable to connect to the CloudflareWARP") || (combined.includes("not running") && root.active.service);
+            if (daemonDown && root.active.onDemand) {
+                root.updateStatus({
+                    connected: false,
+                    state: "disconnected",
+                    reason: "",
+                    authUrl: "",
+                    server: ""
+                });
+                return;
+            }
             if (daemonDown && root.active.service) {
                 root.updateStatus({
                     connected: false,
@@ -1002,6 +1032,12 @@ Singleton {
             Qt.callLater(() => {
                 const combined = `${outText}\n${errText}`.trim();
                 const hint = root.active.connectHint ? root.active.connectHint(combined) : "";
+                if (hint && root.onDemandRetries > 0 && (combined.includes("daemon") || combined.includes("Unable to connect to the CloudflareWARP"))) {
+                    root.onDemandRetries--;
+                    onDemandConnectTimer.restart();
+                    return;
+                }
+                root.onDemandRetries = 0;
                 if (hint) {
                     const isTsOp = root.active.name === "tailscale" && (combined.includes("Access denied") || combined.includes("checkprefs access denied"));
                     const nextState = isTsOp ? "needs-operator" : ((combined.includes("Registration Missing") || combined.includes("Missing registration")) ? "needs-auth" : ((combined.includes("daemon") || combined.includes("Unable to connect to the CloudflareWARP")) ? "service-stopped" : "error"));
@@ -1078,6 +1114,8 @@ Singleton {
 
         onExited: {
             root.disconnectExited = true;
+            if (root.active.onDemand)
+                root.onDemandService("stop");
             statusCheckTimer.start();
         }
         stderr: StdioCollector {
@@ -1217,6 +1255,35 @@ Singleton {
         onTriggered: root.checkStatus()
     }
 
+    Process {
+        id: svcProc
+
+        property string verb
+
+        onExited: code => {
+            root.refreshAvailability();
+            if (verb !== "start")
+                return;
+            if (code !== 0) {
+                root.reportConnectFailure(Tr.tr("Could not start %1").arg(root.active.displayName));
+                return;
+            }
+            onDemandConnectTimer.restart();
+        }
+    }
+
+    // Retries the connect while a just-started service comes up
+    Timer {
+        id: onDemandConnectTimer
+
+        interval: 500
+        onTriggered: {
+            connectProc.errText = "";
+            connectProc.outText = "";
+            connectProc.exec(root.active.connectCmd);
+        }
+    }
+
     LoggingCategory {
         id: lc
 
@@ -1246,5 +1313,7 @@ Singleton {
         property var registerCmd
         property var serverCmd
         property var parseServer
+        // The service runs only while connected: the toggle starts it and stops it again
+        property bool onDemand
     }
 }

@@ -116,6 +116,8 @@ if("shell" IN_LIST ENABLE_MODULES)
 install(PROGRAMS assets/caelestia-camera DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-face-list DESTINATION "${INSTALL_LIBDIR}")
     install(FILES assets/udev/70-caelestia-presence.rules DESTINATION "${CMAKE_INSTALL_LIBDIR}/udev/rules.d")
+    # Lets the VPN toggle start and stop on-demand VPN services (WARP) without a password
+    install(FILES assets/polkit/50-caelestia-vpn-on-demand.rules DESTINATION "${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d")
     if(ENABLE_RUST)
         find_program(CARGO_EXECUTABLE NAMES cargo HINTS "$ENV{HOME}/.cargo/bin" REQUIRED)
         set(RUST_TARGET_DIR "${CMAKE_BINARY_DIR}/rust-target")
