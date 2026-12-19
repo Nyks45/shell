@@ -7,6 +7,7 @@
 #include <spa/param/audio/format-utils.h>
 
 #include <atomic>
+#include <mutex>
 #include <stop_token>
 #include <thread>
 
@@ -53,13 +54,12 @@ public:
 private:
     pw_main_loop* m_loop;
     pw_stream* m_stream;
-    spa_source* m_timer;
-    bool m_idle;
+    spa_source* m_stopEvent;
 
     std::stop_token m_token;
     AudioCollector* m_collector;
 
-    static void handleTimeout(void* data, uint64_t expirations);
+    static void handleStop(void* data, uint64_t count);
     void streamStateChanged(pw_stream_state state);
     void processStream();
 };
@@ -77,12 +77,20 @@ public:
     void loadChunk(const qint16* samples, quint32 count);
     quint32 readChunk(float* out, quint32 count = 0);
     quint32 readChunk(double* out, quint32 count = 0);
+    [[nodiscard]] bool isStreaming() const;
+    void setStreaming(bool streaming);
+    void registerLoop(pw_main_loop* loop, spa_source* stopEvent);
+    void unregisterLoop();
 
 private:
     explicit AudioCollector(QObject* parent = nullptr);
     ~AudioCollector() override;
 
     std::jthread m_thread;
+    std::mutex m_loopMutex;
+    pw_main_loop* m_loop = nullptr;
+    spa_source* m_stopEvent = nullptr;
+    std::atomic<bool> m_streaming{ false };
     util::RingBuffer<float> m_samples;
     ac::SpinLock m_samplesLock;
     util::RingBuffer<float> m_pending; // Writer thread only, holds chunks which arrived while a reader had the lock

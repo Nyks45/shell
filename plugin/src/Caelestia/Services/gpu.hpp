@@ -49,6 +49,7 @@ signals:
     void temperatureChanged();
 
 protected:
+    void onStopped() override;
     void tick() override;
 
 private:

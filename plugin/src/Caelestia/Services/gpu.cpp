@@ -1,7 +1,13 @@
 #include "gpu.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <string_view>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -34,62 +40,160 @@ struct DrmEngineSnapshot {
     QHash<QString, QPair<quint64, quint64>> counters;
 };
 
-// Per-client DRM fdinfo hardware engine cycle counters across all readable
+struct DirGuard {
+    DIR* dir = nullptr;
+    explicit DirGuard(DIR* d)
+        : dir(d) {}
+    ~DirGuard() {
+        if (dir)
+            closedir(dir);
+    }
+    DirGuard(const DirGuard&) = delete;
+    DirGuard& operator=(const DirGuard&) = delete;
+};
+
+struct FdGuard {
+    int fd = -1;
+    explicit FdGuard(int f)
+        : fd(f) {}
+    ~FdGuard() {
+        if (fd >= 0)
+            close(fd);
+    }
+    FdGuard(const FdGuard&) = delete;
+    FdGuard& operator=(const FdGuard&) = delete;
+};
+
+bool isAllDigits(const char* s) {
+    if (!s || !*s)
+        return false;
+    for (const char* p = s; *p; ++p) {
+        if (*p < '0' || *p > '9')
+            return false;
+    }
+    return true;
+}
+
+quint64 parseLeadingU64(std::string_view sv) {
+    quint64 v = 0;
+    const auto* end = sv.data() + sv.size();
+    std::from_chars(sv.data(), end, v);
+    return v;
+}
+
+std::string_view trimSv(std::string_view sv) {
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r'))
+        sv.remove_prefix(1);
+    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r'))
+        sv.remove_suffix(1);
+    return sv;
+}
+
+// Per-client DRM fdinfo hardware engine cycle counters across all owned
 // processes (each client counted once, matching Processes::scanDrmClients()).
+// Uses raw POSIX openat/readlinkat to avoid QDir stat()+sort overhead on thousands of FDs.
 DrmEngineSnapshot scanDrmEngineCounters() {
     DrmEngineSnapshot snap;
     auto& out = snap.counters;
     QSet<QString> seenClients;
     const quint64 now = monotonicNs();
-    const QStringList pids = QDir(u"/proc"_s).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    const uid_t myUid = getuid();
+
+    DirGuard procDir(opendir("/proc"));
+    if (!procDir.dir) {
+        return snap;
+    }
+    const int procFd = dirfd(procDir.dir);
     char link[256];
-    for (const QString& entry : pids) {
-        bool ok = false;
-        entry.toInt(&ok);
-        if (!ok) {
+    char pathBuf[64];
+    char infoBuf[8192];
+
+    while (const dirent* pidEnt = readdir(procDir.dir)) {
+        if (!isAllDigits(pidEnt->d_name)) {
             continue;
         }
-        const QString fdDir = u"/proc/"_s + entry + u"/fd"_s;
-        const QStringList fds = QDir(fdDir).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
-        for (const QString& fd : fds) {
-            const QByteArray path = (fdDir + u'/' + fd).toLocal8Bit();
-            const ssize_t n = readlink(path.constData(), link, sizeof(link) - 1);
-            if (n <= 0 || std::strncmp(link, "/dev/dri/", 9) != 0) {
+        struct stat st {};
+        if (fstatat(procFd, pidEnt->d_name, &st, 0) != 0 || st.st_uid != myUid) {
+            continue;
+        }
+        const int fdPathLen = std::snprintf(pathBuf, sizeof(pathBuf), "%s/fd", pidEnt->d_name);
+        if (fdPathLen <= 0 || static_cast<size_t>(fdPathLen) >= sizeof(pathBuf)) {
+            continue;
+        }
+        const int rawFdDir = openat(procFd, pathBuf, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (rawFdDir < 0) {
+            continue;
+        }
+        DirGuard fdDir(fdopendir(rawFdDir));
+        if (!fdDir.dir) {
+            close(rawFdDir);
+            continue;
+        }
+        const int fdDirFd = dirfd(fdDir.dir);
+
+        while (const dirent* fdEnt = readdir(fdDir.dir)) {
+            if (!isAllDigits(fdEnt->d_name)) {
                 continue;
             }
-            QFile info(u"/proc/"_s + entry + u"/fdinfo/"_s + fd);
-            if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const ssize_t n = readlinkat(fdDirFd, fdEnt->d_name, link, sizeof(link) - 1);
+            if (n < 9 || std::memcmp(link, "/dev/dri/", 9) != 0) {
                 continue;
             }
-            QByteArray driver, pdev, clientId;
+            const int infoPathLen = std::snprintf(pathBuf, sizeof(pathBuf), "%s/fdinfo/%s", pidEnt->d_name, fdEnt->d_name);
+            if (infoPathLen <= 0 || static_cast<size_t>(infoPathLen) >= sizeof(pathBuf)) {
+                continue;
+            }
+            const FdGuard infoFd(openat(procFd, pathBuf, O_RDONLY | O_CLOEXEC));
+            if (infoFd.fd < 0) {
+                continue;
+            }
+            const ssize_t bytes = read(infoFd.fd, infoBuf, sizeof(infoBuf) - 1);
+            if (bytes <= 0) {
+                continue;
+            }
+            infoBuf[bytes] = '\0';
+
+            std::string_view driver, pdev, clientId;
             QHash<QByteArray, QPair<quint64, quint64>> engines;
-            for (const QByteArray& line : info.readAll().split('\n')) {
-                const qsizetype colon = line.indexOf(':');
-                if (colon < 0 || !line.startsWith("drm-")) {
+            std::string_view rest(infoBuf, static_cast<size_t>(bytes));
+            while (!rest.empty()) {
+                const size_t nl = rest.find('\n');
+                const std::string_view line = nl == std::string_view::npos ? rest : rest.substr(0, nl);
+                rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
+                if (!line.starts_with("drm-")) {
                     continue;
                 }
-                const QByteArray key = line.left(colon);
-                const QByteArray val = line.mid(colon + 1).trimmed();
+                const size_t colon = line.find(':');
+                if (colon == std::string_view::npos) {
+                    continue;
+                }
+                const std::string_view key = line.substr(0, colon);
+                const std::string_view val = trimSv(line.substr(colon + 1));
                 if (key == "drm-driver") {
                     driver = val;
                 } else if (key == "drm-pdev") {
                     pdev = val;
                 } else if (key == "drm-client-id") {
                     clientId = val;
-                } else if (key.startsWith("drm-cycles-")) {
-                    engines[key.mid(11)].first = val.toULongLong();
-                } else if (key.startsWith("drm-total-cycles-")) {
-                    engines[key.mid(17)].second = val.toULongLong();
-                } else if (key.startsWith("drm-engine-") && !key.startsWith("drm-engine-capacity-")) {
-                    auto& e = engines[key.mid(11)];
-                    e.first = val.split(' ').value(0).toULongLong();
+                } else if (key.starts_with("drm-cycles-")) {
+                    const auto cls = key.substr(11);
+                    engines[QByteArray(cls.data(), static_cast<qsizetype>(cls.size()))].first = parseLeadingU64(val);
+                } else if (key.starts_with("drm-total-cycles-")) {
+                    const auto cls = key.substr(17);
+                    engines[QByteArray(cls.data(), static_cast<qsizetype>(cls.size()))].second = parseLeadingU64(val);
+                } else if (key.starts_with("drm-engine-") && !key.starts_with("drm-engine-capacity-")) {
+                    const auto cls = key.substr(11);
+                    auto& e = engines[QByteArray(cls.data(), static_cast<qsizetype>(cls.size()))];
+                    e.first = parseLeadingU64(val);
                     e.second = now;
                 }
             }
-            if (clientId.isEmpty() || engines.isEmpty()) {
+            if (clientId.empty() || engines.isEmpty()) {
                 continue;
             }
-            const QString client = QString::fromLatin1(driver + '@' + pdev + '#' + clientId);
+            const QString client = QString::fromLatin1(driver.data(), static_cast<qsizetype>(driver.size())) + u'@' +
+                                   QString::fromLatin1(pdev.data(), static_cast<qsizetype>(pdev.size())) + u'#' +
+                                   QString::fromLatin1(clientId.data(), static_cast<qsizetype>(clientId.size()));
             if (seenClients.contains(client)) {
                 continue;
             }
@@ -536,6 +640,14 @@ void Gpu::readGpuTemperature() {
         m_temperature = newTemp;
         emit temperatureChanged();
     }
+}
+
+void Gpu::onStopped() {
+    m_drmPrevCounters.clear();
+    m_drmHasPrev = false;
+    m_drmClock.invalidate();
+    m_xePrevIdle.clear();
+    m_xeClock.invalidate();
 }
 
 void Gpu::resetUsage() {

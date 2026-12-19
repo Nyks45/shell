@@ -114,12 +114,14 @@ void HyprExtras::applyOptions(const QVariantHash& options) {
 }
 
 void HyprExtras::refreshOptions() {
-    if (!m_optionsRefresh.isNull()) {
+    if (m_optionsRefresh) {
         m_optionsRefresh->close();
+        m_optionsRefresh->deleteLater();
+        m_optionsRefresh.clear();
     }
 
     m_optionsRefresh = makeRequestJson(u"descriptions"_s, [this](bool success, const QJsonDocument& response) {
-        m_optionsRefresh.reset();
+        m_optionsRefresh.clear();
         if (!success) {
             return;
         }
@@ -144,12 +146,14 @@ void HyprExtras::refreshOptions() {
 }
 
 void HyprExtras::refreshDevices() {
-    if (!m_devicesRefresh.isNull()) {
+    if (m_devicesRefresh) {
         m_devicesRefresh->close();
+        m_devicesRefresh->deleteLater();
+        m_devicesRefresh.clear();
     }
 
     m_devicesRefresh = makeRequestJson(u"devices"_s, [this](bool success, const QJsonDocument& response) {
-        m_devicesRefresh.reset();
+        m_devicesRefresh.clear();
         if (success) {
             m_devices->updateLastIpcObject(response.object());
         }
@@ -173,25 +177,27 @@ void HyprExtras::socketStateChanged(QLocalSocket::LocalSocketState state) {
 }
 
 void HyprExtras::readEvent() {
-    while (true) {
+    while (m_socket->canReadLine()) {
         auto rawEvent = m_socket->readLine();
         if (rawEvent.isEmpty()) {
             break;
         }
-        rawEvent.truncate(rawEvent.length() - 1); // Remove trailing \n
+        if (rawEvent.endsWith('\n')) {
+            rawEvent.truncate(rawEvent.length() - 1);
+        }
         const auto sep = rawEvent.indexOf(">>");
         if (sep < 0) {
             qCWarning(lcHypr) << "readEvent: malformed event (no >> separator):" << rawEvent;
             continue;
         }
-        handleEvent(QString::fromUtf8(QByteArrayView(rawEvent.data(), sep)));
+        handleEvent(QByteArrayView(rawEvent.constData(), sep));
     }
 }
 
-void HyprExtras::handleEvent(const QString& event) {
-    if (event == u"configreloaded"_s) {
+void HyprExtras::handleEvent(QByteArrayView event) {
+    if (event == "configreloaded") {
         refreshOptions();
-    } else if (event == u"activelayout"_s) {
+    } else if (event == "activelayout") {
         refreshDevices();
     }
 }
@@ -209,43 +215,50 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
         return {};
     }
 
-    auto socket = SocketPtr::create(this);
+    auto* socket = new QLocalSocket(this);
+    QPointer<QLocalSocket> guard(socket);
     auto buffer = QSharedPointer<QByteArray>::create();
     auto done = QSharedPointer<bool>::create(false);
 
-    QObject::connect(socket.data(), &QLocalSocket::connected, this, [socket, request] {
-        socket->write(request.toUtf8());
-        socket->flush();
+    QObject::connect(socket, &QLocalSocket::connected, this, [guard, request] {
+        if (!guard) {
+            return;
+        }
+        guard->write(request.toUtf8());
+        guard->flush();
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::readyRead, this, [socket, buffer, done] {
-        if (!*done && socket->isOpen()) {
-            buffer->append(socket->readAll());
+    QObject::connect(socket, &QLocalSocket::readyRead, this, [guard, buffer, done] {
+        if (guard && !*done && guard->isOpen()) {
+            buffer->append(guard->readAll());
         }
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::readChannelFinished, this, [socket, buffer, done, callback] {
+    QObject::connect(socket, &QLocalSocket::readChannelFinished, this, [guard, buffer, done, callback] {
         if (*done) {
             return;
         }
         *done = true;
-        if (socket->isOpen() && socket->bytesAvailable() > 0) {
-            buffer->append(socket->readAll());
+        if (guard && guard->isOpen() && guard->bytesAvailable() > 0) {
+            buffer->append(guard->readAll());
         }
         callback(true, std::move(*buffer));
-        if (socket->isOpen()) {
-            socket->close();
+        if (guard) {
+            if (guard->isOpen()) {
+                guard->close();
+            }
+            guard->deleteLater();
         }
     });
 
-    QObject::connect(socket.data(), &QLocalSocket::errorOccurred, this,
-        [socket, buffer, done, request, callback](QLocalSocket::LocalSocketError err) {
+    QObject::connect(socket, &QLocalSocket::errorOccurred, this,
+        [guard, buffer, done, request, callback](QLocalSocket::LocalSocketError err) {
             if (*done) {
                 return;
             }
             *done = true;
-            if (socket->isOpen() && socket->bytesAvailable() > 0) {
-                buffer->append(socket->readAll());
+            if (guard && guard->isOpen() && guard->bytesAvailable() > 0) {
+                buffer->append(guard->readAll());
             }
             if (err == QLocalSocket::PeerClosedError && !buffer->isEmpty()) {
                 callback(true, std::move(*buffer));
@@ -253,14 +266,17 @@ HyprExtras::SocketPtr HyprExtras::makeRequest(
                 qCWarning(lcHypr) << "makeRequest: error making request:" << err << "| request:" << request;
                 callback(false, {});
             }
-            if (socket->isOpen()) {
-                socket->close();
+            if (guard) {
+                if (guard->isOpen()) {
+                    guard->close();
+                }
+                guard->deleteLater();
             }
         });
 
     socket->connectToServer(m_requestSocket);
 
-    return socket;
+    return guard;
 }
 
 } // namespace caelestia::shell::services::hypr

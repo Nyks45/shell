@@ -91,6 +91,7 @@ public:
     float m_size[2] = {};
     float m_radii[4] = {};
     float m_color[4] = {};
+    quint64 m_revision = 0;
 };
 
 class RoundedMaskMaterialShader : public QSGMaterialShader {
@@ -100,6 +101,9 @@ public:
     bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override;
     void updateSampledImage(RenderState& state, int binding, QSGTexture** texture, QSGMaterial* newMaterial,
         QSGMaterial* oldMaterial) override;
+
+private:
+    quint64 m_lastRevision = 0;
 };
 
 class RoundedMaskNode : public QSGGeometryNode {

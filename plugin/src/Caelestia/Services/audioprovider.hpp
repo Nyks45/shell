@@ -38,12 +38,12 @@ protected:
     AudioProcessor* m_processor;
 
     void init();
+    [[nodiscard]] bool hasThread() const { return m_thread != nullptr; }
+    void start() override;
+    void stop() override;
 
 private:
     QThread* m_thread;
-
-    void start() override;
-    void stop() override;
 };
 
 } // namespace caelestia::shell::services

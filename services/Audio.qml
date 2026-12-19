@@ -68,7 +68,6 @@ Singleton {
     readonly property real sourceVolume: source?.audio?.volume ?? 0
 
     readonly property alias cava: cava
-    readonly property alias beatTracker: beatTracker
 
     // The OSD shows only for the user's own changes: the volume keys (Hyprland
     // runs wpctl and tells us through caelestia:volumeKey) and the shell's own
@@ -823,10 +822,6 @@ Singleton {
         id: cava
 
         bars: GlobalConfig.services.visualiserBars
-    }
-
-    BeatTracker {
-        id: beatTracker
     }
 
     IpcHandler {

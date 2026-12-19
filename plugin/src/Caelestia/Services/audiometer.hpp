@@ -68,6 +68,10 @@ private:
     std::vector<TargetSpec> m_desiredTargets;
     std::atomic<quint64> m_targetsGeneration{ 0 };
 
+    std::mutex m_wakeMutex;
+    void* m_wakeLoop = nullptr;
+    void* m_wakeEvent = nullptr;
+
     std::mutex m_slotsMutex;
     std::vector<std::pair<QString, std::shared_ptr<PeakSlot>>> m_activeSlots;
 

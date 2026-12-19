@@ -104,7 +104,9 @@ void WavyLine::setWaveProgress(qreal progress) {
     if (!qFuzzyCompare(m_waveProgress + 1.0, progress + 1.0)) {
         m_waveProgress = progress;
         emit waveProgressChanged();
-        update();
+        if (!qFuzzyIsNull(m_amplitudeMultiplier)) {
+            update();
+        }
     }
 }
 
@@ -190,6 +192,11 @@ void WavyLine::paintLinear(QPainter* painter) {
     const auto fullEnd = width() - m_lineWidth / 2.0;
     const auto drawEnd = start + (fullEnd - start) * m_value;
 
+    if (qFuzzyIsNull(m_amplitudeMultiplier)) {
+        painter->drawLine(QPointF(start, centerY), QPointF(drawEnd, centerY));
+        return;
+    }
+
     QPainterPath path;
     bool first = true;
 
@@ -227,6 +234,13 @@ void WavyLine::paintArc(QPainter* painter) {
     const auto drawAngleRad = m_fullAngleRad * m_value;
 
     if (drawAngleRad <= 0) {
+        return;
+    }
+
+    if (qFuzzyIsNull(m_amplitudeMultiplier)) {
+        const QRectF arcRect(cx - radius, cy - radius, radius * 2.0, radius * 2.0);
+        // QPainter angles are 1/16th degree counter-clockwise; negative sweep goes clockwise.
+        painter->drawArc(arcRect, qRound(-m_startAngle * 16.0), qRound(-m_fullAngle * m_value * 16.0));
         return;
     }
 

@@ -43,12 +43,16 @@ public:
     float m_invertedOuter[4] = {};
     float m_invertedInner[4] = {};
     BlobRectData m_rects[k_maxRects] = {};
+    quint64 m_revision = 0;
 };
 
 class BlobMaterialShader : public QSGMaterialShader {
 public:
     BlobMaterialShader();
     bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override;
+
+private:
+    quint64 m_lastRevision = 0;
 };
 
 } // namespace caelestia::shell::blobs

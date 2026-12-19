@@ -24,8 +24,7 @@ namespace caelestia::shell::services {
 PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
     : m_loop(nullptr)
     , m_stream(nullptr)
-    , m_timer(nullptr)
-    , m_idle(true)
+    , m_stopEvent(nullptr)
     , m_token(std::move(token))
     , m_collector(collector) {
     pw_init(nullptr, nullptr);
@@ -37,15 +36,15 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
         return;
     }
 
-    timespec timeout = { .tv_sec = 0, .tv_nsec = 10 * SPA_NSEC_PER_MSEC };
-    m_timer = pw_loop_add_timer(pw_main_loop_get_loop(m_loop), handleTimeout, this);
-    if (!m_timer) {
-        qCWarning(lcAcWorker) << "init: failed to create timer";
+    pw_loop* loop = pw_main_loop_get_loop(m_loop);
+    m_stopEvent = pw_loop_add_event(loop, handleStop, this);
+    if (!m_stopEvent) {
+        qCWarning(lcAcWorker) << "init: failed to create stop event";
         pw_main_loop_destroy(m_loop);
+        m_loop = nullptr;
         pw_deinit();
         return;
     }
-    pw_loop_update_timer(pw_main_loop_get_loop(m_loop), m_timer, &timeout, &timeout, false);
 
     auto* props = pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Music", nullptr);
@@ -78,10 +77,13 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
         self->processStream();
     };
 
-    m_stream = pw_stream_new_simple(pw_main_loop_get_loop(m_loop), "caelestia-shell", props, &events, this);
+    m_stream = pw_stream_new_simple(loop, "caelestia-shell", props, &events, this);
     if (!m_stream) {
         qCWarning(lcAcWorker) << "init: failed to create stream";
+        pw_loop_destroy_source(loop, m_stopEvent);
+        m_stopEvent = nullptr;
         pw_main_loop_destroy(m_loop);
+        m_loop = nullptr;
         pw_deinit();
         return;
     }
@@ -93,49 +95,49 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
     if (success < 0) {
         qCWarning(lcAcWorker) << "init: failed to connect stream";
         pw_stream_destroy(m_stream);
+        pw_loop_destroy_source(loop, m_stopEvent);
+        m_stopEvent = nullptr;
         pw_main_loop_destroy(m_loop);
+        m_loop = nullptr;
         pw_deinit();
         return;
     }
 
-    pw_main_loop_run(m_loop);
+    m_collector->registerLoop(m_loop, m_stopEvent);
+    if (!m_token.stop_requested()) {
+        pw_main_loop_run(m_loop);
+    }
+    m_collector->unregisterLoop();
+    m_collector->setStreaming(false);
 
     pw_stream_destroy(m_stream);
+    pw_loop_destroy_source(loop, m_stopEvent);
+    m_stopEvent = nullptr;
     pw_main_loop_destroy(m_loop);
+    m_loop = nullptr;
     pw_deinit();
 }
 
-void PipeWireWorker::handleTimeout(void* data, uint64_t expirations) {
+void PipeWireWorker::handleStop(void* data, uint64_t) {
     auto* self = static_cast<PipeWireWorker*>(data);
-
     if (self->m_token.stop_requested()) {
         pw_main_loop_quit(self->m_loop);
-        return;
-    }
-
-    if (!self->m_idle) {
-        if (expirations < 10) {
-            self->m_collector->clearBuffer();
-        } else {
-            self->m_idle = true;
-            timespec timeout = { .tv_sec = 0, .tv_nsec = 500 * SPA_NSEC_PER_MSEC };
-            pw_loop_update_timer(pw_main_loop_get_loop(self->m_loop), self->m_timer, &timeout, &timeout, false);
-        }
     }
 }
 
 void PipeWireWorker::streamStateChanged(pw_stream_state state) {
-    m_idle = false;
     switch (state) {
-    case PW_STREAM_STATE_PAUSED: {
-        timespec timeout = { .tv_sec = 0, .tv_nsec = 10 * SPA_NSEC_PER_MSEC };
-        pw_loop_update_timer(pw_main_loop_get_loop(m_loop), m_timer, &timeout, &timeout, false);
-        break;
-    }
     case PW_STREAM_STATE_STREAMING:
-        pw_loop_update_timer(pw_main_loop_get_loop(m_loop), m_timer, nullptr, nullptr, false);
+        m_collector->setStreaming(true);
+        break;
+    case PW_STREAM_STATE_PAUSED:
+    case PW_STREAM_STATE_UNCONNECTED:
+        m_collector->setStreaming(false);
+        m_collector->clearBuffer();
         break;
     case PW_STREAM_STATE_ERROR:
+        m_collector->setStreaming(false);
+        m_collector->clearBuffer();
         pw_main_loop_quit(m_loop);
         break;
     default:
@@ -232,6 +234,26 @@ AudioCollector::~AudioCollector() {
     AudioCollector::stop();
 }
 
+bool AudioCollector::isStreaming() const {
+    return m_streaming.load(std::memory_order_acquire);
+}
+
+void AudioCollector::setStreaming(bool streaming) {
+    m_streaming.store(streaming, std::memory_order_release);
+}
+
+void AudioCollector::registerLoop(pw_main_loop* loop, spa_source* stopEvent) {
+    const std::scoped_lock lock(m_loopMutex);
+    m_loop = loop;
+    m_stopEvent = stopEvent;
+}
+
+void AudioCollector::unregisterLoop() {
+    const std::scoped_lock lock(m_loopMutex);
+    m_loop = nullptr;
+    m_stopEvent = nullptr;
+}
+
 void AudioCollector::start() {
     if (m_thread.joinable()) {
         return;
@@ -247,6 +269,12 @@ void AudioCollector::start() {
 void AudioCollector::stop() {
     if (m_thread.joinable()) {
         m_thread.request_stop();
+        {
+            const std::scoped_lock lock(m_loopMutex);
+            if (m_loop && m_stopEvent) {
+                pw_loop_signal_event(pw_main_loop_get_loop(m_loop), m_stopEvent);
+            }
+        }
         m_thread.join();
     }
 }

@@ -492,10 +492,6 @@ void Lyrics::doLoad() {
     }
     m_settingFromPrefs = false;
 
-    // Always populate online candidates for the picker, regardless of preferred backend
-    searchLrclibCandidates(reqId);
-    searchNetEaseCandidates(reqId);
-
     if (restored.isValid()) {
         // Honor saved selection for this track
         m_settingFromPrefs = true;
@@ -503,6 +499,10 @@ void Lyrics::doLoad() {
         m_settingFromPrefs = false;
         return;
     }
+
+    // Always populate online candidates for the picker, regardless of preferred backend
+    searchLrclibCandidates(reqId);
+    searchNetEaseCandidates(reqId);
 
     // Primary attempt by preferred backend
     switch (m_preferredBackend) {
@@ -1016,7 +1016,6 @@ QNetworkReply* Lyrics::getJson(const QUrl& url, const QHash<QByteArray, QByteArr
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     req.setRawHeader("Cache-Control"_ba, "no-cache, no-store"_ba);
     req.setRawHeader("Pragma"_ba, "no-cache"_ba);
-    req.setRawHeader("Connection"_ba, "close"_ba);
     req.setRawHeader("Accept"_ba, "application/json"_ba);
     for (auto it = headers.constBegin(); it != headers.constEnd(); ++it) {
         req.setRawHeader(it.key(), it.value());

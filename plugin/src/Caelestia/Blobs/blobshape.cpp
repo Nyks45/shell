@@ -116,6 +116,8 @@ void BlobShape::componentComplete() {
 
 void BlobShape::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
+    if (!isVisible() && oldGeometry.isEmpty())
+        return;
     updateCenteredDeformMatrix();
     if (m_group) {
         // Accumulate sub-pixel drift so slow movements don't desync the shader
@@ -274,8 +276,8 @@ void BlobShape::collectNearbyRects(float pad, QVector<BlobShape*>& rectShapes) {
         if (other->isInvertedRect())
             continue;
 
-        // Skip zero-size rects
-        if (other->width() <= 0 || other->height() <= 0)
+        // Skip invisible or zero-size rects
+        if (!other->isVisible() || other->opacity() <= 0.0 || other->width() <= 0 || other->height() <= 0)
             continue;
 
         if (isExcluded(other))
@@ -436,7 +438,7 @@ void BlobShape::applyCornerFill(float smoothFactor, const QVector<BlobShape*>& r
 QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) {
     Q_UNUSED(data);
 
-    if (!m_group) {
+    if (!m_group || (!isInvertedRect() && (width() <= 0 || height() <= 0))) {
         delete oldNode;
         return nullptr;
     }
@@ -490,6 +492,7 @@ QSGNode* BlobShape::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data)
     material->m_rectCount = count;
     for (int i = 0; i < count; ++i)
         material->m_rects[i] = m_cachedRects[i];
+    ++material->m_revision;
 
     node->markDirty(QSGNode::DirtyMaterial);
 

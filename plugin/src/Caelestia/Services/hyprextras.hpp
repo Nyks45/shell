@@ -2,8 +2,8 @@
 
 #include <qlocalsocket.h>
 #include <qobject.h>
+#include <qpointer.h>
 #include <qqmlintegration.h>
-#include <qsharedpointer.h>
 #include <qvariant.h>
 
 namespace caelestia::shell::services::hypr {
@@ -37,7 +37,7 @@ signals:
     void usingLuaChanged();
 
 private:
-    using SocketPtr = QSharedPointer<QLocalSocket>;
+    using SocketPtr = QPointer<QLocalSocket>;
 
     QString m_requestSocket;
     QString m_eventSocket;
@@ -54,7 +54,7 @@ private:
     void socketError(QLocalSocket::LocalSocketError error) const;
     void socketStateChanged(QLocalSocket::LocalSocketState state);
     void readEvent();
-    void handleEvent(const QString& event);
+    void handleEvent(QByteArrayView event);
 
     SocketPtr makeRequestJson(const QString& request, const std::function<void(bool, QJsonDocument)>& callback);
     SocketPtr makeRequest(const QString& request, const std::function<void(bool, QByteArray)>& callback);

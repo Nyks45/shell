@@ -2,6 +2,7 @@
 
 #include <qbytearray.h>
 #include <qbytearrayview.h>
+#include <qelapsedtimer.h>
 #include <qfuturewatcher.h>
 #include <qhash.h>
 #include <qpointer.h>
@@ -41,6 +42,7 @@ signals:
     void primaryDiskChanged();
 
 protected:
+    void onStopped() override;
     void tick() override;
 
 private:
@@ -77,6 +79,7 @@ private:
     QList<DiskInfo*> m_disks;
     QPointer<DiskInfo> m_manualPrimaryDisk;
     QFutureWatcher<AccumHash>* const m_futureWatcher;
+    QElapsedTimer m_lastRead;
 };
 
 } // namespace caelestia::shell::services

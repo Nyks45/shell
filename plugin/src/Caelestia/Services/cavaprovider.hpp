@@ -29,7 +29,9 @@ private:
     double* m_out;
 
     int m_bars;
+    bool m_allZero = true;
     QVector<double> m_values;
+    QVector<double> m_workValues;
 
     void reload();
     void initCava();
@@ -57,6 +59,8 @@ signals:
     void valuesChanged();
 
 private:
+    void start() override;
+
     int m_bars;
     QVector<double> m_values;
 

@@ -112,7 +112,20 @@ void RoundedMask::watchProvider(QSGTextureProvider* provider) {
     if (!m_provider)
         return;
 
-    QObject::connect(m_provider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update);
+    QObject::connect(
+        m_provider, &QSGTextureProvider::textureChanged, this,
+        [this] {
+            if (m_node && m_provider) {
+                auto* const mat = static_cast<RoundedMaskMaterial*>(m_node->material());
+                auto* const tex = m_provider->texture();
+                if (tex && tex == mat->m_texture) {
+                    m_node->markDirty(QSGNode::DirtyMaterial);
+                    return;
+                }
+            }
+            update();
+        },
+        Qt::DirectConnection);
     // Emitted on the render thread by the provider's cleanup job; drop the texture before it is rendered again
     QObject::connect(
         m_provider, &QObject::destroyed, this,
@@ -156,21 +169,37 @@ QSGNode* RoundedMask::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* dat
         material->m_fallback.reset(window()->createTextureFromImage(blank));
     }
     material->m_texture = texture;
-    material->m_size[0] = static_cast<float>(width()) * dpr;
-    material->m_size[1] = static_cast<float>(height()) * dpr;
+    const float newW = static_cast<float>(width()) * dpr;
+    const float newH = static_cast<float>(height()) * dpr;
     const auto maxRadius = static_cast<float>(std::min(width(), height()) / 2);
     const auto clampRadius = [&](qreal radius) {
         return std::clamp(static_cast<float>(radius), 0.0f, maxRadius) * dpr;
     };
-    material->m_radii[0] = clampRadius(m_topLeftRadius);
-    material->m_radii[1] = clampRadius(m_topRightRadius);
-    material->m_radii[2] = clampRadius(m_bottomRightRadius);
-    material->m_radii[3] = clampRadius(m_bottomLeftRadius);
+    const float newRadii[4] = {
+        clampRadius(m_topLeftRadius),
+        clampRadius(m_topRightRadius),
+        clampRadius(m_bottomRightRadius),
+        clampRadius(m_bottomLeftRadius),
+    };
     const auto alpha = m_color.alphaF();
-    material->m_color[0] = m_color.redF() * alpha;
-    material->m_color[1] = m_color.greenF() * alpha;
-    material->m_color[2] = m_color.blueF() * alpha;
-    material->m_color[3] = alpha;
+    const float newColor[4] = {
+        m_color.redF() * alpha,
+        m_color.greenF() * alpha,
+        m_color.blueF() * alpha,
+        alpha,
+    };
+    const auto fuzzyEq = [](float a, float b) {
+        return qFuzzyCompare(a + 1.0f, b + 1.0f);
+    };
+    if (!fuzzyEq(material->m_size[0], newW) || !fuzzyEq(material->m_size[1], newH) ||
+        !std::ranges::equal(material->m_radii, newRadii, fuzzyEq) ||
+        !std::ranges::equal(material->m_color, newColor, fuzzyEq)) {
+        material->m_size[0] = newW;
+        material->m_size[1] = newH;
+        std::memcpy(material->m_radii, newRadii, sizeof(newRadii));
+        std::memcpy(material->m_color, newColor, sizeof(newColor));
+        ++material->m_revision;
+    }
     node->markDirty(QSGNode::DirtyMaterial);
 
     return node;
@@ -207,24 +236,30 @@ RoundedMaskMaterialShader::RoundedMaskMaterialShader() {
 
 bool RoundedMaskMaterialShader::updateUniformData(
     RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) {
-    Q_UNUSED(oldMaterial);
     auto* const mat = static_cast<RoundedMaskMaterial*>(newMaterial);
     QByteArray* const buf = state.uniformData();
     Q_ASSERT(buf->size() >= 112);
 
+    bool changed = false;
     if (state.isMatrixDirty()) {
         const QMatrix4x4 m = state.combinedMatrix();
         std::memcpy(buf->data(), m.constData(), 64);
+        changed = true;
     }
     if (state.isOpacityDirty()) {
         const float opacity = state.opacity();
         std::memcpy(buf->data() + 64, &opacity, 4);
+        changed = true;
     }
 
-    std::memcpy(buf->data() + 72, mat->m_size, 8);
-    std::memcpy(buf->data() + 80, mat->m_radii, 16);
-    std::memcpy(buf->data() + 96, mat->m_color, 16);
-    return true;
+    if (oldMaterial != newMaterial || mat->m_revision != m_lastRevision) {
+        std::memcpy(buf->data() + 72, mat->m_size, 8);
+        std::memcpy(buf->data() + 80, mat->m_radii, 16);
+        std::memcpy(buf->data() + 96, mat->m_color, 16);
+        m_lastRevision = mat->m_revision;
+        changed = true;
+    }
+    return changed;
 }
 
 void RoundedMaskMaterialShader::updateSampledImage(

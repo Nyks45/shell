@@ -33,19 +33,26 @@ BlobMaterialShader::BlobMaterialShader() {
 }
 
 bool BlobMaterialShader::updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) {
-    Q_UNUSED(oldMaterial);
     auto* mat = static_cast<BlobMaterial*>(newMaterial);
     QByteArray* buf = state.uniformData();
     Q_ASSERT(buf->size() >= 1440);
 
+    bool changed = false;
     if (state.isMatrixDirty()) {
         const QMatrix4x4 m = state.combinedMatrix();
         memcpy(buf->data(), m.constData(), 64);
+        changed = true;
     }
     if (state.isOpacityDirty()) {
         const float opacity = state.opacity();
         memcpy(buf->data() + 64, &opacity, 4);
+        changed = true;
     }
+
+    if (oldMaterial == newMaterial && mat->m_revision == m_lastRevision) {
+        return changed;
+    }
+    m_lastRevision = mat->m_revision;
 
     // Padded rect (offset 68)
     memcpy(buf->data() + 68, &mat->m_paddedX, 4);

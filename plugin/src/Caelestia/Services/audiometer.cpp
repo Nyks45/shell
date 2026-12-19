@@ -1,6 +1,5 @@
 #include "audiometer.hpp"
 
-#include <qdatetime.h>
 #include <qloggingcategory.h>
 
 #include <pipewire/pipewire.h>
@@ -10,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stop_token>
+#include <time.h>
 #include <unordered_map>
 #include <vector>
 
@@ -21,7 +21,9 @@ constexpr uint32_t k_peakRateHz = 25;
 constexpr qint64 k_stalePeakMs = 120;
 
 qint64 currentSteadyMs() {
-    return QDateTime::currentMSecsSinceEpoch();
+    struct timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<qint64>(ts.tv_sec) * 1000LL + static_cast<qint64>(ts.tv_nsec) / 1000000LL;
 }
 
 struct StreamEntry {
@@ -45,13 +47,17 @@ class MeterWorker {
 public:
     MeterWorker(std::stop_token token, std::mutex& targetsMutex,
         const std::vector<caelestia::shell::services::AudioPeakMonitor::TargetSpec>& desiredTargets,
-        const std::atomic<quint64>& generation, std::mutex& slotsMutex,
+        const std::atomic<quint64>& generation, std::mutex& wakeMutex, void*& wakeLoop, void*& wakeEvent,
+        std::mutex& slotsMutex,
         std::vector<std::pair<QString, std::shared_ptr<caelestia::shell::services::AudioPeakMonitor::PeakSlot>>>&
             activeSlots)
         : m_token(std::move(token))
         , m_targetsMutex(targetsMutex)
         , m_desiredTargets(desiredTargets)
         , m_generation(generation)
+        , m_wakeMutex(wakeMutex)
+        , m_wakeLoop(wakeLoop)
+        , m_wakeEvent(wakeEvent)
         , m_slotsMutex(slotsMutex)
         , m_activeSlots(activeSlots) {}
 
@@ -66,20 +72,32 @@ public:
         }
 
         pw_loop* loop = pw_main_loop_get_loop(m_loop);
-        m_timer = pw_loop_add_timer(loop, handleTimer, this);
-        if (!m_timer) {
-            qCWarning(lcAudioMeter) << "failed to create PipeWire timer";
+        m_event = pw_loop_add_event(loop, handleWake, this);
+        if (!m_event) {
+            qCWarning(lcAudioMeter) << "failed to create PipeWire wake event";
             pw_main_loop_destroy(m_loop);
             m_loop = nullptr;
             pw_deinit();
             return;
         }
 
-        timespec interval = { .tv_sec = 0, .tv_nsec = 25 * SPA_NSEC_PER_MSEC };
-        timespec initial = { .tv_sec = 0, .tv_nsec = 1 * SPA_NSEC_PER_MSEC };
-        pw_loop_update_timer(loop, m_timer, &initial, &interval, false);
+        {
+            const std::scoped_lock lock(m_wakeMutex);
+            m_wakeLoop = loop;
+            m_wakeEvent = m_event;
+        }
 
-        pw_main_loop_run(m_loop);
+        const quint64 initialGen = m_generation.load(std::memory_order_acquire);
+        if (!m_token.stop_requested()) {
+            reconcile(initialGen);
+            pw_main_loop_run(m_loop);
+        }
+
+        {
+            const std::scoped_lock lock(m_wakeMutex);
+            m_wakeLoop = nullptr;
+            m_wakeEvent = nullptr;
+        }
 
         for (auto& [key, entry] : m_streams) {
             destroyStreamEntry(std::move(entry));
@@ -90,15 +108,15 @@ public:
             m_activeSlots.clear();
         }
 
-        pw_loop_destroy_source(loop, m_timer);
-        m_timer = nullptr;
+        pw_loop_destroy_source(loop, m_event);
+        m_event = nullptr;
         pw_main_loop_destroy(m_loop);
         m_loop = nullptr;
         pw_deinit();
     }
 
 private:
-    static void handleTimer(void* data, uint64_t) {
+    static void handleWake(void* data, uint64_t) {
         auto* self = static_cast<MeterWorker*>(data);
         if (self->m_token.stop_requested()) {
             pw_main_loop_quit(self->m_loop);
@@ -257,12 +275,15 @@ private:
     std::mutex& m_targetsMutex;
     const std::vector<caelestia::shell::services::AudioPeakMonitor::TargetSpec>& m_desiredTargets;
     const std::atomic<quint64>& m_generation;
+    std::mutex& m_wakeMutex;
+    void*& m_wakeLoop;
+    void*& m_wakeEvent;
     std::mutex& m_slotsMutex;
     std::vector<std::pair<QString, std::shared_ptr<caelestia::shell::services::AudioPeakMonitor::PeakSlot>>>&
         m_activeSlots;
 
     pw_main_loop* m_loop = nullptr;
-    spa_source* m_timer = nullptr;
+    spa_source* m_event = nullptr;
     quint64 m_appliedGeneration = 0;
     std::unordered_map<std::string, std::unique_ptr<StreamEntry>> m_streams;
 };
@@ -325,6 +346,12 @@ void AudioPeakMonitor::setTargets(const QVariantList& targets) {
         m_desiredTargets = std::move(parsed);
     }
     m_targetsGeneration.fetch_add(1, std::memory_order_release);
+    {
+        const std::scoped_lock lock(m_wakeMutex);
+        if (m_wakeLoop && m_wakeEvent) {
+            pw_loop_signal_event(static_cast<pw_loop*>(m_wakeLoop), static_cast<spa_source*>(m_wakeEvent));
+        }
+    }
     emit targetsChanged();
 }
 
@@ -339,8 +366,8 @@ void AudioPeakMonitor::startWorker() {
     // Force reconcile immediately even if targets were set before activation.
     m_targetsGeneration.fetch_add(1, std::memory_order_release);
     m_thread = std::jthread([this](std::stop_token token) {
-        MeterWorker worker(std::move(token), m_targetsMutex, m_desiredTargets, m_targetsGeneration, m_slotsMutex,
-            m_activeSlots);
+        MeterWorker worker(std::move(token), m_targetsMutex, m_desiredTargets, m_targetsGeneration, m_wakeMutex,
+            m_wakeLoop, m_wakeEvent, m_slotsMutex, m_activeSlots);
         worker.run();
     });
     m_pollTimer.start();
@@ -350,6 +377,12 @@ void AudioPeakMonitor::stopWorker() {
     m_pollTimer.stop();
     if (m_thread.joinable()) {
         m_thread.request_stop();
+        {
+            const std::scoped_lock lock(m_wakeMutex);
+            if (m_wakeLoop && m_wakeEvent) {
+                pw_loop_signal_event(static_cast<pw_loop*>(m_wakeLoop), static_cast<spa_source*>(m_wakeEvent));
+            }
+        }
         m_thread.join();
     }
     m_smoothed.clear();

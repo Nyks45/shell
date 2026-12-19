@@ -23,7 +23,7 @@ AudioProcessor::~AudioProcessor() {
 
 void AudioProcessor::init() {
     m_timer = new QTimer(this);
-    m_timer->setInterval(static_cast<int>(ac::k_chunkSize * 1000.0 / ac::k_sampleRate));
+    m_timer->setInterval(25);
     connect(m_timer, &QTimer::timeout, this, &AudioProcessor::process);
 }
 
@@ -50,6 +50,8 @@ AudioProvider::~AudioProvider() {
     if (m_thread) {
         m_thread->quit();
         m_thread->wait();
+    } else {
+        delete m_processor;
     }
 }
 
@@ -71,6 +73,9 @@ void AudioProvider::init() {
 
 void AudioProvider::start() {
     if (m_processor) {
+        if (!m_thread) {
+            init();
+        }
         AudioCollector::instance(); // Create instance on main thread
         QMetaObject::invokeMethod(m_processor, &AudioProcessor::start);
     }

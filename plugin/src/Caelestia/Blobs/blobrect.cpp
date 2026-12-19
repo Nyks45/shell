@@ -46,6 +46,21 @@ void BlobRect::updatePolish() {
 }
 
 void BlobRect::updatePhysics() {
+    if (!isVisible() || width() <= 0 || height() <= 0) {
+        if (m_physicsActive) {
+            m_dm00 = 1.0f;
+            m_dm01 = 0.0f;
+            m_dm11 = 1.0f;
+            m_dmVel00 = m_dmVel01 = m_dmVel11 = 0.0f;
+            m_deformMatrix = QMatrix4x4();
+            emit rawDeformMatrixChanged();
+            updateCenteredDeformMatrix();
+            m_physicsActive = false;
+        }
+        m_hasPrevPos = false;
+        return;
+    }
+
     const QPointF scenePos = mapToScene(QPointF(width() / 2.0, height() / 2.0));
 
     if (!m_hasPrevPos) {
@@ -55,14 +70,12 @@ void BlobRect::updatePhysics() {
         return;
     }
 
-    const float dt = static_cast<float>(m_elapsed.restart()) / 1000.0f;
-    if (dt > 0.1f || dt < 0.001f) {
-        m_prevScenePos = scenePos;
-        // Still check atRest on skipped frames to avoid getting stuck
-        if (m_physicsActive)
-            checkAtRest(0.0f);
+    const qint64 elapsedMs = m_elapsed.elapsed();
+    if (elapsedMs < 1) {
         return;
     }
+    m_elapsed.restart();
+    const float dt = std::min(static_cast<float>(elapsedMs) / 1000.0f, 0.05f);
 
     const float velX = static_cast<float>(scenePos.x() - m_prevScenePos.x()) / dt;
     const float velY = static_cast<float>(scenePos.y() - m_prevScenePos.y()) / dt;

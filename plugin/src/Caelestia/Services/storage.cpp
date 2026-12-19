@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace caelestia::shell::services {
 
@@ -201,7 +202,24 @@ QStringList Storage::resolveToPhysicalDisks(const QString& devicePath) {
     if (!S_ISBLK(st.st_mode)) {
         return {};
     }
-    return resolveByDevt(major(st.st_rdev), minor(st.st_rdev));
+    static std::mutex s_cacheMutex;
+    static QHash<dev_t, QStringList> s_cache;
+    {
+        const std::scoped_lock lock(s_cacheMutex);
+        const auto it = s_cache.constFind(st.st_rdev);
+        if (it != s_cache.cend()) {
+            return it.value();
+        }
+    }
+    const QStringList resolved = resolveByDevt(major(st.st_rdev), minor(st.st_rdev));
+    {
+        const std::scoped_lock lock(s_cacheMutex);
+        if (s_cache.size() >= 64) {
+            s_cache.clear();
+        }
+        s_cache.insert(st.st_rdev, resolved);
+    }
+    return resolved;
 }
 
 QHash<QByteArray, Storage::DeviceEntry> Storage::collectDevices() {
@@ -273,9 +291,16 @@ Storage::AccumHash Storage::foldToDisks(const QHash<QByteArray, DeviceEntry>& by
     return byDisk;
 }
 
+void Storage::onStopped() {
+    m_lastRead.invalidate();
+}
+
 void Storage::tick() {
     if (m_futureWatcher->isRunning())
         return;
+    if (m_lastRead.isValid() && m_lastRead.elapsed() < 5000)
+        return;
+    m_lastRead.start();
 
     m_futureWatcher->setFuture(QtConcurrent::run([] {
         return foldToDisks(collectDevices());
