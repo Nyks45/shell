@@ -99,7 +99,10 @@ CustomMouseArea {
             return;
         }
         const topReach = panels.dashboard.visible ? Config.border.clampedThickness + 4 : Math.max(32, Config.border.clampedThickness);
-        if (edgeTouch && Config.dashboard.enabled && event.y <= topReach) {
+        // Only the middle of the top edge (hyprflow's touch_top_width, 0.4): to either side the
+        // touch is for the title bars there
+        const topMiddle = Math.abs(event.x - width / 2) <= width * 0.2;
+        if (edgeTouch && Config.dashboard.enabled && event.y <= topReach && topMiddle) {
             topPull = true;
             dragStart = Qt.point(event.x, 0);
             pullLastY = event.y;
