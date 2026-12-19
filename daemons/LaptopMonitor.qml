@@ -285,25 +285,32 @@ Scope {
         }
     }
 
-    // While away and idle, notice the idle timeouts turning the screen off
+    // While away and idle, notice the idle timeouts turning the screen off: the panel's DPMS state
+    // from sysfs (was `hyprctl monitors -j` every 5 s: a process each time)
     Timer {
-        running: Laptop.presenceWake && shortIdle.isIdle && !root.here && !root.screenOff
+        running: Laptop.presenceWake && shortIdle.isIdle && !root.here && !root.screenOff && root.dpmsPath !== ""
         interval: 5000
         repeat: true
-        onTriggered: dpmsProbe.running = true
+        onTriggered: dpmsFile.reload()
     }
 
-    Process {
-        id: dpmsProbe
+    property string dpmsPath
 
-        command: ["hyprctl", "monitors", "-j"]
+    // The internal panel's connector (card0-eDP-1 ...), once
+    Process {
+        running: true
+        command: ["sh", "-c", "for f in /sys/class/drm/card*-eDP-*/dpms /sys/class/drm/card*-LVDS-*/dpms /sys/class/drm/card*-DSI-*/dpms; do [ -r \"$f\" ] && echo \"$f\" && break; done"]
         stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.screenOff = JSON.parse(text).some(m => m.dpmsStatus === false);
-                } catch (e) {}
-            }
+            onStreamFinished: root.dpmsPath = text.trim()
         }
+    }
+
+    FileView {
+        id: dpmsFile
+
+        path: root.dpmsPath
+        printErrors: false
+        onLoaded: root.screenOff = text().trim() === "Off"
     }
 
     // --- Dim while looking away -----------------------------------------------
