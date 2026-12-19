@@ -38,6 +38,37 @@ target_include_directories(caelestia-boot-splash PRIVATE "${SPLASH_GEN}")
 target_link_libraries(caelestia-boot-splash PRIVATE PkgConfig::WAYLAND_CLIENT m)
 install(TARGETS caelestia-boot-splash DESTINATION "${INSTALL_LIBDIR}")
 
+# OLED care: smart targeted static-element detection & dimming overlay
+set(OLED_GEN "${CMAKE_CURRENT_BINARY_DIR}/oled-care")
+file(MAKE_DIRECTORY "${OLED_GEN}")
+set(OLED_PROTOCOLS
+    "${CMAKE_CURRENT_SOURCE_DIR}/boot-splash/wlr-layer-shell-unstable-v1.xml"
+    "${WAYLAND_PROTOCOLS_DIR}/stable/xdg-shell/xdg-shell.xml"
+    "${WAYLAND_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml"
+    "${WAYLAND_PROTOCOLS_DIR}/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml"
+    "${WAYLAND_PROTOCOLS_DIR}/staging/ext-image-capture-source/ext-image-capture-source-v1.xml"
+    "${WAYLAND_PROTOCOLS_DIR}/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml"
+)
+set(OLED_GEN_SOURCES "")
+foreach(xml ${OLED_PROTOCOLS})
+    get_filename_component(name "${xml}" NAME_WE)
+    add_custom_command(
+        OUTPUT "${OLED_GEN}/${name}-client-protocol.h" "${OLED_GEN}/${name}-protocol.c"
+        COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" "${OLED_GEN}/${name}-client-protocol.h"
+        COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" "${OLED_GEN}/${name}-protocol.c"
+        DEPENDS "${xml}"
+        VERBATIM
+    )
+    list(APPEND OLED_GEN_SOURCES "${OLED_GEN}/${name}-client-protocol.h" "${OLED_GEN}/${name}-protocol.c")
+endforeach()
+add_executable(caelestia-oled-care oled-care/main.c ${OLED_GEN_SOURCES})
+set_target_properties(caelestia-oled-care PROPERTIES C_STANDARD 11)
+target_compile_options(caelestia-oled-care PRIVATE -O2 -w)
+set_source_files_properties(oled-care/main.c PROPERTIES COMPILE_OPTIONS "-O2;-Wall;-Wextra")
+target_include_directories(caelestia-oled-care PRIVATE "${OLED_GEN}")
+target_link_libraries(caelestia-oled-care PRIVATE PkgConfig::WAYLAND_CLIENT m)
+install(TARGETS caelestia-oled-care DESTINATION "${INSTALL_LIBDIR}")
+
 # Fast native boot launcher & deferred Plymouth DRM handoff helper
 pkg_check_modules(LIBPNG REQUIRED IMPORTED_TARGET libpng)
 

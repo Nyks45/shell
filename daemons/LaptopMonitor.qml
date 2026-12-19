@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import qs.services
+import qs.utils
 import qs.modules.lock
 
 // The laptop's automation (settings on the Zenbook page, Laptop service):
@@ -50,9 +51,58 @@ Scope {
     Connections {
         function onUsingLuaChanged(): void {
             root.apply();
+            if (Hypr.usingLua)
+                root.ensureOledLayerRule();
         }
 
         target: Hypr
+    }
+
+    function ensureOledLayerRule(): void {
+        if (Hypr.usingLua)
+            Hypr.dispatch(`function() hl.layer_rule({ match = { namespace = "caelestia-oled-care" }, no_anim = true }) end`);
+    }
+
+    // --- Smart targeted OLED static-element dimming ---------------------------
+    Process {
+        id: oledCareProc
+
+        running: Laptop.loaded && Laptop.oledStaticDim && !root.locked && !root.screenOff && !ShellState.dpmsOff
+        stdinEnabled: true
+        command: [`${Paths.libdir}/caelestia-oled-care`, "--strength", String(Laptop.oledStaticStrength), "--delay", String(Laptop.oledStaticDelay)]
+        stdout: SplitParser {
+            onRead: line => {
+                let r;
+                try {
+                    r = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (typeof r.dimmedPct === "number")
+                    Laptop.oledDimmedPct = r.dimmedPct;
+            }
+        }
+        onRunningChanged: {
+            Laptop.oledCareRunning = running;
+            if (!running)
+                Laptop.oledDimmedPct = 0;
+            else
+                root.ensureOledLayerRule();
+        }
+    }
+
+    Connections {
+        function onOledStaticStrengthChanged(): void {
+            if (oledCareProc.running)
+                oledCareProc.write(JSON.stringify({ strength: Laptop.oledStaticStrength, delay: Laptop.oledStaticDelay }) + "\n");
+        }
+
+        function onOledStaticDelayChanged(): void {
+            if (oledCareProc.running)
+                oledCareProc.write(JSON.stringify({ strength: Laptop.oledStaticStrength, delay: Laptop.oledStaticDelay }) + "\n");
+        }
+
+        target: Laptop
     }
 
     // The internal panel now: its name, size, scale, position, and the rates it offers

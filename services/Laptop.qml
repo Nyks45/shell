@@ -23,6 +23,10 @@ Singleton {
     property bool loaded
     // 60 Hz on battery, the panel's own rate (120 Hz) on the charger
     readonly property bool dynamicRefresh: saved.dynamicRefresh ?? true
+    // Smart targeted OLED static-element ("stale item") detection & dimming
+    readonly property bool oledStaticDim: saved.oledStaticDim ?? true
+    readonly property real oledStaticStrength: saved.oledStaticStrength ?? 0.40
+    readonly property int oledStaticDelay: saved.oledStaticDelay ?? 30
     // Brightness follows the ambient light; the offset is learnt from the
     // user's own changes (brightness = curve(lux) + offset)
     readonly property bool autoBrightness: saved.autoBrightness ?? false
@@ -103,6 +107,9 @@ Singleton {
     property int distance: -1
     readonly property bool presenceRunning: presenceProc.running
     readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceAwayOff || presenceWake || presenceDim || active)
+    // Live status from caelestia-oled-care
+    property real oledDimmedPct: 0
+    property bool oledCareRunning: false
 
     function probePresence(): void {
         if (!presenceProbe.running)

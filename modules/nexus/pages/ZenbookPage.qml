@@ -429,6 +429,64 @@ PageBase {
         }
 
         ToggleRow {
+            text: Tr.tr("Dim static elements")
+            subtext: Laptop.oledStaticDim && Laptop.oledDimmedPct >= 0.1
+                ? Tr.tr("OLED care: softly dims bright static icons and logos (faster over video) — protecting %1% of the screen now").arg(Laptop.oledDimmedPct.toFixed(1))
+                : Tr.tr("OLED care: detects bright icons, logos and bars that stay still and softly dims them (faster over video). Brightens back on change or hover")
+            checked: Laptop.oledStaticDim
+            onToggled: Laptop.set("oledStaticDim", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.oledStaticDim
+            label: Tr.tr("Static dimming strength")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Subtle (25%)")
+                    value: 0.25
+                },
+                MenuItem {
+                    text: Tr.tr("Balanced (40%)")
+                    value: 0.40
+                },
+                MenuItem {
+                    text: Tr.tr("Strong (55%)")
+                    value: 0.55
+                }
+            ]
+            active: menuItems.find(i => Math.abs(i.value - Laptop.oledStaticStrength) < 0.01) ?? null
+            fallbackText: Tr.tr("%1%").arg(Math.round(Laptop.oledStaticStrength * 100))
+            onSelected: item => Laptop.set("oledStaticStrength", item.value)
+        }
+
+        SelectRow {
+            visible: Laptop.oledStaticDim
+            label: Tr.tr("Dim static icons after")
+            subtext: Tr.tr("Applies to static icons over moving video; completely still pages wait longer")
+            menuItems: [
+                MenuItem {
+                    text: root.secsLabel(15)
+                    value: 15
+                },
+                MenuItem {
+                    text: root.secsLabel(30)
+                    value: 30
+                },
+                MenuItem {
+                    text: root.secsLabel(60)
+                    value: 60
+                },
+                MenuItem {
+                    text: root.secsLabel(120)
+                    value: 120
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.oledStaticDelay) ?? null
+            fallbackText: root.secsLabel(Laptop.oledStaticDelay)
+            onSelected: item => Laptop.set("oledStaticDelay", item.value)
+        }
+
+        ToggleRow {
             visible: Laptop.alsPath !== ""
             text: Tr.tr("Adjust brightness to the light")
             subtext: Tr.tr("Follows the ambient light sensor%1. Change the brightness yourself and it learns how bright you like it").arg(Laptop.lux >= 0 ? " " + Tr.tr("(%1 lx now)").arg(Math.round(Laptop.lux)) : "")
