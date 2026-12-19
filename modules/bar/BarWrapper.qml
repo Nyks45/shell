@@ -65,6 +65,39 @@ Item {
         onTriggered: root.minimizePeek = false
     }
 
+    // A finger pulling the pill out from the left edge, or back in by the pill: it follows the
+    // finger and settles at the nearer end (a flick decides), like the top island and the volume
+    // rail. Distance from the edge; -1 when not pulling.
+    property real pull: -1
+    property real pullBase
+    readonly property bool pulling: pull >= 0
+    readonly property real pullDistance: contentWidth + pillGap * 2
+
+    function beginPull(): void {
+        content.warm = true;
+        pullBase = screenState.bar ? pullDistance : 0;
+        pull = pullBase;
+    }
+
+    function pullBy(distance: real): void {
+        if (pulling)
+            pull = Math.max(0, Math.min(pullDistance * 1.15, pullBase + distance));
+    }
+
+    function endPull(vel: real): void {
+        if (!pulling)
+            return;
+        const show = pull + vel * 160 >= pullDistance / 2;
+        pull = -1;
+        if (show && !screenState.bar)
+            screenState.barOverlay = true;
+        screenState.bar = show;
+        if (show)
+            screenState.touchOpened = true;
+        else
+            closeTray();
+    }
+
     function closeTray(): void {
         (content.item as Bar)?.closeTray();
     }
@@ -80,9 +113,9 @@ Item {
     SpringValue {
         id: revealSpring
 
-        stiffness: 300
-        damping: 33
-        target: root.shouldBeVisible ? 1 : 0
+        stiffness: root.pulling ? 1600 : 300
+        damping: root.pulling ? 80 : 33
+        target: root.pulling ? root.pull / root.pullDistance : root.shouldBeVisible ? 1 : 0
     }
 
     visible: width > Config.border.thickness
@@ -117,6 +150,48 @@ Item {
             screenState: root.screenState
             popouts: root.popouts
             fullscreen: root.fullscreen
+        }
+    }
+
+    // A finger sliding the pill toward the edge takes it back in, following the finger; taps and
+    // vertical moves stay the bar's (its buttons, workspaces, scrolling)
+    Item {
+        anchors.fill: content
+        z: 1
+
+        DragHandler {
+            id: pillDrag
+
+            target: null
+            acceptedDevices: PointerDevice.TouchScreen
+            enabled: root.shouldBeVisible && !root.persistent && !root.fullscreen
+            yAxis.enabled: false
+            dragThreshold: 10
+            property real lastX
+            property double lastT
+            property real vel
+
+            onActiveChanged: {
+                if (active) {
+                    lastX = centroid.scenePosition.x;
+                    lastT = Date.now();
+                    vel = 0;
+                    root.popouts.hasCurrent = false;
+                    root.beginPull();
+                    root.pullBy(centroid.scenePosition.x - centroid.scenePressPosition.x);
+                } else {
+                    root.endPull(Date.now() - lastT > 80 ? 0 : vel);
+                }
+            }
+            onCentroidChanged: {
+                if (!active)
+                    return;
+                const now = Date.now();
+                vel = 0.5 * vel + 0.5 * (centroid.scenePosition.x - lastX) / Math.max(1, now - lastT);
+                lastX = centroid.scenePosition.x;
+                lastT = now;
+                root.pullBy(centroid.scenePosition.x - centroid.scenePressPosition.x);
+            }
         }
     }
 }

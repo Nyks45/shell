@@ -23,6 +23,7 @@ CustomMouseArea {
     // A finger pulling the dashboard down from the top edge (hyprflow hands it over once it pulls):
     // the island follows it, and settles at the nearer size when it lets go
     property bool soundPull
+    property bool barPull
     property bool topPull
     property real pullLastY
     property double pullLastT
@@ -89,6 +90,7 @@ CustomMouseArea {
         dragStart = Qt.point(event.x, event.y);
         topPull = false;
         soundPull = false;
+        barPull = false;
         // A compositor can put the edge press and first motion in one frame.
         // Qt then reports the first motion's coordinates as the press.
         const edgeTouch = event.source !== Qt.MouseEventNotSynthesized && !fullscreen;
@@ -96,6 +98,17 @@ CustomMouseArea {
             soundPull = true;
             dragStart = Qt.point(width, event.y);
             panels.osd.beginPull();
+            return;
+        }
+        // The left edge: the pill follows the finger out (hyprflow hands the edge's swipe here)
+        if (edgeTouch && !Config.bar.persistent && !bar.disabled && !screenState.bar && event.x <= Math.max(48, Config.border.clampedThickness)) {
+            barPull = true;
+            dragStart = Qt.point(0, event.y);
+            pullLastY = 0;
+            pullLastT = Date.now();
+            pullVel = 0;
+            bar.beginPull();
+            bar.pullBy(event.x);
             return;
         }
         const topReach = panels.dashboard.visible ? Config.border.clampedThickness + 4 : Math.max(32, Config.border.clampedThickness);
@@ -173,6 +186,10 @@ CustomMouseArea {
     }
 
     onReleased: {
+        if (barPull) {
+            barPull = false;
+            bar.endPull(Date.now() - pullLastT > 80 ? 0 : pullVel);
+        }
         if (soundPull) {
             soundPull = false;
             panels.osd.endPull();
@@ -184,6 +201,10 @@ CustomMouseArea {
         }
     }
     onCanceled: {
+        if (barPull) {
+            barPull = false;
+            bar.endPull(0);
+        }
         if (soundPull) {
             soundPull = false;
             panels.osd.cancelPull();
@@ -195,6 +216,14 @@ CustomMouseArea {
     }
 
     onPositionChanged: event => {
+        if (barPull) {
+            const now = Date.now();
+            pullVel = 0.5 * pullVel + 0.5 * (event.x - pullLastY) / Math.max(1, now - pullLastT);
+            pullLastY = event.x; // (the x here: the left edge pulls sideways)
+            pullLastT = now;
+            bar.pullBy(event.x - dragStart.x);
+            return;
+        }
         if (soundPull) {
             panels.osd.pullBy(dragStart.x - event.x);
             return;
