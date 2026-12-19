@@ -567,7 +567,12 @@ Variants {
                 enabled: !leaving
                 scale: 0.5 + 0.5 * shown
                 z: cfg.z ?? 0
-                opacity: (cfg.opacity ?? 1) * Math.min(shown, 1)
+                opacity: (cfg.opacity ?? 1) * Math.min(shown, 1) * (1 - OledCare.level)
+                // (OLED care: resting a little dimmer, a pixel or two elsewhere each time)
+                transform: Translate {
+                    x: OledCare.shift.x
+                    y: OledCare.shift.y
+                }
                 active: cfg.enabled === true && Widgets.types[cfg.type] !== undefined && (ghost || Widgets.shownOn(cfg, window.modelData.name))
                 x: restX + offX + (drag.active ? drag.translation.x + snapX : 0) + glide * (fromX - restX - offX)
                 y: restY + offY + (drag.active ? drag.translation.y + snapY : 0) + glide * (fromY - restY - offY)

@@ -133,8 +133,12 @@ Item {
 
         active: !root.disabled && (root.shouldBeVisible || root.reveal > 0.01 || warm)
         enabled: root.shouldBeVisible
-        // Its contents fade in as it comes out
-        opacity: Math.min(1, Math.max(0, (root.reveal - 0.4) / 0.5))
+        // Its contents fade in as it comes out (and rest with OLED care: a little dimmer, moved)
+        opacity: Math.min(1, Math.max(0, (root.reveal - 0.4) / 0.5)) * (1 - OledCare.level)
+        transform: Translate {
+            x: OledCare.shift.x
+            y: OledCare.shift.y
+        }
         scale: 0.6 + 0.4 * Math.min(1, Math.max(0, root.reveal))
 
         Timer {

@@ -112,9 +112,6 @@ Singleton {
     property int distance: -1
     readonly property bool presenceRunning: presenceProc.running
     readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceAwayOff || presenceWake || presenceDim || active)
-    // Live status from caelestia-oled-care
-    property real oledDimmedPct: 0
-    property bool oledCareRunning: false
     // Live status from caelestia-studio-effects
     property bool studioEffectsRunning: false
     property bool studioEffectsStreaming: false

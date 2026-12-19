@@ -51,89 +51,12 @@ Scope {
     Connections {
         function onUsingLuaChanged(): void {
             root.apply();
-            if (Hypr.usingLua)
-                root.ensureOledLayerRule();
         }
 
         target: Hypr
     }
 
-    function ensureOledLayerRule(): void {
-        if (Hypr.usingLua)
-            Hypr.dispatch(`function() hl.layer_rule({ match = { namespace = "caelestia-oled-care" }, no_anim = true }) end`);
-    }
-
-    readonly property bool oledWanted: Laptop.loaded && Laptop.oledStaticDim && !root.locked && !root.screenOff && !ShellState.dpmsOff
-    property int oledRestarts: 0
-
-    // --- Smart targeted OLED static-element dimming ---------------------------
-    Process {
-        id: oledCareProc
-
-        running: root.oledWanted && !oledRestartWait.running
-        stdinEnabled: true
-        command: [`${Paths.libdir}/caelestia-oled-care`, "--strength", String(Laptop.oledStaticStrength), "--delay", String(Laptop.oledStaticDelay)]
-        stdout: SplitParser {
-            onRead: line => {
-                let r;
-                try {
-                    r = JSON.parse(line);
-                } catch (e) {
-                    return;
-                }
-                if (typeof r.dimmedPct === "number")
-                    Laptop.oledDimmedPct = r.dimmedPct;
-            }
-        }
-        stderr: SplitParser {
-            onRead: line => console.warn("oled-care:", line)
-        }
-        onRunningChanged: {
-            Laptop.oledCareRunning = running;
-            if (!running) {
-                oledStableTimer.stop();
-                Laptop.oledDimmedPct = 0;
-                if (root.oledWanted && root.oledRestarts < 5) {
-                    root.oledRestarts++;
-                    oledRestartWait.restart();
-                }
-            } else {
-                oledStableTimer.restart();
-                root.ensureOledLayerRule();
-            }
-        }
-    }
-
-    onOledWantedChanged: if (!oledWanted) {
-        oledRestartWait.stop();
-        oledStableTimer.stop();
-        oledRestarts = 0;
-    }
-
-    Timer {
-        id: oledRestartWait
-
-        interval: 3000
-    }
-
-    Timer {
-        id: oledStableTimer
-
-        interval: 30000
-        onTriggered: root.oledRestarts = 0
-    }
-
     Connections {
-        function onOledStaticStrengthChanged(): void {
-            if (oledCareProc.running)
-                oledCareProc.write(JSON.stringify({ strength: Laptop.oledStaticStrength, delay: Laptop.oledStaticDelay }) + "\n");
-        }
-
-        function onOledStaticDelayChanged(): void {
-            if (oledCareProc.running)
-                oledCareProc.write(JSON.stringify({ strength: Laptop.oledStaticStrength, delay: Laptop.oledStaticDelay }) + "\n");
-        }
-
         function onStudioBlurChanged(): void {
             root.sendStudioConfig();
         }

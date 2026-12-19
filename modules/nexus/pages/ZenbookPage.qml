@@ -429,17 +429,15 @@ PageBase {
         }
 
         ToggleRow {
-            text: Tr.tr("Dim static elements")
-            subtext: Laptop.oledStaticDim && Laptop.oledDimmedPct >= 0.1
-                ? Tr.tr("OLED care: softly dims bright static icons and logos (faster over video) — protecting %1% of the screen now").arg(Laptop.oledDimmedPct.toFixed(1))
-                : Tr.tr("OLED care: detects bright icons, logos and bars that stay still and softly dims them (faster over video). Brightens back on change or hover")
+            text: Tr.tr("Rest static elements")
+            subtext: Tr.tr("OLED care: while you don't type, point or touch, the bar, title bars and desktop widgets slowly dim a little, and each time they come back they sit a pixel or two elsewhere. Any input brings them back at once. Costs nothing: nothing is captured or drawn over the screen")
             checked: Laptop.oledStaticDim
             onToggled: Laptop.set("oledStaticDim", checked)
         }
 
         SelectRow {
             visible: Laptop.oledStaticDim
-            label: Tr.tr("Static dimming strength")
+            label: Tr.tr("How much they dim")
             menuItems: [
                 MenuItem {
                     text: Tr.tr("Subtle (25%)")
@@ -461,8 +459,8 @@ PageBase {
 
         SelectRow {
             visible: Laptop.oledStaticDim
-            label: Tr.tr("Dim static icons after")
-            subtext: Tr.tr("Applies to static icons over moving video; completely still pages wait longer")
+            label: Tr.tr("Rest after")
+            subtext: Tr.tr("Without input for this long, a video playing included")
             menuItems: [
                 MenuItem {
                     text: root.secsLabel(15)
