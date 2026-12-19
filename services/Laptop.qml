@@ -52,7 +52,7 @@ Singleton {
 
     // --- static ---------------------------------------------------------------
     property string model
-    property string bios
+    readonly property string bios: SysInfo.firmware
     property string cpu
 
     // --- live -----------------------------------------------------------------
@@ -435,8 +435,6 @@ done
         repeat: true
         onTriggered: alsFile.reload()
     }
-
-    readonly property string bios: SysInfo.firmware
 
     FileView {
         path: root.active ? "/sys/class/dmi/id/product_name" : ""
