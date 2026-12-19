@@ -27,6 +27,11 @@ Singleton {
     readonly property bool oledStaticDim: saved.oledStaticDim ?? true
     readonly property real oledStaticStrength: saved.oledStaticStrength ?? 0.40
     readonly property int oledStaticDelay: saved.oledStaticDelay ?? 30
+    // Windows Studio Effects parity (Intel NPU virtual camera on /dev/video10)
+    readonly property bool studioEffects: saved.studioEffects ?? true
+    readonly property string studioBlur: saved.studioBlur ?? "standard"
+    readonly property bool studioAutoFrame: saved.studioAutoFrame ?? true
+    readonly property bool studioEyeContact: saved.studioEyeContact ?? true
     // Brightness follows the ambient light; the offset is learnt from the
     // user's own changes (brightness = curve(lux) + offset)
     readonly property bool autoBrightness: saved.autoBrightness ?? false
@@ -110,6 +115,12 @@ Singleton {
     // Live status from caelestia-oled-care
     property real oledDimmedPct: 0
     property bool oledCareRunning: false
+    // Live status from caelestia-studio-effects
+    property bool studioEffectsRunning: false
+    property bool studioEffectsStreaming: false
+    property string studioEffectsDevice: ""
+    property real studioEffectsFps: 0
+    property string studioEffectsError: ""
 
     function probePresence(): void {
         if (!presenceProbe.running)

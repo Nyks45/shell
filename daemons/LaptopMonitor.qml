@@ -102,7 +102,67 @@ Scope {
                 oledCareProc.write(JSON.stringify({ strength: Laptop.oledStaticStrength, delay: Laptop.oledStaticDelay }) + "\n");
         }
 
+        function onStudioBlurChanged(): void {
+            root.sendStudioConfig();
+        }
+
+        function onStudioAutoFrameChanged(): void {
+            root.sendStudioConfig();
+        }
+
+        function onStudioEyeContactChanged(): void {
+            root.sendStudioConfig();
+        }
+
         target: Laptop
+    }
+
+    function sendStudioConfig(): void {
+        if (studioEffectsProc.running)
+            studioEffectsProc.write(JSON.stringify({
+                blur: Laptop.studioBlur,
+                autoFrame: Laptop.studioAutoFrame,
+                eyeContact: Laptop.studioEyeContact
+            }) + "\n");
+    }
+
+    // --- Windows Studio Effects parity (Intel NPU virtual camera) -------------
+    Process {
+        id: studioEffectsProc
+
+        running: Laptop.loaded && Laptop.studioEffects && (!Laptop.cameraPresent || Laptop.cameraEnabled) && !root.locked
+        stdinEnabled: true
+        command: [
+            `${Paths.libdir}/caelestia-studio-effects`,
+            "--blur", Laptop.studioBlur,
+            "--auto-frame", Laptop.studioAutoFrame ? "1" : "0",
+            "--eye-contact", Laptop.studioEyeContact ? "1" : "0"
+        ]
+        stdout: SplitParser {
+            onRead: line => {
+                let r;
+                try {
+                    r = JSON.parse(line);
+                } catch (e) {
+                    return;
+                }
+                if (typeof r.streaming === "boolean")
+                    Laptop.studioEffectsStreaming = r.streaming;
+                if (typeof r.device === "string")
+                    Laptop.studioEffectsDevice = r.device;
+                if (typeof r.fps === "number")
+                    Laptop.studioEffectsFps = r.fps;
+                if (typeof r.error === "string")
+                    Laptop.studioEffectsError = r.error;
+            }
+        }
+        onRunningChanged: {
+            Laptop.studioEffectsRunning = running;
+            if (!running) {
+                Laptop.studioEffectsStreaming = false;
+                Laptop.studioEffectsFps = 0;
+            }
+        }
     }
 
     // The internal panel now: its name, size, scale, position, and the rates it offers

@@ -1,0 +1,838 @@
+#!/usr/bin/env python3
+"""caelestia-studio-effects: Intel NPU-accelerated virtual camera daemon.
+
+Provides Windows Studio Effects parity on Linux using OpenVINO (Intel NPU with
+GPU/CPU fallback) and an in-tree v4l2loopback output device (/dev/video10,
+"Studio Effects"):
+  - Background Blur ("off" | "portrait" | "standard") via Selfie Segmentation
+  - Automatic Framing via YuNet face detection with smooth gimbal damping
+  - Eye Contact via 478-point MediaPipe Face Landmarks + eyelid-masked warp
+
+Zero idle power: while no app holds /dev/video10 open, the daemon sleeps on
+inotify + stdin with 0 wakeups/s and keeps the physical webcam closed (LED off).
+"""
+
+import argparse
+import ctypes
+import fcntl
+import json
+import math
+import os
+import pathlib
+import select
+import signal
+import struct
+import sys
+import time
+from typing import Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+# V4L2 constants (x86_64 Linux)
+V4L2_BUF_TYPE_VIDEO_OUTPUT = 2
+V4L2_FIELD_NONE = 1
+V4L2_COLORSPACE_SRGB = 8
+V4L2_PIX_FMT_YUYV = int.from_bytes(b"YUYV", "little")
+VIDIOC_S_FMT = 0xC0D05605  # _IOWR('V', 5, struct v4l2_format [208 bytes])
+
+# inotify constants
+IN_NONBLOCK = 0x00000800
+IN_CLOEXEC = 0x00080000
+IN_OPEN = 0x00000020
+IN_CLOSE_WRITE = 0x00000008
+IN_CLOSE_NOWRITE = 0x00000010
+
+OUT_W = 1280
+OUT_H = 720
+OUT_FPS = 30
+DEBOUNCE_SEC = 0.12
+
+DEFAULT_MODELS_DIR = pathlib.Path.home() / ".local/share/caelestia/studio-effects/models"
+SYSTEM_YUNET_PATH = pathlib.Path("/usr/share/howdy/models/face_detection_yunet_2026may.onnx")
+DEFAULT_CACHE_DIR = pathlib.Path.home() / ".cache/caelestia/studio-effects/ov-cache"
+
+# MediaPipe 478-point eye contour and iris indices
+LEFT_EYE_IDX = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246]
+RIGHT_EYE_IDX = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398]
+LEFT_IRIS_IDX = [468, 469, 470, 471, 472]
+RIGHT_IRIS_IDX = [473, 474, 475, 476, 477]
+
+_running = True
+
+
+def _on_signal(signum, frame):
+    global _running
+    _running = False
+
+
+def emit_status(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def find_rgb_camera(exclude_dev: str) -> Optional[str]:
+    exclude_real = os.path.realpath(exclude_dev) if exclude_dev else ""
+    v4l_dir = pathlib.Path("/sys/class/video4linux")
+    if not v4l_dir.is_dir():
+        return None
+    candidates: List[Tuple[int, str]] = []
+    for entry in sorted(v4l_dir.glob("video*")):
+        dev_path = f"/dev/{entry.name}"
+        if os.path.realpath(dev_path) == exclude_real:
+            continue
+        name_file = entry / "name"
+        name = name_file.read_text(errors="ignore").strip().lower() if name_file.is_file() else ""
+        if "studio effects" in name or "loopback" in name or "ir camera" in name or " ir" in name:
+            continue
+        idx_file = entry / "index"
+        idx_val = 99
+        if idx_file.is_file():
+            try:
+                idx_val = int(idx_file.read_text().strip())
+            except ValueError:
+                pass
+        if idx_val != 0:
+            continue
+        num = int(entry.name[5:]) if entry.name[5:].isdigit() else 999
+        candidates.append((num, dev_path))
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
+def configure_v4l2_output(fd: int, width: int, height: int) -> None:
+    bytesperline = width * 2
+    sizeimage = width * height * 2
+    fmt = struct.pack(
+        "=I4xIIIIIII168x",
+        V4L2_BUF_TYPE_VIDEO_OUTPUT,
+        width,
+        height,
+        V4L2_PIX_FMT_YUYV,
+        V4L2_FIELD_NONE,
+        bytesperline,
+        sizeimage,
+        V4L2_COLORSPACE_SRGB,
+    )
+    fcntl.ioctl(fd, VIDIOC_S_FMT, fmt)
+
+
+def bgr_to_yuyv(bgr: np.ndarray) -> bytes:
+    """Fast vectorized BGR -> YUYV422 conversion using OpenCV + NumPy."""
+    yuv = cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV)
+    h, w, _ = yuv.shape
+    y = yuv[:, :, 0]
+    u = yuv[:, :, 1].astype(np.uint16)
+    v = yuv[:, :, 2].astype(np.uint16)
+    u_sub = ((u[:, 0::2] + u[:, 1::2]) >> 1).astype(np.uint8)
+    v_sub = ((v[:, 0::2] + v[:, 1::2]) >> 1).astype(np.uint8)
+    out = np.empty((h, w // 2, 4), dtype=np.uint8)
+    out[:, :, 0] = y[:, 0::2]
+    out[:, :, 1] = u_sub
+    out[:, :, 2] = y[:, 1::2]
+    out[:, :, 3] = v_sub
+    return out.tobytes()
+
+
+def make_standby_frame(width: int, height: int) -> bytes:
+    frame = np.full((height, width, 3), 16, dtype=np.uint8)
+    text = "Studio Effects"
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    (tw, th), _ = cv2.getTextSize(text, font, 1.0, 2)
+    cv2.putText(frame, text, ((width - tw) // 2, (height + th) // 2), font, 1.0, (120, 120, 132), 2, cv2.LINE_AA)
+    return bgr_to_yuyv(frame)
+
+
+def create_inotify_watch(path: str) -> Tuple[int, int]:
+    libc = ctypes.CDLL("libc.so.6", use_errno=True)
+    ifd = libc.inotify_init1(IN_NONBLOCK | IN_CLOEXEC)
+    if ifd < 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    wd = libc.inotify_add_watch(ifd, path.encode("utf-8"), IN_OPEN | IN_CLOSE_NOWRITE | IN_CLOSE_WRITE)
+    if wd < 0:
+        err = ctypes.get_errno()
+        os.close(ifd)
+        raise OSError(err, os.strerror(err))
+    return ifd, wd
+
+
+def read_inotify_delta(ifd: int) -> int:
+    delta = 0
+    while True:
+        try:
+            buf = os.read(ifd, 4096)
+        except BlockingIOError:
+            break
+        if not buf:
+            break
+        off = 0
+        while off + 16 <= len(buf):
+            _, mask, _, name_len = struct.unpack_from("=iIII", buf, off)
+            off += 16 + name_len
+            if mask & IN_OPEN:
+                delta += 1
+            if mask & (IN_CLOSE_NOWRITE | IN_CLOSE_WRITE):
+                delta -= 1
+    return delta
+
+
+def sigmoid(x: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -20.0, 20.0)))
+
+
+def nms_boxes(boxes: np.ndarray, scores: np.ndarray, iou_thresh: float = 0.35) -> List[int]:
+    if len(boxes) == 0:
+        return []
+    order = np.argsort(scores)[::-1]
+    keep: List[int] = []
+    x1 = boxes[:, 0]
+    y1 = boxes[:, 1]
+    x2 = boxes[:, 2]
+    y2 = boxes[:, 3]
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    while len(order) > 0:
+        i = int(order[0])
+        keep.append(i)
+        if len(order) == 1:
+            break
+        rest = order[1:]
+        xx1 = np.maximum(x1[i], x1[rest])
+        yy1 = np.maximum(y1[i], y1[rest])
+        xx2 = np.minimum(x2[i], x2[rest])
+        yy2 = np.minimum(y2[i], y2[rest])
+        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+        iou = inter / (areas[i] + areas[rest] - inter + 1e-6)
+        order = rest[iou <= iou_thresh]
+    return keep
+
+
+class StudioEffectsEngine:
+    def __init__(self, models_dir: pathlib.Path, cache_dir: pathlib.Path):
+        self.models_dir = models_dir
+        self.cache_dir = cache_dir
+        self._core = None
+        self._seg = None
+        self._seg_dev = ""
+        self._yunet = None
+        self._yunet_dev = ""
+        self._mesh = None
+        self._mesh_dev = ""
+        self._loaded = False
+
+        # Temporal smoothing state
+        self._prev_mask: Optional[np.ndarray] = None
+        self._crop_cx = 0.5
+        self._crop_cy = 0.5
+        self._crop_zoom = 1.0
+        self._last_face_t = 0.0
+        self._frame_idx = 0
+        self._last_faces: List[Tuple[np.ndarray, np.ndarray, float]] = []
+        self._last_mesh_pts: Optional[np.ndarray] = None
+        self._eye_grid_cache: Dict[Tuple[int, int], Tuple[np.ndarray, np.ndarray]] = {}
+
+        # Precomputed YuNet anchor grids for [1, 3, 192, 320]
+        self._yunet_w = 320
+        self._yunet_h = 192
+        self._strides = (8, 16, 32)
+        self._anchors: Dict[int, Tuple[np.ndarray, np.ndarray]] = {}
+        for s in self._strides:
+            gh = self._yunet_h // s
+            gw = self._yunet_w // s
+            yy, xx = np.meshgrid(np.arange(gh, dtype=np.float32), np.arange(gw, dtype=np.float32), indexing="ij")
+            self._anchors[s] = (xx.reshape(-1), yy.reshape(-1))
+
+    def primary_device(self) -> str:
+        devs = [d for d in (self._seg_dev, self._yunet_dev, self._mesh_dev) if d]
+        if not devs:
+            return ""
+        if all(d == "NPU" for d in devs):
+            return "NPU"
+        if "NPU" in devs:
+            return "NPU+" + "/".join(sorted({d for d in devs if d != "NPU"}))
+        return devs[0]
+
+    def _compile(self, model_path: pathlib.Path, reshape_map: Optional[dict] = None):
+        model = self._core.read_model(str(model_path))
+        if reshape_map:
+            model.reshape(reshape_map)
+        else:
+            for inp in model.inputs:
+                ps = inp.partial_shape
+                if ps.is_dynamic:
+                    dims = [1 if d.is_dynamic else d.get_length() for d in ps]
+                    model.reshape({inp.any_name: dims})
+        avail = set(self._core.available_devices)
+        last_err = None
+        for dev in ("NPU", "GPU", "CPU"):
+            if dev not in avail:
+                continue
+            try:
+                compiled = self._core.compile_model(model, dev)
+                return compiled.create_infer_request(), dev
+            except Exception as e:
+                last_err = e
+        raise RuntimeError(f"Failed to compile {model_path.name}: {last_err}")
+
+    def ensure_loaded(self) -> None:
+        if self._loaded:
+            return
+        import openvino as ov
+
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._core = ov.Core()
+        self._core.set_property({"CACHE_DIR": str(self.cache_dir)})
+
+        seg_path = self.models_dir / "selfie_segmentation.onnx"
+        if seg_path.is_file():
+            self._seg, self._seg_dev = self._compile(seg_path)
+
+        yunet_path = self.models_dir / "face_detection_yunet.onnx"
+        if not yunet_path.is_file() and SYSTEM_YUNET_PATH.is_file():
+            yunet_path = SYSTEM_YUNET_PATH
+        if yunet_path.is_file():
+            self._yunet, self._yunet_dev = self._compile(yunet_path, {"input": [1, 3, self._yunet_h, self._yunet_w]})
+
+        mesh_path = self.models_dir / "face_landmarks.onnx"
+        if mesh_path.is_file():
+            self._mesh, self._mesh_dev = self._compile(mesh_path)
+
+        self._loaded = True
+
+    def reset_temporal(self) -> None:
+        self._prev_mask = None
+        self._crop_cx = 0.5
+        self._crop_cy = 0.5
+        self._crop_zoom = 1.0
+        self._last_face_t = 0.0
+        self._frame_idx = 0
+        self._last_faces = []
+        self._last_mesh_pts = None
+
+    def _run_seg(self, frame_bgr: np.ndarray) -> Optional[np.ndarray]:
+        if self._seg is None:
+            return None
+        rgb = cv2.cvtColor(cv2.resize(frame_bgr, (256, 256), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
+        blob = (rgb.astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
+        self._seg.infer([blob])
+        out = self._seg.get_output_tensor(0).data
+        mask = np.squeeze(out).astype(np.float32)
+        if mask.min() < 0.0 or mask.max() > 1.0:
+            mask = sigmoid(mask)
+        return np.clip(mask, 0.0, 1.0)
+
+    def _apply_blur(self, frame: np.ndarray, mode: str) -> np.ndarray:
+        mask = self._run_seg(frame)
+        if mask is None:
+            return frame
+        if self._prev_mask is not None and self._prev_mask.shape == mask.shape:
+            mask = 0.72 * mask + 0.28 * self._prev_mask
+        self._prev_mask = mask
+        # Soft threshold to clean halo edges while preserving hair detail
+        mask = np.clip((mask - 0.18) / 0.64, 0.0, 1.0)
+        mask = cv2.GaussianBlur(mask, (5, 5), 0)
+        h, w = frame.shape[:2]
+        full_mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR)[:, :, None]
+
+        # Quarter-res blur is indistinguishable from full-res Gaussian and 16x cheaper
+        small = cv2.resize(frame, (w // 4, h // 4), interpolation=cv2.INTER_LINEAR)
+        ksize = 15 if mode == "portrait" else 31
+        blurred_small = cv2.GaussianBlur(small, (ksize, ksize), 0)
+        blurred = cv2.resize(blurred_small, (w, h), interpolation=cv2.INTER_LINEAR)
+        out = frame.astype(np.float32) * full_mask + blurred.astype(np.float32) * (1.0 - full_mask)
+        return out.astype(np.uint8)
+
+    def _detect_faces(self, frame_bgr: np.ndarray, score_thresh: float = 0.55) -> List[Tuple[np.ndarray, np.ndarray, float]]:
+        if self._yunet is None:
+            return []
+        h, w = frame_bgr.shape[:2]
+        resized = cv2.resize(frame_bgr, (self._yunet_w, self._yunet_h), interpolation=cv2.INTER_LINEAR)
+        blob = resized.astype(np.float32).transpose(2, 0, 1)[None, ...]
+        self._yunet.infer([blob])
+
+        # Output indices match compiled order: cls_{8,16,32}, obj_{8,16,32}, bbox_{8,16,32}, kps_{8,16,32}
+        all_boxes: List[np.ndarray] = []
+        all_kps: List[np.ndarray] = []
+        all_scores: List[np.ndarray] = []
+        sx = w / float(self._yunet_w)
+        sy = h / float(self._yunet_h)
+
+        for idx, stride in enumerate(self._strides):
+            cls_p = self._yunet.get_output_tensor(idx).data.reshape(-1)
+            obj_p = self._yunet.get_output_tensor(3 + idx).data.reshape(-1)
+            bbox_p = self._yunet.get_output_tensor(6 + idx).data.reshape(-1, 4)
+            kps_p = self._yunet.get_output_tensor(9 + idx).data.reshape(-1, 10)
+            scores = np.sqrt(np.clip(cls_p, 0.0, 1.0) * np.clip(obj_p, 0.0, 1.0))
+            keep = scores >= score_thresh
+            if not np.any(keep):
+                continue
+            ax, ay = self._anchors[stride]
+            ax = ax[keep]
+            ay = ay[keep]
+            bb = bbox_p[keep]
+            kp = kps_p[keep]
+            cx = (ax + bb[:, 0]) * stride * sx
+            cy = (ay + bb[:, 1]) * stride * sy
+            bw = np.exp(np.clip(bb[:, 2], -4.0, 4.0)) * stride * sx
+            bh = np.exp(np.clip(bb[:, 3], -4.0, 4.0)) * stride * sy
+            boxes = np.stack([cx - bw * 0.5, cy - bh * 0.5, cx + bw * 0.5, cy + bh * 0.5], axis=1)
+            pts = np.empty((len(ax), 5, 2), dtype=np.float32)
+            for k in range(5):
+                pts[:, k, 0] = (ax + kp[:, 2 * k]) * stride * sx
+                pts[:, k, 1] = (ay + kp[:, 2 * k + 1]) * stride * sy
+            all_boxes.append(boxes)
+            all_kps.append(pts)
+            all_scores.append(scores[keep])
+
+        if not all_boxes:
+            return []
+        boxes_cat = np.concatenate(all_boxes, axis=0)
+        kps_cat = np.concatenate(all_kps, axis=0)
+        scores_cat = np.concatenate(all_scores, axis=0)
+        keep_idx = nms_boxes(boxes_cat, scores_cat, 0.35)
+        return [(boxes_cat[i], kps_cat[i], float(scores_cat[i])) for i in keep_idx[:4]]
+
+    def _run_face_mesh(self, frame_bgr: np.ndarray, face_box: np.ndarray) -> Optional[np.ndarray]:
+        if self._mesh is None:
+            return None
+        h, w = frame_bgr.shape[:2]
+        x1, y1, x2, y2 = face_box
+        cx = (x1 + x2) * 0.5
+        cy = (y1 + y2) * 0.5
+        side = max(x2 - x1, y2 - y1) * 1.45
+        if side < 24:
+            return None
+        rx1 = int(round(cx - side * 0.5))
+        ry1 = int(round(cy - side * 0.5))
+        rx2 = int(round(cx + side * 0.5))
+        ry2 = int(round(cy + side * 0.5))
+
+        # Pad if ROI extends outside frame bounds
+        pad_l = max(0, -rx1)
+        pad_t = max(0, -ry1)
+        pad_r = max(0, rx2 - w)
+        pad_b = max(0, ry2 - h)
+        crop = frame_bgr[max(0, ry1):min(h, ry2), max(0, rx1):min(w, rx2)]
+        if crop.size == 0:
+            return None
+        if pad_l or pad_t or pad_r or pad_b:
+            crop = cv2.copyMakeBorder(crop, pad_t, pad_b, pad_l, pad_r, cv2.BORDER_REPLICATE)
+        crop_rgb = cv2.cvtColor(cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
+        blob = (crop_rgb.astype(np.float32) * (1.0 / 255.0))[None, ...]
+        self._mesh.infer([blob])
+        presence = float(np.squeeze(self._mesh.get_output_tensor(1).data))
+        if presence < 0.0:  # logit < 0 => < 50% presence
+            return None
+        lm = np.squeeze(self._mesh.get_output_tensor(0).data).reshape(-1, 3).astype(np.float32)
+        if lm.shape[0] < 478:
+            return None
+        # Project 256-crop pixel coords back to full frame coords
+        ch, cw = crop.shape[:2]
+        out = np.empty((lm.shape[0], 2), dtype=np.float32)
+        out[:, 0] = lm[:, 0] * (cw / 256.0) + rx1
+        out[:, 1] = lm[:, 1] * (ch / 256.0) + ry1
+        return out
+
+    def _eye_warp(self, frame: np.ndarray, eye_poly: np.ndarray, iris_center: np.ndarray, shift_scale: float) -> None:
+        h, w = frame.shape[:2]
+        x_min = max(0, int(np.floor(eye_poly[:, 0].min())) - 2)
+        y_min = max(0, int(np.floor(eye_poly[:, 1].min())) - 2)
+        x_max = min(w, int(np.ceil(eye_poly[:, 0].max())) + 3)
+        y_max = min(h, int(np.ceil(eye_poly[:, 1].max())) + 3)
+        ew = x_max - x_min
+        eh = y_max - y_min
+        if ew < 10 or eh < 5:
+            return
+
+        left_corner = eye_poly[0]
+        right_corner = eye_poly[8]
+        eye_w = float(np.linalg.norm(right_corner - left_corner))
+        if eye_w < 8.0:
+            return
+        # Eye aspect ratio (blink guard)
+        eye_h = float(eye_poly[:, 1].max() - eye_poly[:, 1].min())
+        ear = eye_h / eye_w
+        if ear < 0.16:
+            return
+        blink_w = float(np.clip((ear - 0.16) / 0.10, 0.0, 1.0))
+
+        eye_center = eye_poly.mean(axis=0)
+        # Gentle upward gaze lift toward camera + mild centering
+        dx = float((eye_center[0] - iris_center[0]) * 0.35 * blink_w * shift_scale)
+        dy = float((eye_center[1] - iris_center[1] - eye_h * 0.14) * 0.70 * blink_w * shift_scale)
+        max_shift = eye_h * 0.22
+        mag = math.hypot(dx, dy)
+        if mag < 0.15:
+            return
+        if mag > max_shift:
+            scale = max_shift / mag
+            dx *= scale
+            dy *= scale
+
+        # Build soft eyelid mask inside ROI
+        local_poly = (eye_poly - np.array([x_min, y_min], dtype=np.float32)).astype(np.int32)
+        mask = np.zeros((eh, ew), dtype=np.float32)
+        cv2.fillConvexPoly(mask, cv2.convexHull(local_poly), 1.0)
+        mask = cv2.GaussianBlur(mask, (5, 5), 0)
+
+        key = (ew, eh)
+        grid = self._eye_grid_cache.get(key)
+        if grid is None:
+            gy, gx = np.mgrid[0:eh, 0:ew].astype(np.float32)
+            grid = (gx, gy)
+            if len(self._eye_grid_cache) > 64:
+                self._eye_grid_cache.clear()
+            self._eye_grid_cache[key] = grid
+        gx, gy = grid
+
+        icx = iris_center[0] - x_min
+        icy = iris_center[1] - y_min
+        sigma = max(2.5, eye_w * 0.22)
+        gauss = np.exp(-((gx - icx) ** 2 + (gy - icy) ** 2) / (2.0 * sigma * sigma)).astype(np.float32)
+        weight = gauss * mask
+        map_x = gx - dx * weight
+        map_y = gy - dy * weight
+
+        roi = frame[y_min:y_max, x_min:x_max]
+        warped = cv2.remap(roi, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        alpha = mask[:, :, None]
+        frame[y_min:y_max, x_min:x_max] = (warped.astype(np.float32) * alpha + roi.astype(np.float32) * (1.0 - alpha)).astype(np.uint8)
+
+    def _apply_eye_contact(self, frame: np.ndarray, faces: List[Tuple[np.ndarray, np.ndarray, float]]) -> np.ndarray:
+        if not faces or self._mesh is None:
+            return frame
+        box, kps, _ = faces[0]
+        # Head-yaw guard using YuNet nose-to-eyes symmetry
+        left_eye_x, right_eye_x, nose_x = float(kps[0, 0]), float(kps[1, 0]), float(kps[2, 0])
+        eye_span = abs(right_eye_x - left_eye_x)
+        if eye_span < 12.0:
+            return frame
+        yaw_ratio = abs((nose_x - (left_eye_x + right_eye_x) * 0.5) / (eye_span * 0.5))
+        if yaw_ratio > 0.65:
+            return frame
+        shift_scale = float(np.clip(1.0 - (yaw_ratio - 0.30) / 0.35, 0.0, 1.0))
+
+        lm = self._run_face_mesh(frame, box)
+        if lm is None:
+            return frame
+        self._eye_warp(frame, lm[LEFT_EYE_IDX], lm[LEFT_IRIS_IDX].mean(axis=0), shift_scale)
+        self._eye_warp(frame, lm[RIGHT_EYE_IDX], lm[RIGHT_IRIS_IDX].mean(axis=0), shift_scale)
+        return frame
+
+    def _apply_auto_frame(self, frame: np.ndarray, faces: List[Tuple[np.ndarray, np.ndarray, float]], now_t: float) -> np.ndarray:
+        h, w = frame.shape[:2]
+        if faces:
+            self._last_face_t = now_t
+            x1 = min(float(b[0]) for b, _, _ in faces)
+            y1 = min(float(b[1]) for b, _, _ in faces)
+            x2 = max(float(b[2]) for b, _, _ in faces)
+            y2 = max(float(b[3]) for b, _, _ in faces)
+            tcx = float(np.clip(((x1 + x2) * 0.5) / w, 0.15, 0.85))
+            # Place eyes near y ~ 0.36 of the cropped frame
+            eye_y = float(np.mean([float(k[0, 1] + k[1, 1]) * 0.5 for _, k, _ in faces])) / h
+            face_h = (y2 - y1) / h
+            desired_zoom = float(np.clip(0.38 / max(face_h, 0.12), 1.0, 1.75))
+            crop_h_norm = 1.0 / desired_zoom
+            tcy = float(np.clip(eye_y + (0.50 - 0.36) * crop_h_norm, crop_h_norm * 0.5, 1.0 - crop_h_norm * 0.5))
+        elif now_t - self._last_face_t > 2.0:
+            tcx, tcy, desired_zoom = 0.5, 0.5, 1.0
+        else:
+            tcx, tcy, desired_zoom = self._crop_cx, self._crop_cy, self._crop_zoom
+
+        # Deadzone hysteresis to prevent micro-jitter
+        if abs(tcx - self._crop_cx) > 0.03:
+            self._crop_cx += (tcx - self._crop_cx) * 0.08
+        if abs(tcy - self._crop_cy) > 0.03:
+            self._crop_cy += (tcy - self._crop_cy) * 0.08
+        if abs(desired_zoom - self._crop_zoom) > 0.04:
+            self._crop_zoom += (desired_zoom - self._crop_zoom) * 0.06
+
+        if self._crop_zoom <= 1.01:
+            return frame
+        cw = int(round(w / self._crop_zoom))
+        ch = int(round(h / self._crop_zoom))
+        cx = int(round(self._crop_cx * w))
+        cy = int(round(self._crop_cy * h))
+        x0 = max(0, min(w - cw, cx - cw // 2))
+        y0 = max(0, min(h - ch, cy - ch // 2))
+        return cv2.resize(frame[y0:y0 + ch, x0:x0 + cw], (w, h), interpolation=cv2.INTER_LINEAR)
+
+    def process(self, frame: np.ndarray, blur: str, auto_frame: bool, eye_contact: bool) -> np.ndarray:
+        self._frame_idx += 1
+        need_faces = auto_frame or eye_contact
+        if need_faces:
+            # Run face detector every 2nd frame for lower power; eye contact / framing reuse seamlessly
+            if self._frame_idx % 2 == 1 or not self._last_faces:
+                self._last_faces = self._detect_faces(frame)
+            faces = self._last_faces
+        else:
+            faces = []
+
+        out = frame
+        if eye_contact and faces:
+            out = self._apply_eye_contact(out, faces)
+        if blur in ("portrait", "standard"):
+            out = self._apply_blur(out, blur)
+        if auto_frame:
+            out = self._apply_auto_frame(out, faces, time.monotonic())
+        return out
+
+
+def run_self_test(engine: StudioEffectsEngine) -> int:
+    t0 = time.perf_counter()
+    engine.ensure_loaded()
+    t_load = (time.perf_counter() - t0) * 1000.0
+    print(f"Loaded models in {t_load:.0f} ms (seg={engine._seg_dev}, yunet={engine._yunet_dev}, mesh={engine._mesh_dev})")
+
+    synth = np.zeros((OUT_H, OUT_W, 3), dtype=np.uint8)
+    synth[:, :] = (40, 44, 52)
+    cv2.circle(synth, (OUT_W // 2, OUT_H // 2 - 40), 120, (195, 165, 145), -1)
+    cv2.circle(synth, (OUT_W // 2 - 40, OUT_H // 2 - 60), 14, (30, 30, 30), -1)
+    cv2.circle(synth, (OUT_W // 2 + 40, OUT_H // 2 - 60), 14, (30, 30, 30), -1)
+
+    if engine._seg is not None:
+        ts = time.perf_counter()
+        _ = engine._run_seg(synth)
+        print(f"selfie_segmentation ({engine._seg_dev}): {(time.perf_counter() - ts) * 1000.0:.2f} ms")
+    if engine._yunet is not None:
+        ty = time.perf_counter()
+        _ = engine._detect_faces(synth)
+        print(f"face_detection_yunet ({engine._yunet_dev}): {(time.perf_counter() - ty) * 1000.0:.2f} ms")
+    if engine._mesh is not None:
+        tm = time.perf_counter()
+        fake_box = np.array([OUT_W // 2 - 120, OUT_H // 2 - 160, OUT_W // 2 + 120, OUT_H // 2 + 80], dtype=np.float32)
+        _ = engine._run_face_mesh(synth, fake_box)
+        print(f"face_landmarks ({engine._mesh_dev}): {(time.perf_counter() - tm) * 1000.0:.2f} ms")
+
+    tf = time.perf_counter()
+    processed = engine.process(synth.copy(), "standard", True, True)
+    yuyv = bgr_to_yuyv(processed)
+    print(f"full pipeline + YUYV ({len(yuyv)} bytes): {(time.perf_counter() - tf) * 1000.0:.2f} ms")
+    print(f"primary_device={engine.primary_device()}")
+    print("SELF-TEST OK")
+    return 0
+
+
+def parse_config_line(line: str, cfg: dict) -> None:
+    try:
+        obj = json.loads(line)
+    except json.JSONDecodeError:
+        return
+    if not isinstance(obj, dict):
+        return
+    if obj.get("blur") in ("off", "portrait", "standard"):
+        cfg["blur"] = obj["blur"]
+    if isinstance(obj.get("autoFrame"), bool):
+        cfg["auto_frame"] = obj["autoFrame"]
+    if isinstance(obj.get("eyeContact"), bool):
+        cfg["eye_contact"] = obj["eyeContact"]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Caelestia Intel NPU Studio Effects virtual camera")
+    parser.add_argument("--blur", choices=("off", "portrait", "standard"), default="standard")
+    parser.add_argument("--auto-frame", type=int, default=1)
+    parser.add_argument("--eye-contact", type=int, default=1)
+    parser.add_argument("--device", default="/dev/video10")
+    parser.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+
+    engine = StudioEffectsEngine(pathlib.Path(args.models_dir), DEFAULT_CACHE_DIR)
+    if args.self_test:
+        return run_self_test(engine)
+
+    cfg = {
+        "blur": args.blur,
+        "auto_frame": bool(args.auto_frame),
+        "eye_contact": bool(args.eye_contact),
+    }
+
+    if not os.path.exists(args.device):
+        emit_status({"available": False, "streaming": False, "device": "", "fps": 0.0, "error": f"{args.device} missing (load v4l2loopback)"})
+        return 1
+
+    try:
+        v4l2_fd = os.open(args.device, os.O_RDWR | os.O_CLOEXEC)
+        configure_v4l2_output(v4l2_fd, OUT_W, OUT_H)
+        standby_bytes = make_standby_frame(OUT_W, OUT_H)
+        os.write(v4l2_fd, standby_bytes)
+    except OSError as e:
+        emit_status({"available": False, "streaming": False, "device": "", "fps": 0.0, "error": f"v4l2 open failed: {e}"})
+        return 1
+
+    ifd, _ = create_inotify_watch(args.device)
+    watch_stdin = not sys.stdin.isatty()
+    stdin_fd = sys.stdin.fileno() if watch_stdin else -1
+    if watch_stdin:
+        fl = fcntl.fcntl(stdin_fd, fcntl.F_GETFL)
+        fcntl.fcntl(stdin_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+    stdin_buf = b""
+
+    consumers = 0
+    pending_start_at: Optional[float] = None
+    cap: Optional[cv2.VideoCapture] = None
+    fps_ema = 0.0
+    last_frame_t = 0.0
+    last_fps_emit = 0.0
+
+    def read_stdin() -> bool:
+        nonlocal watch_stdin, stdin_buf
+        if not watch_stdin:
+            return True
+        try:
+            chunk = os.read(stdin_fd, 4096)
+        except BlockingIOError:
+            return True
+        if not chunk:
+            watch_stdin = False
+            return False
+        stdin_buf += chunk
+        while b"\n" in stdin_buf:
+            raw, stdin_buf = stdin_buf.split(b"\n", 1)
+            line = raw.decode("utf-8", errors="ignore").strip()
+            if line:
+                parse_config_line(line, cfg)
+        return True
+
+    def stop_stream() -> None:
+        nonlocal cap, fps_ema
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+            cap = None
+        fps_ema = 0.0
+        engine.reset_temporal()
+        try:
+            os.write(v4l2_fd, standby_bytes)
+        except OSError:
+            pass
+        emit_status({
+            "available": True,
+            "streaming": False,
+            "device": engine.primary_device() or "NPU",
+            "fps": 0.0,
+            "error": "",
+        })
+
+    emit_status({"available": True, "streaming": False, "device": "NPU", "fps": 0.0, "error": ""})
+
+    try:
+        while _running:
+            if cap is None:
+                fds = [ifd]
+                if watch_stdin:
+                    fds.append(stdin_fd)
+                timeout = None
+                if pending_start_at is not None:
+                    timeout = max(0.0, pending_start_at - time.monotonic())
+                try:
+                    ready, _, _ = select.select(fds, [], [], timeout)
+                except (OSError, ValueError):
+                    break
+                if watch_stdin and stdin_fd in ready:
+                    if not read_stdin():
+                        break
+                if ifd in ready:
+                    consumers = max(0, consumers + read_inotify_delta(ifd))
+                    if consumers > 0 and pending_start_at is None:
+                        pending_start_at = time.monotonic() + DEBOUNCE_SEC
+                    elif consumers == 0:
+                        pending_start_at = None
+
+                if consumers > 0 and pending_start_at is not None and time.monotonic() >= pending_start_at:
+                    pending_start_at = None
+                    src_dev = find_rgb_camera(args.device)
+                    if not src_dev:
+                        emit_status({"available": True, "streaming": False, "device": engine.primary_device() or "NPU", "fps": 0.0, "error": "No physical RGB camera found"})
+                        consumers = 0
+                        continue
+                    try:
+                        engine.ensure_loaded()
+                    except Exception as e:
+                        emit_status({"available": False, "streaming": False, "device": "", "fps": 0.0, "error": str(e)})
+                        consumers = 0
+                        continue
+                    c = cv2.VideoCapture(src_dev, cv2.CAP_V4L2)
+                    c.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                    c.set(cv2.CAP_PROP_FRAME_WIDTH, OUT_W)
+                    c.set(cv2.CAP_PROP_FRAME_HEIGHT, OUT_H)
+                    c.set(cv2.CAP_PROP_FPS, OUT_FPS)
+                    if not c.isOpened():
+                        c.release()
+                        emit_status({"available": True, "streaming": False, "device": engine.primary_device(), "fps": 0.0, "error": f"Cannot open {src_dev}"})
+                        consumers = 0
+                        continue
+                    cap = c
+                    last_frame_t = time.monotonic()
+                    last_fps_emit = last_frame_t
+                    emit_status({
+                        "available": True,
+                        "streaming": True,
+                        "device": engine.primary_device(),
+                        "blurDevice": engine._seg_dev,
+                        "frameDevice": engine._yunet_dev,
+                        "eyeDevice": engine._mesh_dev,
+                        "fps": 0.0,
+                        "error": "",
+                    })
+                continue
+
+            # Streaming loop: drain non-blocking stdin/inotify between frames
+            fds = [ifd]
+            if watch_stdin:
+                fds.append(stdin_fd)
+            ready, _, _ = select.select(fds, [], [], 0.0)
+            if watch_stdin and stdin_fd in ready:
+                if not read_stdin():
+                    break
+            if ifd in ready:
+                consumers = max(0, consumers + read_inotify_delta(ifd))
+                if consumers == 0:
+                    stop_stream()
+                    continue
+
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                stop_stream()
+                continue
+            if frame.shape[1] != OUT_W or frame.shape[0] != OUT_H:
+                frame = cv2.resize(frame, (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+
+            out = engine.process(frame, cfg["blur"], cfg["auto_frame"], cfg["eye_contact"])
+            try:
+                os.write(v4l2_fd, bgr_to_yuyv(out))
+            except OSError:
+                stop_stream()
+                continue
+
+            now_t = time.monotonic()
+            dt = max(1e-4, now_t - last_frame_t)
+            last_frame_t = now_t
+            fps_ema = (1.0 / dt) if fps_ema <= 0.0 else (0.85 * fps_ema + 0.15 * (1.0 / dt))
+            if now_t - last_fps_emit >= 2.0:
+                last_fps_emit = now_t
+                emit_status({
+                    "available": True,
+                    "streaming": True,
+                    "device": engine.primary_device(),
+                    "fps": round(fps_ema, 1),
+                    "error": "",
+                })
+    finally:
+        if cap is not None:
+            cap.release()
+        os.close(ifd)
+        os.close(v4l2_fd)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

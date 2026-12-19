@@ -550,6 +550,61 @@ PageBase {
             })
         }
 
+        ToggleRow {
+            text: Tr.tr("Studio Effects (NPU)")
+            subtext: {
+                if (!Laptop.studioEffects)
+                    return Tr.tr("Virtual camera with Intel NPU background blur, automatic framing and eye contact");
+                if (Laptop.studioEffectsError)
+                    return Laptop.studioEffectsError;
+                const dev = Laptop.studioEffectsDevice || "NPU";
+                if (Laptop.studioEffectsStreaming)
+                    return Tr.tr("Streaming on %1 (%2 fps)").arg(dev).arg(Laptop.studioEffectsFps.toFixed(0));
+                if (Laptop.cameraPresent && !Laptop.cameraEnabled)
+                    return Tr.tr("Paused while the camera is turned off");
+                return Tr.tr("Ready on %1 (0% idle power) — select \"Studio Effects\" as your camera in apps").arg(dev);
+            }
+            checked: Laptop.studioEffects
+            onToggled: Laptop.set("studioEffects", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.studioEffects
+            label: Tr.tr("Background blur")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Off")
+                    value: "off"
+                },
+                MenuItem {
+                    text: Tr.tr("Portrait")
+                    value: "portrait"
+                },
+                MenuItem {
+                    text: Tr.tr("Standard")
+                    value: "standard"
+                }
+            ]
+            active: menuItems.find(i => i.value === Laptop.studioBlur) ?? menuItems[2]
+            onSelected: item => Laptop.set("studioBlur", item.value)
+        }
+
+        ToggleRow {
+            visible: Laptop.studioEffects
+            text: Tr.tr("Automatic framing")
+            subtext: Tr.tr("Smoothly zooms and pans to keep you centred in the frame")
+            checked: Laptop.studioAutoFrame
+            onToggled: Laptop.set("studioAutoFrame", checked)
+        }
+
+        ToggleRow {
+            visible: Laptop.studioEffects
+            text: Tr.tr("Eye contact")
+            subtext: Tr.tr("Gently adjusts gaze toward the camera while looking at the screen")
+            checked: Laptop.studioEyeContact
+            onToggled: Laptop.set("studioEyeContact", checked)
+        }
+
         InfoRow {
             icon: Laptop.hasAls ? "light_mode" : "sensors_off"
             label: Tr.tr("Ambient light sensor")

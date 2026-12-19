@@ -169,7 +169,7 @@ QtObject {
             label: Tr.tr("Zenbook"),
             icon: "laptop_chromebook",
             description: Tr.tr("Performance mode, battery care, keyboard light, OLED, camera"),
-            keywords: "asus myasus armoury zenbook laptop whisper standard performance mode fan fans rpm temperature battery health cycles wear charge limit battery care charger usb-c watts keyboard backlight light idle oled refresh rate 60hz 120hz dynamic pixel refresh burn-in camera webcam privacy ir face unlock howdy sensor ambient light ish bios firmware"
+            keywords: "asus myasus armoury zenbook laptop whisper standard performance mode fan fans rpm temperature battery health cycles wear charge limit battery care charger usb-c watts keyboard backlight light idle oled refresh rate 60hz 120hz dynamic pixel refresh burn-in camera webcam privacy ir face unlock howdy studio effects background blur auto framing eye contact npu virtual camera sensor ambient light ish bios firmware"
         },
         {
             id: "touch",
