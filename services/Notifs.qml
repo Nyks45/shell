@@ -121,12 +121,13 @@ Singleton {
         target: NotifRules
     }
 
-    Timer {
-        interval: 30000
-        repeat: true
-        running: NotifRules.dndScheduleEnabled
-        triggeredOnStart: true
-        onTriggered: root.updateSchedule()
+    Connections {
+        function onMinuteDateChanged(): void {
+            root.updateSchedule();
+        }
+
+        enabled: NotifRules.dndScheduleEnabled
+        target: Time
     }
 
     // The shell's own messages (Toaster.toast: "Copied", "Do not disturb enabled"...) are real

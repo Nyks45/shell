@@ -18,6 +18,17 @@ Item {
     implicitWidth: Tokens.sizes.dashboard.islandWidth
     implicitHeight: Tokens.sizes.dashboard.islandHeight
 
+    property bool _uptimeRef: false
+    function syncUptimeRef(): void {
+        if (visible !== _uptimeRef) {
+            SysInfo.uptimeUsers += visible ? 1 : -1;
+            _uptimeRef = visible;
+        }
+    }
+    onVisibleChanged: syncUptimeRef()
+    Component.onCompleted: syncUptimeRef()
+    Component.onDestruction: if (_uptimeRef) SysInfo.uptimeUsers -= 1
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Tokens.padding.large

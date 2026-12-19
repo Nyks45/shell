@@ -44,8 +44,8 @@ PageBase {
 
         InfoRow {
             icon: "schedule"
-            label: Time.format(Units.twelveHourClock ? "h:mm AP" : "HH:mm")
-            subtext: Time.date.toLocaleDateString(Qt.locale(), Locale.LongFormat)
+            label: Time.formatMinute(Units.twelveHourClock ? "h:mm AP" : "HH:mm")
+            subtext: Time.minuteDate.toLocaleDateString(Qt.locale(), Locale.LongFormat)
             value: root.synced ? Tr.tr("Synced") : ""
         }
 

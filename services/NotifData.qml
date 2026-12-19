@@ -32,11 +32,13 @@ QtObject {
         return Tr.trCtx("%1m", "abbreviated notification age, minutes").arg(ageMins);
     }
 
-    readonly property Timer timeStrTimer: Timer {
-        running: !notif.closed
-        repeat: true
-        interval: 5000
-        onTriggered: notif.updateTimeStr()
+    readonly property Connections timeConn: Connections {
+        function onMinuteDateChanged(): void {
+            notif.updateTimeStr();
+        }
+
+        enabled: !notif.closed
+        target: Time
     }
 
     property Notification notification
@@ -55,7 +57,7 @@ QtObject {
     property bool hasActionIcons
     property list<var> actions
 
-    readonly property bool hasFullscreen: {
+    function isFullscreen(): bool {
         const monitor = Hypr.focusedMonitor;
         const specialName = monitor?.lastIpcObject.specialWorkspace?.name;
         if (specialName) {
@@ -66,12 +68,19 @@ QtObject {
     }
 
     readonly property Timer timer: Timer {
-        running: true
-        interval: notif.expireTimeout > 0 ? notif.expireTimeout : notif.hasFullscreen ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout
+        running: notif.popup
+        interval: notif.expireTimeout > 0 ? notif.expireTimeout : GlobalConfig.notifs.defaultExpireTimeout
         onTriggered: {
             // Always expire if the active workspace has a fullscreen window
-            if (GlobalConfig.notifs.expire || notif.hasFullscreen)
+            if (GlobalConfig.notifs.expire || notif.isFullscreen())
                 notif.popup = false;
+        }
+    }
+
+    onPopupChanged: {
+        if (popup) {
+            timer.interval = expireTimeout > 0 ? expireTimeout : isFullscreen() ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout;
+            timer.restart();
         }
     }
 
@@ -88,6 +97,10 @@ QtObject {
 
             Image {
                 function tryCache(): void {
+                    if (status === Image.Error) {
+                        notif.dummyImageLoader.active = false;
+                        return;
+                    }
                     if (status !== Image.Ready || width != TokenConfig.sizes.notifs.image || height != TokenConfig.sizes.notifs.image)
                         return;
 
@@ -185,22 +198,7 @@ QtObject {
 
     function updateTimeStr(): void {
         const diff = Date.now() - time.getTime();
-        const m = Math.floor(diff / 60000);
-        ageMins = m;
-
-        if (m < 1) {
-            timeStrTimer.interval = 5000;
-        } else {
-            const h = Math.floor(m / 60);
-            const d = Math.floor(h / 24);
-
-            if (d > 0)
-                timeStrTimer.interval = 3600000;
-            else if (h > 0)
-                timeStrTimer.interval = 300000;
-            else
-                timeStrTimer.interval = m < 10 ? 30000 : 60000;
-        }
+        ageMins = Math.floor(diff / 60000);
     }
 
     function maybeTriggerDummyImageLoader(): void {

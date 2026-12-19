@@ -73,7 +73,7 @@ Item {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Time.format("ddd, MMM d")
+            text: Time.formatMinute("ddd, MMM d")
             font.family: LockTheme.font.family
             font.pixelSize: root.width * 0.065
             color: Qt.alpha(LockTheme.colors.textOnPrimaryContainer, 0.78)

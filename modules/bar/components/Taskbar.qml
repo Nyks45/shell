@@ -301,14 +301,30 @@ StyledRect {
         }
     }
 
-    // The icons also move when the rest of the bar changes size (the taskbar
-    // sits in its middle), which none of the signals here notice: an early
-    // report then stayed behind and the genie poured below the icons.
-    Timer {
-        interval: 1000
-        repeat: true
-        running: items.count > 0 && root.visible
-        onTriggered: root.reportIcons(false)
+    // Re-report icon positions when the surrounding bar layout changes size
+    Connections {
+        function onPillTopChanged(): void {
+            reportTimer.restart();
+        }
+        function onPillBottomChanged(): void {
+            reportTimer.restart();
+        }
+        function onHeightChanged(): void {
+            reportTimer.restart();
+        }
+
+        target: root.bar
+    }
+
+    Connections {
+        function onYChanged(): void {
+            reportTimer.restart();
+        }
+        function onHeightChanged(): void {
+            reportTimer.restart();
+        }
+
+        target: root.parent
     }
 
     // hyprflow forgets them when it's reloaded (hyprpm update): resend.

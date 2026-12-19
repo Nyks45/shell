@@ -96,12 +96,10 @@ Singleton {
         onTriggered: checkProc.running = true
     }
 
-    Connections {
-        function onSecondsChanged(): void {
-            props.elapsed++;
-        }
-
-        enabled: props.running && !props.paused
-        target: Time
+    Timer {
+        interval: 1000
+        repeat: true
+        running: props.running && !props.paused
+        onTriggered: props.elapsed++
     }
 }

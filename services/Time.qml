@@ -5,12 +5,15 @@ import Quickshell
 import Caelestia.I18n
 
 Singleton {
-    property alias enabled: clock.enabled
-    readonly property date date: clock.date
+    id: root
+
+    property alias enabled: minuteClock.enabled
+    property int secondsUsers: 0
+    readonly property date date: minuteClock.date
     readonly property date minuteDate: minuteClock.date
-    readonly property int hours: clock.hours
-    readonly property int minutes: clock.minutes
-    readonly property int seconds: clock.seconds
+    readonly property int hours: minuteClock.hours
+    readonly property int minutes: minuteClock.minutes
+    readonly property int seconds: clock.enabled ? clock.seconds : 0
 
     readonly property string timeStr: formatMinute(Units.twelveHourClock ? "hh:mm:A" : "hh:mm")
     readonly property list<string> timeComponents: timeStr.split(":")
@@ -19,7 +22,7 @@ Singleton {
     readonly property string amPmStr: timeComponents[2] ?? ""
 
     function format(fmt: string): string {
-        return Qt.formatDateTime(clock.date, fmt);
+        return Qt.formatDateTime(minuteClock.date, fmt);
     }
 
     function formatMinute(fmt: string): string {
@@ -29,13 +32,13 @@ Singleton {
     SystemClock {
         id: clock
 
+        enabled: minuteClock.enabled && root.secondsUsers > 0
         precision: SystemClock.Seconds
     }
 
     SystemClock {
         id: minuteClock
 
-        enabled: clock.enabled
         precision: SystemClock.Minutes
     }
 }

@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Singleton {
@@ -110,11 +111,20 @@ Singleton {
         onLoaded: root.firmware = root.sanitiseDmi(text())
     }
 
-    Timer {
-        running: true
-        repeat: true
-        interval: 15000
-        onTriggered: fileUptime.reload()
+    property int uptimeUsers: 0
+
+    onUptimeUsersChanged: {
+        if (uptimeUsers > 0)
+            fileUptime.reload();
+    }
+
+    Connections {
+        function onMinuteDateChanged(): void {
+            fileUptime.reload();
+        }
+
+        enabled: root.uptimeUsers > 0
+        target: Time
     }
 
     FileView {
