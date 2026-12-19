@@ -234,6 +234,8 @@ Singleton {
             liveProc.running = true;
     }
 
+    Component.onCompleted: root.refresh()
+
     Timer {
         running: root.active
         interval: 2000

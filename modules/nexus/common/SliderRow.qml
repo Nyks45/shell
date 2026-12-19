@@ -97,7 +97,7 @@ ConnectedRect {
 
             Item {
                 Layout.fillWidth: true
-                implicitHeight: Tokens.padding.medium * 2
+                implicitHeight: ShellState.touchMode ? 28 : Tokens.padding.medium * 2
 
                 StyledSlider {
                     anchors.left: parent.left

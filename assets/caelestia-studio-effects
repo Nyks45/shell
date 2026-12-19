@@ -801,6 +801,8 @@ def main() -> int:
 
             ok, frame = cap.read()
             if not ok or frame is None:
+                consumers = 0
+                pending_start_at = None
                 stop_stream()
                 continue
             if frame.shape[1] != OUT_W or frame.shape[0] != OUT_H:
@@ -810,6 +812,8 @@ def main() -> int:
             try:
                 os.write(v4l2_fd, bgr_to_yuyv(out))
             except OSError:
+                consumers = 0
+                pending_start_at = None
                 stop_stream()
                 continue
 

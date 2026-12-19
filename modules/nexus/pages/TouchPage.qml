@@ -29,11 +29,6 @@ PageBase {
     readonly property int palmRejectMs: Number(HyprSettings.value("plugin:hyprflow:touch_palm_reject_ms", HyprSettings.saved?.hyprflow?.touch_palm_reject_ms ?? 300))
     readonly property real topWidthFrac: Number(HyprSettings.value("plugin:hyprflow:touch_top_width", HyprSettings.saved?.hyprflow?.touch_top_width ?? 0.4))
 
-    onEditMenuValueChanged: {
-        if (editMenuValue.length > 0)
-            savedEditMenu = editMenuValue;
-    }
-
     // "left:shell, top:shell, right:shell, bottom:global caelestia:touchBottom" -> { left: "shell", ... }
     readonly property var edges: {
         const out = {};
@@ -44,6 +39,21 @@ PageBase {
                 out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
         }
         return out;
+    }
+
+    readonly property var appList: {
+        const set = new Set();
+        for (const a of parseCsv("touch_window_edges", "zen,firefox,librewolf"))
+            set.add(a);
+        for (const a of parseCsv("touch_emulate", ""))
+            set.add(a);
+        for (const a of parseCsv("touch_disable_gestures", ""))
+            set.add(a);
+        for (const a of parseCsv("touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal"))
+            set.add(a);
+        for (const a of pendingApps)
+            set.add(a);
+        return Array.from(set).sort();
     }
 
     function setEdge(edge: string, action: string): void {
@@ -73,10 +83,14 @@ PageBase {
 
     function removeApp(appClass: string): void {
         const lower = appClass.toLowerCase();
-        toggleAppFlag(lower, "touch_window_edges", "zen,firefox,librewolf", false);
-        toggleAppFlag(lower, "touch_emulate", "", false);
-        toggleAppFlag(lower, "touch_disable_gestures", "", false);
-        toggleAppFlag(lower, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal", false);
+        if (hasAppFlag(lower, "touch_window_edges", "zen,firefox,librewolf"))
+            toggleAppFlag(lower, "touch_window_edges", "zen,firefox,librewolf", false);
+        if (hasAppFlag(lower, "touch_emulate", ""))
+            toggleAppFlag(lower, "touch_emulate", "", false);
+        if (hasAppFlag(lower, "touch_disable_gestures", ""))
+            toggleAppFlag(lower, "touch_disable_gestures", "", false);
+        if (hasAppFlag(lower, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal"))
+            toggleAppFlag(lower, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal", false);
         pendingApps = pendingApps.filter(a => a !== lower);
         if (openApp === lower)
             openApp = "";
@@ -91,19 +105,9 @@ PageBase {
         openApp = raw;
     }
 
-    readonly property var appList: {
-        const set = new Set();
-        for (const a of parseCsv("touch_window_edges", "zen,firefox,librewolf"))
-            set.add(a);
-        for (const a of parseCsv("touch_emulate", ""))
-            set.add(a);
-        for (const a of parseCsv("touch_disable_gestures", ""))
-            set.add(a);
-        for (const a of parseCsv("touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal"))
-            set.add(a);
-        for (const a of pendingApps)
-            set.add(a);
-        return Array.from(set).sort();
+    onEditMenuValueChanged: {
+        if (editMenuValue.length > 0)
+            savedEditMenu = editMenuValue;
     }
 
     title: Tr.tr("Touch")
@@ -198,15 +202,13 @@ PageBase {
         }
 
         SliderRow {
+            enabled: root.hyprflowLoaded
             icon: "pan_tool"
             label: Tr.tr("Palm rejection while typing")
             subtext: Tr.tr("Ignore accidental touches near the bottom edge right after pressing a key")
             valueLabel: root.palmRejectMs <= 0 ? Tr.tr("Off") : Tr.tr("%1 ms").arg(root.palmRejectMs)
-            from: 0
-            to: 600
-            stepSize: 50
-            value: root.palmRejectMs
-            onMoved: v => HyprSettings.setHyprflow("touch_palm_reject_ms", Math.round(v))
+            value: Math.max(0, Math.min(1, root.palmRejectMs / 600))
+            onMoved: v => HyprSettings.setHyprflow("touch_palm_reject_ms", Math.round(v * 12) * 50)
         }
 
         SectionHeader {
@@ -234,15 +236,13 @@ PageBase {
         }
 
         SliderRow {
+            enabled: root.hyprflowLoaded
             icon: "width"
             label: Tr.tr("Top-edge swipe zone width")
             subtext: Tr.tr("Middle share of the top edge that pulls down the island; the sides go to window title bars")
             valueLabel: `${Math.round(root.topWidthFrac * 100)}%`
-            from: 10
-            to: 100
-            stepSize: 5
-            value: Math.round(root.topWidthFrac * 100)
-            onMoved: v => HyprSettings.setHyprflow("touch_top_width", Math.round(v) / 100)
+            value: Math.max(0, Math.min(1, (root.topWidthFrac - 0.1) / 0.9))
+            onMoved: v => HyprSettings.setHyprflow("touch_top_width", Math.round((0.1 + v * 0.9) * 20) / 20)
         }
 
         SectionHeader {
@@ -300,6 +300,8 @@ PageBase {
     component EdgeRow: SelectRow {
         required property string edge
 
+        enabled: root.hyprflowLoaded
+        opacity: root.hyprflowLoaded ? 1 : 0.38
         segmentedAllowed: false
         menuItems: [
             MenuItem {
@@ -453,34 +455,73 @@ PageBase {
                     AppFlagSwitch {
                         text: Tr.tr("Swipe edges for hidden bars")
                         checked: row.hasEdgeHover
-                        onToggled: root.toggleAppFlag(row.modelData, "touch_window_edges", "zen,firefox,librewolf", checked)
+                        onToggled: checked => root.toggleAppFlag(row.modelData, "touch_window_edges", "zen,firefox,librewolf", checked)
                     }
 
                     AppFlagSwitch {
                         text: Tr.tr("Emulate mouse clicks & scroll")
                         checked: row.hasEmulate
-                        onToggled: root.toggleAppFlag(row.modelData, "touch_emulate", "", checked)
+                        onToggled: checked => root.toggleAppFlag(row.modelData, "touch_emulate", "", checked)
                     }
 
                     AppFlagSwitch {
                         text: Tr.tr("Disable system touch gestures")
                         checked: row.hasDisableGestures
-                        onToggled: root.toggleAppFlag(row.modelData, "touch_disable_gestures", "", checked)
+                        onToggled: checked => root.toggleAppFlag(row.modelData, "touch_disable_gestures", "", checked)
                     }
 
                     AppFlagSwitch {
                         text: Tr.tr("Terminal copy/paste (Ctrl+Shift)")
                         checked: row.hasTerminal
-                        onToggled: root.toggleAppFlag(row.modelData, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal", checked)
+                        onToggled: checked => root.toggleAppFlag(row.modelData, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal", checked)
                     }
                 }
             }
         }
     }
 
-    component AppFlagSwitch: StyledSwitch {
+    component AppFlagSwitch: Item {
+        id: sw
+
+        property string text
+        property bool checked
+        property bool disabled: !root.hyprflowLoaded
+
+        signal toggled(checked: bool)
+
         Layout.fillWidth: true
-        cLayer: 3
-        font: Tokens.font.label.medium
+        implicitHeight: Math.max(ShellState.touchMode ? 44 : 36, swRow.implicitHeight + Tokens.padding.small * 2)
+
+        StateLayer {
+            disabled: sw.disabled
+            radius: Tokens.rounding.small
+            onClicked: sw.toggled(!sw.checked)
+        }
+
+        RowLayout {
+            id: swRow
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: Tokens.padding.extraSmall
+            anchors.rightMargin: Tokens.padding.extraSmall
+            spacing: Tokens.spacing.small
+
+            StyledText {
+                Layout.fillWidth: true
+                text: sw.text
+                font: Tokens.font.label.medium
+                opacity: sw.disabled ? 0.38 : 1
+                elide: Text.ElideRight
+            }
+
+            StyledSwitch {
+                cLayer: 3
+                checked: sw.checked
+                disabled: sw.disabled
+                onToggled: sw.toggled(checked)
+            }
+        }
     }
 }
