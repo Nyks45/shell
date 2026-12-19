@@ -5,6 +5,12 @@ PersistentProperties {
 
     // Drawer visibilities
     property bool bar
+    // A temporary edge reveal overlays apps. Only pinning reserves desktop space.
+    property bool barOverlay
+    onBarChanged: {
+        if (!bar)
+            barOverlay = false;
+    }
     property bool osd
     property bool osdExpanded
     property bool session

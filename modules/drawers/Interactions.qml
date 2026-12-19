@@ -229,9 +229,11 @@ CustomMouseArea {
 
         // Show/hide bar on drag
         if (pressed && dragStart.x < bar.clampedWidth) {
-            if (dragX > Config.bar.dragThreshold)
+            if (dragX > Config.bar.dragThreshold) {
+                if (!screenState.bar)
+                    screenState.barOverlay = true;
                 screenState.bar = true;
-            else if (dragX < -Config.bar.dragThreshold)
+            } else if (dragX < -Config.bar.dragThreshold)
                 screenState.bar = false;
         }
 

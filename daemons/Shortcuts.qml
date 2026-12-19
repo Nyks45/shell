@@ -118,6 +118,8 @@ Scope {
         if (edge === "left") {
             if (Config.bar.persistent)
                 return;
+            if (!s.bar)
+                s.barOverlay = true;
             s.bar = open = !s.bar;
         } else if (edge === "top") {
             s.dashboard = open = !s.dashboard;
