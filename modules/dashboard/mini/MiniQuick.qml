@@ -130,11 +130,26 @@ Item {
                         if (c)
                             shown.push(c);
                     }
+                    // Every notification is closed in one pass once the cards are out: closing
+                    // the rest first rebuilt the list, and the waiting cards lost their timers,
+                    // so only a few went each press
                     shown.forEach((c, i) => c.dismissAfter(i * 70));
-                    for (const n of root.notifs.slice()) {
-                        if (!shown.some(c => c.modelData === n))
+                    clearAllTimer.pending = root.notifs.slice();
+                    clearAllTimer.interval = shown.length * 70 + 900;
+                    clearAllTimer.restart();
+                }
+            }
+
+            Timer {
+                id: clearAllTimer
+
+                property var pending: []
+
+                onTriggered: {
+                    for (const n of pending)
+                        if (!n.closed)
                             n.close();
-                    }
+                    pending = [];
                 }
             }
         }

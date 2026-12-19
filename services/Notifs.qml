@@ -142,7 +142,7 @@ Singleton {
                 if (root.seenToasts.includes(t))
                     continue;
                 const urgency = t.type === Toast.Error ? "critical" : t.type === Toast.Success ? "low" : "normal";
-                Quickshell.execDetached(["notify-send", "-a", "Caelestia", "-u", urgency, "-t", String(t.timeout), "-h", `string:x-caelestia-icon:${t.icon || "info"}`, t.title, t.message]);
+                Quickshell.execDetached(["notify-send", "-a", "Caelestia", "-u", urgency, "-t", String(t.timeout), "-h", `string:x-caelestia-icon:${t.icon || "info"}`, Tr.trMarked(t.title), Tr.trMarked(t.message)]);
                 t.close();
             }
             root.seenToasts = list.filter(t => !t.closed);
