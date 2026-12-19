@@ -66,7 +66,7 @@ Item {
             screenState.dashboardTab = Math.max(0, i);
             screenState.dashboardSolo = true;
         }
-        pullBase = shouldBeActive ? openPull : screenState.touchPeek ? pillPull : 0;
+        pullBase = shouldBeActive ? openPull : (screenState.touchPeek || peeking) ? pillPull : 0;
         pull = pullBase;
     }
 
@@ -107,7 +107,7 @@ Item {
     Item {
         anchors.fill: parent
         z: 1000
-        visible: root.shouldBeActive || root.screenState.touchPeek
+        visible: root.shouldBeActive || root.screenState.touchPeek || root.peeking || root.pulling
 
         DragHandler {
             id: pullUp
@@ -115,18 +115,35 @@ Item {
             target: null
             acceptedDevices: PointerDevice.TouchScreen
             xAxis.enabled: false
-            onActiveTranslationChanged: {
+            dragThreshold: root.shouldBeActive ? Qt.styleHints.startDragDistance : 6
+            property bool fromPill
+            function followFinger(): void {
                 if (!active)
                     return;
+                if (fromPill) {
+                    // From the middle of the pill there's only half its height
+                    // to the edge. Count the movement before the grab as well.
+                    const dy = centroid.scenePosition.y - centroid.scenePressPosition.y;
+                    if (!root.pulling && dy < -6)
+                        root.beginPull();
+                    if (root.pulling)
+                        root.pullBy(2 * dy);
+                    return;
+                }
                 if (!root.pulling && activeTranslation.y < -Tokens.padding.large) {
                     root.beginPull();
                     root.pullBase -= activeTranslation.y; // follows from here, no jump
                 }
                 root.pullBy(activeTranslation.y);
             }
+            onActiveTranslationChanged: followFinger()
             onActiveChanged: {
-                if (!active)
+                if (active) {
+                    fromPill = !root.shouldBeActive;
+                    followFinger();
+                } else {
                     root.endPull(centroid.velocity.y / 1000);
+                }
             }
         }
     }

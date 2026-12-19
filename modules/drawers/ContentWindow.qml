@@ -177,6 +177,8 @@ StyledWindow {
         onCleared: {
             if (root.screenState.touchOpened && !root.contentItem.Config.bar.persistent)
                 root.screenState.bar = false;
+            if (root.screenState.touchOpened)
+                panels.dashboard.peeking = false;
             root.screenState.touchOpened = false;
             root.screenState.touchPeek = false;
             root.screenState.launcher = false;

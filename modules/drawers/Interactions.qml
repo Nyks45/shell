@@ -22,6 +22,7 @@ CustomMouseArea {
     property point dragStart
     // A finger pulling the dashboard down from the top edge (hyprflow hands it over once it pulls):
     // the island follows it, and settles at the nearer size when it lets go
+    property bool soundPull
     property bool topPull
     property real pullLastY
     property double pullLastT
@@ -87,13 +88,31 @@ CustomMouseArea {
     onPressed: event => {
         dragStart = Qt.point(event.x, event.y);
         topPull = false;
-        if (event.source !== Qt.MouseEventNotSynthesized && !fullscreen && Config.dashboard.enabled && event.y <= Config.border.clampedThickness + 4) {
+        soundPull = false;
+        // A compositor can put the edge press and first motion in one frame.
+        // Qt then reports the first motion's coordinates as the press.
+        const edgeTouch = event.source !== Qt.MouseEventNotSynthesized && !fullscreen;
+        if (edgeTouch && Config.osd.enabled && event.x >= width - Math.max(48, Config.border.clampedThickness)) {
+            soundPull = true;
+            dragStart = Qt.point(width, event.y);
+            panels.osd.beginPull();
+            return;
+        }
+        const topReach = panels.dashboard.visible ? Config.border.clampedThickness + 4 : Math.max(32, Config.border.clampedThickness);
+        if (edgeTouch && Config.dashboard.enabled && event.y <= topReach) {
             topPull = true;
+            dragStart = Qt.point(event.x, 0);
             pullLastY = event.y;
             pullLastT = Date.now();
             pullVel = 0;
             panels.dashboard.beginPull();
             return;
+        }
+        // The hover strip is wider than the pill. Taps in that strip
+        // reach this window, so they don't clear the compositor grab.
+        if (event.source !== Qt.MouseEventNotSynthesized && screenState.touchPeek && !onDashboardPill(event.x, event.y)) {
+            panels.dashboard.peeking = false;
+            screenState.touchPeek = false;
         }
         // A finger on the bar: its menus open on a tap, as they do on hover for the pointer, and
         // stay until a tap outside (ScreenState.touchOpened)
@@ -151,6 +170,10 @@ CustomMouseArea {
     }
 
     onReleased: {
+        if (soundPull) {
+            soundPull = false;
+            panels.osd.endPull();
+        }
         if (topPull) {
             topPull = false;
             // A pause before release should settle at the finger, without a flick.
@@ -158,6 +181,10 @@ CustomMouseArea {
         }
     }
     onCanceled: {
+        if (soundPull) {
+            soundPull = false;
+            panels.osd.cancelPull();
+        }
         if (topPull) {
             topPull = false;
             panels.dashboard.endPull(0);
@@ -165,6 +192,10 @@ CustomMouseArea {
     }
 
     onPositionChanged: event => {
+        if (soundPull) {
+            panels.osd.pullBy(dragStart.x - event.x);
+            return;
+        }
         if (topPull) {
             const now = Date.now();
             const dt = Math.max(1, now - pullLastT);
@@ -207,7 +238,10 @@ CustomMouseArea {
         // The volume and brightness island: shown while the pointer is on its part of the right
         // edge (or on it)
         const showOsd = inRightPanel(panels.osdWrapper, x, y);
-        if (!osdShortcutActive && !screenState.osdExpanded) {
+        if (panels.osd.touchPinned || (screenState.touchOpened && screenState.osd)) {
+            // A touch panel stays until dismissed, including while moving between sliders.
+            root.panels.osd.hovered = false;
+        } else if (!osdShortcutActive && !screenState.osdExpanded) {
             screenState.osd = showOsd;
             root.panels.osd.hovered = showOsd;
         } else if (showOsd) {
@@ -230,7 +264,7 @@ CustomMouseArea {
         // The dashboard on hover: the top edge brings out its pill (the time); resting on the
         // pill opens it (dashboard/Wrapper.qml); leaving the area hides both
         const showDashboard = Config.dashboard.showOnHover && inTopPanel(panels.dashboard, x, y);
-        panels.dashboard.peeking = showDashboard;
+        panels.dashboard.peeking = showDashboard && event.source === Qt.MouseEventNotSynthesized && !screenState.touchOpened;
 
         if (screenState.touchOpened) {
             // Brought out by touch: it stays (a tap outside puts it away)

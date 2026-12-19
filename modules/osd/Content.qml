@@ -19,6 +19,7 @@ Item {
     required property Brightness.Monitor monitor
     required property ScreenState screenState
 
+    required property real pullExpansion
     required property real volume
     required property bool muted
     required property real sourceVolume
@@ -26,15 +27,16 @@ Item {
     required property real brightness
 
     readonly property real expandProg: Math.min(1, Math.max(0, expandSpring.value))
+    readonly property real railWidth: railLayout.implicitWidth + Tokens.padding.medium * 2
     readonly property int mixerTargetW: 548
     readonly property int mixerTargetH: Math.min(500, ((QsWindow.window as QsWindow)?.screen?.height ?? 1080) - 160)
 
     SpringValue {
         id: expandSpring
 
-        stiffness: 260
-        damping: 33
-        target: root.screenState.osdExpanded ? 1 : 0
+        stiffness: root.pullExpansion >= 0 ? 1600 : 260
+        damping: root.pullExpansion >= 0 ? 80 : 33
+        target: root.pullExpansion >= 0 ? root.pullExpansion : root.screenState.osdExpanded ? 1 : 0
         // Set value directly without calling snap(), which would overwrite the target binding.
         Component.onCompleted: {
             frames.running = false;

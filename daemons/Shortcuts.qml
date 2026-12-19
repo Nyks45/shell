@@ -124,8 +124,11 @@ Scope {
         } else if (edge === "bottom") {
             s.launcher = open = !s.launcher;
         } else if (edge === "right") {
-            open = !(s.osd && s.osdExpanded);
-            s.osdExpanded = open;
+            // Older plugins send a shortcut without the distance. Start compact.
+            if (!Config.osd.enabled)
+                return;
+            open = !(s.osd && s.touchOpened);
+            s.osdExpanded = false;
             s.osd = open;
         }
         if (open)
