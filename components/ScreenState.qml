@@ -1,4 +1,5 @@
 import Quickshell
+import qs.services
 
 PersistentProperties {
     required property ShellScreen modelData
@@ -23,6 +24,7 @@ PersistentProperties {
     // Brought out by touch (a swipe in from an edge, a tap on the bar): a finger can't hover, so
     // it stays until a tap outside it (ContentWindow's focus grab) or the same swipe again
     property bool touchOpened
+    onTouchOpenedChanged: if (touchOpened) ShellState.setAutoTouchMode(true)
     // A finger pulled the dashboard only as far as its pill and let go: the pill stays out (a
     // finger can't hover it) until a tap outside, a tap on it, or a pull up
     property bool touchPeek

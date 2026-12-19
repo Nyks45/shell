@@ -20,7 +20,7 @@ StyledSwitch {
     Layout.topMargin: root.groupStart && !Rows.isAtTop(root) ? Math.max(0, Tokens.spacing.largeIncreased - Rows.gapAbove(root)) : 0
 
     horizontalPadding: Tokens.padding.largeIncreased
-    verticalPadding: Tokens.padding.medium
+    verticalPadding: Tokens.padding.medium + (ShellState.touchMode ? Tokens.padding.small : 0)
     font: Tokens.font.body.small
 
     implicitWidth: Math.ceil(implicitContentWidth + implicitIndicatorWidth) + horizontalPadding * 2

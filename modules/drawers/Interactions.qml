@@ -240,6 +240,9 @@ CustomMouseArea {
         if (Hypr.windowDragging)
             return;
 
+        if (event.source === Qt.MouseEventNotSynthesized && !pressed && !screenState.touchOpened)
+            ShellState.setAutoTouchMode(false);
+
         const x = event.x;
         const y = event.y;
         const dragX = x - dragStart.x;

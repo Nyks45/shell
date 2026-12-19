@@ -209,6 +209,11 @@ Singleton {
                 return;
             }
 
+            if (n === "hyprflowtouchmode") {
+                ShellState.setAutoTouchMode(event.data === "1");
+                return;
+            }
+
             // A window was moved or resized (hyprflow; Hyprland doesn't announce it): e.g. the
             // desktop widgets it covered or uncovered. Coalesced over drag/resize bursts.
             if (n === "hyprflowgeometry") {

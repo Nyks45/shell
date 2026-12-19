@@ -9,7 +9,7 @@ Item {
     required property var modelData
     required property var list
 
-    implicitHeight: Tokens.sizes.launcher.itemHeight
+    implicitHeight: Tokens.sizes.launcher.itemHeight + (ShellState.touchMode ? 8 : 0)
 
     anchors.left: parent?.left
     anchors.right: parent?.right

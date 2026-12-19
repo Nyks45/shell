@@ -172,6 +172,10 @@ QtObject {
         // 22: Zenbook: the laptop's own controls (MyASUS)
         [
             "ZenbookPage.qml"
+        ],
+        // 23: Touch: touchscreen gestures, edge swipes, touch mode, per-app overrides
+        [
+            "TouchPage.qml"
         ]
     ]
 

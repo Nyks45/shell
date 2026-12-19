@@ -9,6 +9,13 @@ import qs.services
 Singleton {
     property ShellRoot shellRoot
     property bool dpmsOff: false
+    property bool _autoTouchMode: false
+    readonly property string touchModePref: String(HyprSettings.value("plugin:hyprflow:touch_mode", HyprSettings.saved?.hyprflow?.touch_mode ?? "auto"))
+    readonly property bool touchMode: touchModePref === "on" ? true : touchModePref === "off" ? false : _autoTouchMode
+
+    function setAutoTouchMode(on: bool): void {
+        _autoTouchMode = on;
+    }
 
     function anySidebarOpen(): bool {
         return states.instances.some(s => s.sidebar);

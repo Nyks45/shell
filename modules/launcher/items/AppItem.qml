@@ -15,7 +15,7 @@ Item {
     required property DesktopEntry modelData
     required property ScreenState screenState
 
-    implicitHeight: Tokens.sizes.launcher.itemHeight
+    implicitHeight: Tokens.sizes.launcher.itemHeight + (ShellState.touchMode ? 8 : 0)
 
     anchors.left: parent?.left
     anchors.right: parent?.right

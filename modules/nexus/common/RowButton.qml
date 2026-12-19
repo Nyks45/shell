@@ -25,7 +25,7 @@ ConnectedRect {
     signal clicked(event: MouseEvent)
 
     Layout.fillWidth: true
-    implicitHeight: Math.ceil(row.implicitHeight) + Tokens.padding.medium * 2
+    implicitHeight: Math.ceil(row.implicitHeight) + Tokens.padding.medium * 2 + (ShellState.touchMode ? Tokens.padding.small * 2 : 0)
 
     StateLayer {
         id: stateLayer

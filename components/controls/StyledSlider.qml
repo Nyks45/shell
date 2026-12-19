@@ -31,7 +31,7 @@ Slider {
     Component.onCompleted: filledWidth = Qt.binding(() => (width - handle.implicitWidth - handle.anchors.leftMargin) * pos)
 
     implicitWidth: 200
-    implicitHeight: 12
+    implicitHeight: ShellState.touchMode ? 24 : 12
 
     contentItem: Item {
         anchors.fill: parent

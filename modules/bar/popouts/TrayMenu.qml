@@ -49,7 +49,7 @@ StackView {
         property bool shown
 
         padding: Tokens.padding.small
-        spacing: Tokens.spacing.small
+        spacing: ShellState.touchMode ? Tokens.spacing.medium : Tokens.spacing.small
 
         opacity: shown ? 1 : 0
         scale: shown ? 1 : 0.8
@@ -84,7 +84,7 @@ StackView {
                 required property QsMenuEntry modelData
 
                 implicitWidth: Tokens.sizes.bar.trayMenuWidth
-                implicitHeight: modelData.isSeparator ? 1 : children.implicitHeight
+                implicitHeight: modelData.isSeparator ? 1 : Math.max(ShellState.touchMode ? 42 : 0, children.implicitHeight + (ShellState.touchMode ? Tokens.padding.small * 2 : 0))
 
                 radius: Tokens.rounding.full
                 color: modelData.isSeparator ? Colours.palette.m3outlineVariant : "transparent"

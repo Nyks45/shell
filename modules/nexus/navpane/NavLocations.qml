@@ -33,7 +33,7 @@ VerticalFadeFlickable {
                 key: "connect",
                 label: Tr.tr("Devices & network"),
                 icon: "devices_other",
-                ids: ["devices", "network"]
+                ids: ["devices", "touch", "network"]
             },
             {
                 key: "personalise",

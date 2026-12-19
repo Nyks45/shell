@@ -273,7 +273,7 @@ MouseArea {
                     id: column
 
                     width: menuFlick.width
-                    spacing: 2
+                    spacing: ShellState.touchMode ? 4 : 2
 
                     Repeater {
                         id: repeater
@@ -290,7 +290,7 @@ MouseArea {
                             Layout.fillWidth: true
                             // compact rows
                             implicitWidth: menuOptionRow.implicitWidth + Tokens.padding.medium * 2
-                            implicitHeight: menuOptionRow.implicitHeight + Tokens.padding.small * 2
+                            implicitHeight: Math.max(ShellState.touchMode ? 44 : 0, menuOptionRow.implicitHeight + (ShellState.touchMode ? Tokens.padding.medium * 2 : Tokens.padding.small * 2))
 
                             // Rows are pills
                             radius: height / 2

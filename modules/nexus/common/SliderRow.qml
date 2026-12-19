@@ -23,7 +23,7 @@ ConnectedRect {
     signal iconClicked
 
     Layout.fillWidth: true
-    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins + rowLayout.anchors.topMargin
+    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins + rowLayout.anchors.topMargin + (ShellState.touchMode ? Tokens.padding.small * 2 : 0)
 
     RowLayout {
         id: rowLayout

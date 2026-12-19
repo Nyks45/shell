@@ -170,6 +170,13 @@ QtObject {
             icon: "laptop_chromebook",
             description: Tr.tr("Performance mode, battery care, keyboard light, OLED, camera"),
             keywords: "asus myasus armoury zenbook laptop whisper standard performance mode fan fans rpm temperature battery health cycles wear charge limit battery care charger usb-c watts keyboard backlight light idle oled refresh rate 60hz 120hz dynamic pixel refresh burn-in camera webcam privacy ir face unlock howdy sensor ambient light ish bios firmware"
+        },
+        {
+            id: "touch",
+            label: Tr.tr("Touch"),
+            icon: "touch_app",
+            description: Tr.tr("Touchscreen gestures, edge swipes, touch mode, per-app rules"),
+            keywords: "touch touchscreen gesture gestures swipe pinch tap three finger four finger edge edit menu undo copy paste palm rejection emulate legacy app touch mode"
         }
     ]
     // Former and tab-specific page ids -> the top-level page that holds them now
@@ -218,7 +225,9 @@ QtObject {
             adblocker: "network",
             dns: "network",
             myasus: "zenbook",
-            laptop: "zenbook"
+            laptop: "zenbook",
+            touchscreen: "touch",
+            gestures: "touch"
         })
 
     // A tab to show when a page opens at a former id (createAt "updates" ->
