@@ -41,8 +41,11 @@ Item {
 
     function run() {
         infoProc.running = true;
-        logoProc.running = true;
+        if (logoMode === "fastfetch")
+            logoProc.running = true;
     }
+
+    onLogoModeChanged: if (logoMode === "fastfetch" && logoRaw === "") logoProc.running = true
 
     property real size: baseSize
 
@@ -143,7 +146,7 @@ Item {
         anchors.fill: parent
         shape: MaterialShape[root.shapeName] ?? MaterialShape.Square
         color: root.palette.fill
-        source: root.picture
+        source: visible ? root.picture : ""
         sourceSize: Qt.size(root.size * 2, root.size * 2)
     }
 
@@ -187,7 +190,7 @@ Item {
                 anchors.fill: parent
                 shape: MaterialShape[root.logoShape]
                 color: Colors.primaryContainer
-                source: root.picture
+                source: visible ? root.picture : ""
                 sourceSize: Qt.size(root.logoW * 2, root.logoH * 2)
             }
 

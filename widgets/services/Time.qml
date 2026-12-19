@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import qs.services as Shell
 
 Singleton {
     id: root
@@ -10,12 +11,7 @@ Singleton {
     // The shell's own clock setting (Settings › Time & language)
     readonly property bool use24h: !Units.twelveHourClock
 
-    readonly property date now: clock.date
-    readonly property string time: Qt.formatDateTime(clock.date, use24h ? "HH:mm" : "h:mm AP")
-    readonly property string date: clock.date.toLocaleString(Qt.locale("en_US"), "ddd, MMM d")
-
-    SystemClock {
-        id: clock
-        precision: SystemClock.Minutes
-    }
+    readonly property date now: Shell.Time.minuteDate
+    readonly property string time: Qt.formatDateTime(now, use24h ? "HH:mm" : "h:mm AP")
+    readonly property string date: now.toLocaleString(Qt.locale("en_US"), "ddd, MMM d")
 }

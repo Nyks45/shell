@@ -11,7 +11,7 @@ Item {
     property real shownProgress: progress
 
     Behavior on shownProgress {
-        enabled: root.smoothProgress
+        enabled: root.smoothProgress && root.animated && root.visible && Theme.anim.scale > 0
         NumberAnimation { duration: Math.round(1000 * Theme.anim.scale) }
     }
     property bool animated: true
@@ -108,6 +108,6 @@ Item {
         to: root.wavelength
         duration: 1500
         loops: Animation.Infinite
-        running: root.animated && root.visible
+        running: root.animated && root.visible && Theme.anim.scale > 0
     }
 }

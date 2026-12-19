@@ -242,6 +242,7 @@ Singleton {
     function sizeOf(name) {
         const live = Quickshell.screens.find(s => s.name === name);
         if (live) return { width: live.width, height: live.height };
+        HyprConfig.ensureLoaded();
         const m = HyprConfig.monitors.find(m => m.name === name);
         if (!m) return null;
         const [width, height] = m.mode.split("@")[0].split("x").map(Number);

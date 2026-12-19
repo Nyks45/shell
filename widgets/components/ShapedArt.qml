@@ -38,7 +38,7 @@ Item {
     Item {
         id: mask
         anchors.fill: parent
-        layer.enabled: true
+        layer.enabled: root.hasImage && root.visible
         visible: false
 
         MaterialShape {

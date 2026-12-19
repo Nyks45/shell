@@ -29,10 +29,14 @@ Item {
         return m === "" ? "Device" : m.length > 18 ? m.slice(0, 17) + "…" : m;
     }
 
+    property bool live: true
+
+    onLiveChanged: if (live && !Battery.available) devices.running = true
+
     Process {
         id: devices
 
-        running: !Battery.available
+        running: !Battery.available && root.live
         command: ["sh", "-c", "for d in /sys/class/power_supply/*; do [ \"$(cat \"$d/scope\" 2>/dev/null)\" = Device ] && [ -r \"$d/capacity\" ] && printf '%s|%s|%s\\n' \"$(cat \"$d/model_name\" 2>/dev/null)\" \"$(cat \"$d/capacity\")\" \"$(cat \"$d/status\" 2>/dev/null)\"; done"]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -50,7 +54,7 @@ Item {
     Timer {
         interval: 30000
         repeat: true
-        running: !Battery.available
+        running: !Battery.available && root.live
         onTriggered: devices.running = true
     }
 

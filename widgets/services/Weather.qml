@@ -6,22 +6,51 @@ import Caelestia.Config
 import qs.services as Shell
 import M3Shapes
 
+// Pure projection over Shell.Weather (no duplicate Open-Meteo XHRs or 30 min Timer).
 Singleton {
     id: root
 
-    // The shell's weather location (set in Settings, or found from the network)
     readonly property string city: Shell.Weather.city.trim() || String(GlobalConfig.services.weatherLocation ?? "").trim()
-    readonly property bool enabled: city !== ""
+    readonly property bool enabled: city !== "" || (Shell.Weather.loc ?? "") !== ""
 
-    property string place: ""
-    property real latitude: NaN
-    property real longitude: NaN
-    property bool loading: false
-    property string error: ""
-    property real updated: 0
+    readonly property string place: Shell.Weather.city
+    readonly property bool loading: Shell.Weather.ipApiRequestPending
+    readonly property string error: ""
 
-    property var current: null
-    property var days: []
+    readonly property var current: {
+        const c = Shell.Weather.cc;
+        if (!c)
+            return null;
+        return {
+            temp: Math.round(c.tempC),
+            feels: Math.round(c.feelsLikeC),
+            humidity: c.humidity,
+            wind: Math.round(c.windSpeed),
+            code: Number(c.weatherCode),
+            day: c.isDay === 1
+        };
+    }
+
+    readonly property var days: {
+        const list = Shell.Weather.forecast;
+        if (!list || list.length === 0)
+            return [];
+        const cc = Shell.Weather.cc;
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            out.push({
+                date: new Date(String(d.date).replace(/\//g, "-") + "T12:00"),
+                code: Number(d.weatherCode),
+                max: Math.round(d.maxTempC),
+                min: Math.round(d.minTempC),
+                rain: 0,
+                sunrise: i === 0 && cc ? time(cc.sunrise) : "",
+                sunset: i === 0 && cc ? time(cc.sunset) : ""
+            });
+        }
+        return out;
+    }
 
     readonly property var today: days[0] ?? null
 
@@ -39,109 +68,19 @@ Singleton {
     }
 
     function time(iso) {
-        return iso ? iso.split("T")[1] ?? "" : "";
-    }
-
-    function get(url, done) {
-        const request = new XMLHttpRequest();
-        request.onreadystatechange = () => {
-            if (request.readyState !== XMLHttpRequest.DONE) return;
-            if (request.status !== 200) {
-                root.loading = false;
-                root.error = "Couldn't reach the weather service";
-                return;
-            }
-            try {
-                done(JSON.parse(request.responseText));
-            } catch (e) {
-                root.loading = false;
-                root.error = "Weird answer from the weather service";
-            }
-        };
-        request.open("GET", url);
-        request.send();
-    }
-
-    function locate() {
-        if (!enabled) {
-            place = "";
-            latitude = NaN;
-            longitude = NaN;
-            current = null;
-            days = [];
-            return;
-        }
-        loading = true;
-        error = "";
-        get(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encodeURIComponent(city)}`, data => {
-            const hit = data.results?.[0];
-            if (!hit) {
-                loading = false;
-                error = `Couldn't find "${city}"`;
-                current = null;
-                days = [];
-                return;
-            }
-            place = hit.name;
-            latitude = hit.latitude;
-            longitude = hit.longitude;
-            refresh();
-        });
+        if (!iso)
+            return "";
+        const s = String(iso);
+        const parts = s.includes("T") ? s.split("T") : s.split(" ");
+        return parts[1] ?? "";
     }
 
     function refresh() {
-        if (isNaN(latitude)) {
-            locate();
-            return;
-        }
-        loading = true;
-        get(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}`
-            + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day"
-            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
-            + "&timezone=auto&forecast_days=5", data => {
-            const c = data.current;
-            current = {
-                temp: Math.round(c.temperature_2m),
-                feels: Math.round(c.apparent_temperature),
-                humidity: c.relative_humidity_2m,
-                wind: Math.round(c.wind_speed_10m),
-                code: c.weather_code,
-                day: c.is_day === 1
-            };
-            const d = data.daily;
-            days = d.time.map((date, i) => ({
-                date: new Date(date + "T12:00"),
-                code: d.weather_code[i],
-                max: Math.round(d.temperature_2m_max[i]),
-                min: Math.round(d.temperature_2m_min[i]),
-                rain: d.precipitation_probability_max[i] ?? 0,
-                sunrise: time(d.sunrise[i]),
-                sunset: time(d.sunset[i])
-            }));
-            updated = Date.now();
-            loading = false;
-            error = "";
-        });
+        Shell.Weather.reload();
     }
 
     function refreshIfOld() {
-        if (enabled && !loading && Date.now() - updated > 10 * 60 * 1000) refresh();
+        if (!Shell.Weather.cc)
+            Shell.Weather.reload();
     }
-
-    onCityChanged: locateTimer.restart()
-
-    Timer {
-        id: locateTimer
-        interval: 800
-        onTriggered: root.locate()
-    }
-
-    Timer {
-        running: root.enabled
-        repeat: true
-        interval: 30 * 60 * 1000
-        onTriggered: root.refresh()
-    }
-
-    Component.onCompleted: locate()
 }

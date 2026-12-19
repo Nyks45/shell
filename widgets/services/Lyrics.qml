@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Caelestia.Config
 
 Singleton {
     id: root
@@ -11,7 +12,7 @@ Singleton {
     property string status: "none"
 
     readonly property bool synced: status === "synced"
-    readonly property bool wanted: Widgets.list.some(w => w.type === "lyrics" && w.enabled === true)
+    readonly property bool wanted: GlobalConfig.appearance.style.desktopWidgets && Widgets.list.some(w => w.type === "lyrics" && w.enabled === true)
     function clock() {
         return Media.playing && syncedAt > 0 ? basePosition + (Date.now() - syncedAt) / 1000 : position;
     }
@@ -39,20 +40,10 @@ Singleton {
     property real syncedAt: 0
     property real basePosition: 0
 
-    readonly property int currentIndex: {
-        let index = -1;
-        for (let i = 0; i < lines.length; i++) {
-            if (lines[i].time <= position) index = i;
-            else break;
-        }
-        return index;
-    }
-    readonly property string currentLine: currentIndex >= 0 ? lines[currentIndex].text : ""
-
     property var cache: ({})
     property int request: 0
 
-    onKeyChanged: fetchTimer.restart()
+    onKeyChanged: if (wanted) fetchTimer.restart()
 
     onWantedChanged: fetchTimer.restart()
 
@@ -138,6 +129,9 @@ Singleton {
             : data.syncedLyrics ? { status: "synced", lines: parse(data.syncedLyrics) }
             : data.plainLyrics ? { status: "plain", plain: data.plainLyrics }
             : { status: "none" };
+        const keys = Object.keys(cache);
+        if (keys.length >= 64)
+            delete cache[keys[0]];
         cache[k] = entry;
         apply(entry);
     }

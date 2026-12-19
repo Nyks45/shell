@@ -13,6 +13,14 @@ Singleton {
     id: root
 
     property var monitors: []
+    property bool needed: false
+
+    function ensureLoaded() {
+        if (needed)
+            return;
+        needed = true;
+        refresh();
+    }
 
     function refresh() {
         list.running = true;
@@ -45,12 +53,11 @@ Singleton {
     }
 
     Connections {
+        enabled: root.needed
         target: Hyprland
         function onRawEvent(event) {
             if (event.name === "monitoradded" || event.name === "monitorremoved")
                 refreshTimer.restart();
         }
     }
-
-    Component.onCompleted: refresh()
 }

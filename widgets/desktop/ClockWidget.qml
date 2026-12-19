@@ -48,8 +48,15 @@ Item {
     property real shownMinute: minuteTicks * 6
     property real shownHour: minuteTicks * 0.5
 
+    readonly property date dayDate: root.digital ? Shell.Time.minuteDate : clock.date
+    readonly property int dayKey: dayDate.getFullYear() * 10000 + dayDate.getMonth() * 100 + dayDate.getDate()
+    readonly property string analogDateStr: (dayKey, dayDate.toLocaleString(Qt.locale("en_US"), "ddd d"))
+    readonly property string digitalMonthStr: (dayKey, Qt.formatDate(dayDate, "MMMM").toUpperCase())
+    readonly property string digitalDayStr: (dayKey, Qt.formatDate(dayDate, "dd"))
+    readonly property string digitalWeekdayStr: (dayKey, Qt.formatDate(dayDate, "dddd"))
+
     Behavior on shownSecond {
-        enabled: root.showSeconds
+        enabled: root.showSeconds && !root.digital && root.live
         NumberAnimation {
             duration: Theme.anim.medium
             easing.type: Easing.BezierSpline
@@ -58,6 +65,7 @@ Item {
     }
 
     Behavior on shownMinute {
+        enabled: !root.digital && root.live
         NumberAnimation {
             duration: Theme.anim.slow
             easing.type: Easing.OutBack
@@ -66,6 +74,7 @@ Item {
     }
 
     Behavior on shownHour {
+        enabled: !root.digital && root.live
         NumberAnimation {
             duration: Theme.anim.slow
             easing.type: Easing.OutBack
@@ -134,7 +143,7 @@ Item {
 
     SystemClock {
         id: clock
-        enabled: root.live
+        enabled: root.live && !root.digital
         precision: root.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 
@@ -227,7 +236,7 @@ Item {
         visible: root.showDate && !root.digital
         x: root.width / 2 - width / 2
         y: root.height / 2 - height / 2 + reach
-        text: root.now.toLocaleString(Qt.locale("en_US"), "ddd d")
+        text: root.analogDateStr
         font.family: Theme.font.family
         font.pixelSize: root.numberSize
         font.weight: Font.DemiBold
@@ -359,7 +368,7 @@ Item {
                 spacing: 0
 
                 Text {
-                    text: Qt.formatDate(root.now, "MMMM").toUpperCase()
+                    text: root.digitalMonthStr
                     font.family: digitalRow.fontFamily
                     font.pixelSize: digitalRow.unit * 17
                     font.letterSpacing: digitalRow.unit * 2.5
@@ -367,14 +376,14 @@ Item {
                     color: Colors.secondary
                 }
                 Text {
-                    text: Qt.formatDate(root.now, "dd")
+                    text: root.digitalDayStr
                     font.family: digitalRow.fontFamily
                     font.pixelSize: digitalRow.unit * 38
                     font.weight: Font.Bold
                     color: Colors.primary
                 }
                 Text {
-                    text: Qt.formatDate(root.now, "dddd")
+                    text: root.digitalWeekdayStr
                     font.family: digitalRow.fontFamily
                     font.pixelSize: digitalRow.unit * 17
                     font.letterSpacing: digitalRow.unit * 1.5

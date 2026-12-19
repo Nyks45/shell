@@ -86,7 +86,7 @@ if("shell" IN_LIST ENABLE_MODULES)
     # ships have none, and Qt then warns that the pipeline's stages share no GLSL ES version
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/widgets/shaders")
     set(WIDGETS_QSB "")
-    foreach(shader glitch liquid outline snapgrid)
+    foreach(shader glitch liquid outline snapgrid glasslight)
         add_custom_command(
             OUTPUT "${CMAKE_BINARY_DIR}/widgets/shaders/${shader}.frag.qsb"
             COMMAND "${QSB_EXECUTABLE}" --glsl "100 es,120,150" --hlsl 50 --msl 12 -o "${CMAKE_BINARY_DIR}/widgets/shaders/${shader}.frag.qsb" "${CMAKE_SOURCE_DIR}/widgets/shaders/${shader}.frag"

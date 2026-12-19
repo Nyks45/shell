@@ -19,65 +19,39 @@ Singleton {
     readonly property string artist: player?.trackArtist ?? ""
     readonly property string artUrl: player?.trackArtUrl ?? ""
 
-    readonly property string track: title + " — " + artist
-
-    property int direction: 1
-    property string lastTrack: ""
-    property string lastTitle: ""
-    property string lastArtist: ""
-    property string lastArtUrl: ""
-    readonly property bool settling: skipTimer.running
-
-    signal skipped(int direction)
-
-    onTitleChanged: skipTimer.restart()
-    onArtistChanged: skipTimer.restart()
-    onArtUrlChanged: skipTimer.restart()
-
-    Timer {
-        id: skipTimer
-        interval: 150
-        onTriggered: {
-            if (!root.active) return;
-            if (root.lastTrack !== "" && root.track !== root.lastTrack) root.skipped(root.direction);
-            root.lastTrack = root.track;
-            root.lastTitle = root.title;
-            root.lastArtist = root.artist;
-            root.lastArtUrl = root.artUrl;
-            root.direction = 1;
-        }
-    }
-
-    Timer {
-        id: directionReset
-        interval: 3000
-        onTriggered: root.direction = 1
-    }
-
-    readonly property real position: player?.position ?? 0
+    // Polled locally while a widget shows position (avoids broadcasting player.positionChanged()
+    // globally to the entire shell, including Dashboard bindings).
+    property real position: 0
     readonly property real length: player?.length ?? 0
     readonly property real progress: length > 0 ? position / length : 0
 
     // Widgets that show the position while live (not covered): the position ticks only for them
     property int liveUsers: 0
 
+    function syncPosition(): void {
+        root.position = root.player?.position ?? 0;
+    }
+
+    onPlayerChanged: syncPosition()
+    onPlayingChanged: syncPosition()
+    onLiveUsersChanged: if (liveUsers > 0) syncPosition()
+
     Timer {
         interval: 1000
-        running: root.playing && root.liveUsers > 0
+        running: root.player !== null && root.playing && root.liveUsers > 0
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.player.positionChanged()
+        onTriggered: root.syncPosition()
     }
 
     function togglePlaying() { if (player?.canTogglePlaying) player.togglePlaying(); }
-    function next()          { if (player?.canGoNext) { direction = 1; directionReset.restart(); player.next(); } }
-    function previous()      { if (player?.canGoPrevious) { direction = -1; directionReset.restart(); player.previous(); } }
-    readonly property var windows: Hyprland.toplevels.values
+    function next()          { if (player?.canGoNext) player.next(); }
+    function previous()      { if (player?.canGoPrevious) player.previous(); }
 
     function raise() {
         if (!player) return;
         const names = [player.desktopEntry, player.identity].filter(n => n).map(n => n.toLowerCase());
-        const window = windows.find(t => names.includes((t.wayland?.appId ?? "").toLowerCase()));
+        const window = Hyprland.toplevels.values.find(t => names.includes((t.wayland?.appId ?? "").toLowerCase()));
         if (window) {
             const address = String(window.address);
             Hyprland.dispatch(`hl.dsp.focus({ window = "address:${address.startsWith("0x") ? address : "0x" + address}" })`);

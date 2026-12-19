@@ -82,14 +82,23 @@ Item {
     }
 
     FrameAnimation {
+        property real accum: 0
+
         running: root.live && (root.demo || (root.synced && Media.playing))
+        onRunningChanged: accum = 0
         onTriggered: {
+            accum += frameTime;
+            const step = root.waiting ? 1 / 30 : 1 / 60;
+            if (accum < step)
+                return;
+            const dt = accum;
+            accum = 0;
             if (root.demo) {
-                root.time = (root.time + frameTime) % 12;
+                root.time = (root.time + dt) % 12;
                 return;
             }
             const off = Lyrics.clock() - root.time;
-            root.time = Math.abs(off) > 1 ? root.time + off : root.time + frameTime + off * Math.min(1, frameTime * 2);
+            root.time = Math.abs(off) > 1 ? root.time + off : root.time + dt + off * Math.min(1, dt * 2);
         }
     }
 
@@ -132,7 +141,7 @@ Item {
 
         anchors.fill: parent
         opacity: root.paused ? 0.45 : 1
-        layer.enabled: true
+        layer.enabled: root.live && (root.lines.length > 0 || Media.active)
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: Colors.scrim
@@ -161,7 +170,7 @@ Item {
                 readonly property real shownWidth: implicitWidth * fit
 
                 words: Lyrics.timing(root.lines, line)
-                time: root.time
+                time: now ? root.time : 0
                 size: root.big
                 singing: now
                 sung: role < 0

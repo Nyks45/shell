@@ -55,8 +55,18 @@ Item {
     }
 
     FrameAnimation {
-        running: root.playing && root.speed > 0
-        onTriggered: root.spin = (root.spin + root.speed * frameTime) % 360
+        property real accum: 0
+
+        running: root.live && root.playing && root.speed > 0
+        onRunningChanged: accum = 0
+        onTriggered: {
+            accum += frameTime;
+            const step = Math.abs(root.speed) <= 15 ? 1 / 30 : 1 / 60;
+            if (accum < step)
+                return;
+            root.spin = (root.spin + root.speed * accum) % 360;
+            accum = 0;
+        }
     }
 
     property real designInner: 0.4
@@ -84,6 +94,11 @@ Item {
     onPlayingChanged: {
         if (playing) {
             settle.stop();
+            return;
+        }
+        if (!root.live) {
+            settle.stop();
+            root.spin = 0;
             return;
         }
         upright();
@@ -185,6 +200,7 @@ Item {
             Image {
                 anchors.fill: parent
                 source: Media.artUrl
+                sourceSize: Qt.size(Math.ceil(Theme.nowPlaying.artSize * 2), Math.ceil(Theme.nowPlaying.artSize * 2))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 opacity: root.playing ? 1 : 0.5

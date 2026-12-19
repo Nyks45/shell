@@ -65,7 +65,21 @@ Variants {
         readonly property bool covered: {
             if (Widgets.editing || !modelData)
                 return false;
-            const ws = Hyprland.monitorFor(modelData)?.activeWorkspace;
+            const mon = Hypr.monitorFor(modelData);
+            const specialName = mon?.lastIpcObject?.specialWorkspace?.name;
+            if (specialName) {
+                const specialWs = Hypr.workspaces.values.find(w => w.name === specialName);
+                if (specialWs) {
+                    if (specialWs.hasFullscreen)
+                        return true;
+                    if (specialWs.toplevels.values.some(t => {
+                        const ipc = t.lastIpcObject;
+                        return ipc?.mapped && !ipc.hidden && ipc.fullscreen >= 1;
+                    }))
+                        return true;
+                }
+            }
+            const ws = mon?.activeWorkspace;
             if (!ws)
                 return false;
             if (ws.hasFullscreen)
@@ -87,26 +101,35 @@ Variants {
         readonly property var windowRects: {
             if (Widgets.editing || !modelData)
                 return [];
-            const ws = Hyprland.monitorFor(modelData)?.activeWorkspace;
-            if (!ws)
-                return [];
+            const mon = Hypr.monitorFor(modelData);
             const rects = [];
-            for (const t of ws.toplevels.values) {
-                const ipc = t.lastIpcObject;
-                if (ipc?.mapped && !ipc.hidden && ipc.at && ipc.size)
-                    rects.push(Qt.rect(ipc.at[0] - modelData.x, ipc.at[1] - modelData.y, ipc.size[0], ipc.size[1]));
-            }
+            const collect = ws => {
+                if (!ws)
+                    return;
+                for (const t of ws.toplevels.values) {
+                    const ipc = t.lastIpcObject;
+                    if (ipc?.mapped && !ipc.hidden && ipc.at && ipc.size)
+                        rects.push(Qt.rect(ipc.at[0] - modelData.x, ipc.at[1] - modelData.y, ipc.size[0], ipc.size[1]));
+                }
+            };
+            collect(mon?.activeWorkspace);
+            const specialName = mon?.lastIpcObject?.specialWorkspace?.name;
+            if (specialName)
+                collect(Hypr.workspaces.values.find(w => w.name === specialName));
             return rects;
         }
 
         // A rect hidden by the windows (the gaps between them, up to 12 px, count as hidden: a
-        // sliver)
+        // sliver). The 4 outer corners of the bounding box are skipped so circular/cookie shapes
+        // covered by windows don't stay live due to transparent corner pixels.
         function rectCovered(x: real, y: real, w: real, h: real): bool {
             if (w <= 0 || h <= 0 || windowRects.length === 0)
                 return false;
             const gap = 12;
             for (let i = 0; i <= 6; i++) {
                 for (let j = 0; j <= 6; j++) {
+                    if ((i === 0 || i === 6) && (j === 0 || j === 6))
+                        continue;
                     const px = x + w * i / 6;
                     const py = y + h * j / 6;
                     if (!windowRects.some(r => px >= r.x - gap && px <= r.x + r.width + gap && py >= r.y - gap && py <= r.y + r.height + gap))
@@ -116,24 +139,45 @@ Variants {
             return true;
         }
 
-        readonly property bool widgetsHidden: covered || (maskRev >= 0 && rectCovered(bounds.x, bounds.y, bounds.width, bounds.height))
-        readonly property bool needsLayerBlur: Widgets.editing || (Widgets.ids.length > 0 && !widgetsHidden)
+        property bool hasActiveWidgets: false
+        property var activeRects: []
+        property bool _boundsQueued: false
+
+        readonly property bool widgetsHidden: covered || !hasActiveWidgets || (maskRev >= 0 && activeRects.every(r => rectCovered(r.x, r.y, r.w, r.h)))
+        readonly property bool needsLayerBlur: Widgets.editing || (hasActiveWidgets && !widgetsHidden)
 
         onNeedsLayerBlurChanged: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
-        Component.onCompleted: Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur)
+        Component.onCompleted: {
+            updateBounds();
+            Colours.setWidgetsBlurActive(modelData?.name ?? "", needsLayerBlur);
+        }
         Component.onDestruction: Colours.setWidgetsBlurActive(modelData?.name ?? "", false)
+
+        function scheduleBounds() {
+            if (_boundsQueued)
+                return;
+            _boundsQueued = true;
+            Qt.callLater(() => {
+                _boundsQueued = false;
+                updateBounds();
+            });
+        }
 
         function updateBounds() {
             maskRev++;
+            const rects = [];
             let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
             for (let i = 0; i < repeater.count; i++) {
                 const item = repeater.itemAt(i);
-                if (!item || !item.active || item.leaving) continue;
+                if (!item || !item.active || item.leaving || item.width <= 0 || item.height <= 0) continue;
+                rects.push({ x: item.x, y: item.y, w: item.width, h: item.height });
                 left = Math.min(left, item.x);
                 top = Math.min(top, item.y);
                 right = Math.max(right, item.x + item.width);
                 bottom = Math.max(bottom, item.y + item.height);
             }
+            activeRects = rects;
+            hasActiveWidgets = rects.length > 0;
             if (left === Infinity) {
                 bounds.x = 0;
                 bounds.y = 0;
@@ -358,6 +402,7 @@ Variants {
             id: batteryWidget
 
             BatteryWidget {
+                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "secondary"
                 baseSize: parent?.cfg?.size ?? 200
@@ -420,8 +465,8 @@ Variants {
         Repeater {
             id: repeater
             model: Widgets.idModel
-            onItemAdded: window.updateBounds()
-            onItemRemoved: window.updateBounds()
+            onItemAdded: window.scheduleBounds()
+            onItemRemoved: window.scheduleBounds()
 
             Loader {
                 id: slot
@@ -482,7 +527,7 @@ Variants {
                 }
 
                 onLeavingChanged: {
-                    window.updateBounds();
+                    window.scheduleBounds();
                     if (!leaving) return;
                     popIn.stop();
                     popOut.start();
@@ -518,11 +563,11 @@ Variants {
                 width: item?.implicitWidth ?? 0
                 height: item?.implicitHeight ?? 0
 
-                onActiveChanged: window.updateBounds()
-                onXChanged: window.updateBounds()
-                onYChanged: window.updateBounds()
-                onWidthChanged: window.updateBounds()
-                onHeightChanged: window.updateBounds()
+                onActiveChanged: window.scheduleBounds()
+                onXChanged: window.scheduleBounds()
+                onYChanged: window.scheduleBounds()
+                onWidthChanged: window.scheduleBounds()
+                onHeightChanged: window.scheduleBounds()
 
                 sourceComponent: cfg.type === "image" ? imageWidget : cfg.type === "text" ? textWidget : cfg.type === "clock" ? clockWidget : cfg.type === "calendar" ? calendarWidget : cfg.type === "battery" ? batteryWidget : cfg.type === "weather" ? weatherWidget : cfg.type === "terminal" ? terminalWidget : cfg.type === "lyrics" ? lyricsWidget : nowPlayingWidget
 

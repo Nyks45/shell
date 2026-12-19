@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Effects
+import Quickshell
 import M3Shapes
 import qs.widgets.theme
 
@@ -8,6 +8,7 @@ MaterialShape {
 
     property color fill: Colors.surfaceContainerHigh
     property real tint: Theme.glass.tint
+    readonly property bool hasLight: root.visible && Theme.glass.topLight > 0.001
 
     color: Qt.alpha(fill, tint)
 
@@ -19,31 +20,17 @@ MaterialShape {
         animationEasing: root.animationEasing
         color: "black"
         visible: false
-        layer.enabled: true
+        layer.enabled: root.hasLight
     }
 
-    Item {
-        id: light
+    ShaderEffect {
         anchors.fill: parent
-        visible: false
-        layer.enabled: true
+        visible: root.hasLight
+        readonly property var maskSource: mask
+        readonly property real sinRot: Math.sin(root.rotation * Math.PI / 180)
+        readonly property real cosRot: Math.cos(root.rotation * Math.PI / 180)
+        readonly property real topLight: Theme.glass.topLight
 
-        Rectangle {
-            anchors.centerIn: parent
-            width: parent.width * 1.5
-            height: parent.height * 1.5
-            rotation: -root.rotation
-            gradient: Gradient {
-                GradientStop { position: 0.17; color: Qt.rgba(1, 1, 1, Theme.glass.topLight) }
-                GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0) }
-            }
-        }
-    }
-
-    MultiEffect {
-        anchors.fill: parent
-        source: light
-        maskEnabled: true
-        maskSource: mask
+        fragmentShader: "file://" + Quickshell.shellPath("widgets/shaders/glasslight.frag.qsb")
     }
 }
