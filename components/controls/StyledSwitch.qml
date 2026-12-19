@@ -25,7 +25,7 @@ Switch {
         }
 
         implicitWidth: implicitHeight * 1.7
-        implicitHeight: Tokens.font.body.medium.pointSize + Tokens.padding.small * 2 + (ShellState.touchMode ? 6 : 0)
+        implicitHeight: Tokens.font.body.medium.pointSize + Tokens.padding.small * 2 + 6 * ShellState.touch
 
         StyledRect {
             readonly property real nonAnimWidth: root.pressed ? implicitHeight * 1.2 : implicitHeight

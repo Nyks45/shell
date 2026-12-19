@@ -23,7 +23,7 @@ ConnectedRect {
     signal iconClicked
 
     Layout.fillWidth: true
-    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins + rowLayout.anchors.topMargin + (ShellState.touchMode ? Tokens.padding.small * 2 : 0)
+    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins + rowLayout.anchors.topMargin + Tokens.padding.small * 2 * ShellState.touch
 
     RowLayout {
         id: rowLayout
@@ -97,7 +97,7 @@ ConnectedRect {
 
             Item {
                 Layout.fillWidth: true
-                implicitHeight: ShellState.touchMode ? 28 : Tokens.padding.medium * 2
+                implicitHeight: (Tokens.padding.medium * 2 + (28 - Tokens.padding.medium * 2) * ShellState.touch)
 
                 StyledSlider {
                     anchors.left: parent.left

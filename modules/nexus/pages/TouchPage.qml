@@ -491,7 +491,7 @@ PageBase {
         signal toggled(checked: bool)
 
         Layout.fillWidth: true
-        implicitHeight: Math.max(ShellState.touchMode ? 44 : 36, swRow.implicitHeight + Tokens.padding.small * 2)
+        implicitHeight: Math.max((36 + (44 - 36) * ShellState.touch), swRow.implicitHeight + Tokens.padding.small * 2)
 
         StateLayer {
             disabled: sw.disabled

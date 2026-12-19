@@ -34,6 +34,7 @@ Singleton {
     }
 
     onRestingChanged: {
+        console.info(`oled-care: ${resting ? "rest" : "wake"} (dim ${Laptop.oledStaticStrength}, after ${Laptop.oledStaticDelay} s)`);
         // Moved as they wake, while the eye follows the hand: never a visible jump on a still screen
         if (!resting) {
             spot = (spot + 1) % spots.length;

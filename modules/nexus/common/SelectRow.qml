@@ -25,7 +25,7 @@ ConnectedRect {
     signal selected(item: MenuItem)
 
     Layout.fillWidth: true
-    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins * 2 + (ShellState.touchMode ? Tokens.padding.small * 2 : 0)
+    implicitHeight: Math.ceil(rowLayout.implicitHeight) + rowLayout.anchors.margins * 2 + Tokens.padding.small * 2 * ShellState.touch
     clip: false
     z: splitButton.expanded ? 1 : 0
 

@@ -13,8 +13,33 @@ Singleton {
     readonly property string touchModePref: String(HyprSettings.value("plugin:hyprflow:touch_mode", HyprSettings.saved?.hyprflow?.touch_mode ?? "auto"))
     readonly property bool touchMode: touchModePref === "on" ? true : touchModePref === "off" ? false : _autoTouchMode
 
+    // Controls sized for a finger, eased in and out (0 .. 1), so nothing jumps between finger and
+    // mouse: everything sized by touch mode follows this
+    property real touch: touchMode ? 1 : 0
+
+    Behavior on touch {
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    // On at once (a finger needs the bigger controls now); off only once the mouse or touchpad has
+    // been in use for a moment, so a brush of the touchpad mid-tap changes nothing
     function setAutoTouchMode(on: bool): void {
-        _autoTouchMode = on;
+        if (on) {
+            touchOffDelay.stop();
+            _autoTouchMode = true;
+        } else if (_autoTouchMode && !touchOffDelay.running) {
+            touchOffDelay.start();
+        }
+    }
+
+    Timer {
+        id: touchOffDelay
+
+        interval: 1500
+        onTriggered: _autoTouchMode = false
     }
 
     function anySidebarOpen(): bool {
