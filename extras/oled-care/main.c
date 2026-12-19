@@ -118,12 +118,24 @@ static bool g_frame_pending = false;
 static double g_frame_pending_since = 0.0;
 static double g_last_step_t = 0.0;
 
-// Previous commit damage bounding box (overlay buffer coords)
+// Previous commit damage bounding boxes (overlay buffer coords)
 static bool g_prev_dmg_valid = false;
 static int g_prev_dmg_x0 = 0;
 static int g_prev_dmg_y0 = 0;
 static int g_prev_dmg_x1 = 0;
 static int g_prev_dmg_y1 = 0;
+
+static bool g_pending_dmg_valid = false;
+static int g_pending_dmg_x0 = 0;
+static int g_pending_dmg_y0 = 0;
+static int g_pending_dmg_x1 = 0;
+static int g_pending_dmg_y1 = 0;
+
+static bool g_applied_dmg_valid = false;
+static int g_applied_dmg_x0 = 0;
+static int g_applied_dmg_y0 = 0;
+static int g_applied_dmg_x1 = 0;
+static int g_applied_dmg_y1 = 0;
 
 struct shm_buf {
     struct wl_buffer* wl;
@@ -133,6 +145,11 @@ struct shm_buf {
     int h;
     uint32_t format;
     bool busy;
+    bool prev_dmg_valid;
+    int prev_dmg_x0;
+    int prev_dmg_y0;
+    int prev_dmg_x1;
+    int prev_dmg_y1;
 };
 
 static struct shm_buf g_ov_buf[2];
@@ -248,6 +265,8 @@ static void free_shm_buf(struct shm_buf* b) {
     b->h = 0;
     b->format = 0;
     b->busy = false;
+    b->prev_dmg_valid = false;
+    b->prev_dmg_x0 = b->prev_dmg_y0 = b->prev_dmg_x1 = b->prev_dmg_y1 = 0;
 }
 
 static void on_buf_release(void* data, struct wl_buffer* wl) {
@@ -575,12 +594,39 @@ static const struct zwlr_layer_surface_v1_listener ls_listener = {
     .closed = ls_closed,
 };
 
+static void commit_pending_to_applied(void) {
+    if (!g_applied_alpha || !g_pending_alpha || g_ow <= 0 || g_oh <= 0)
+        return;
+    if (g_applied_dmg_valid || g_pending_dmg_valid) {
+        int y0 = g_oh, y1 = -1;
+        if (g_applied_dmg_valid) {
+            if (g_applied_dmg_y0 < y0) y0 = g_applied_dmg_y0;
+            if (g_applied_dmg_y1 > y1) y1 = g_applied_dmg_y1;
+        }
+        if (g_pending_dmg_valid) {
+            if (g_pending_dmg_y0 < y0) y0 = g_pending_dmg_y0;
+            if (g_pending_dmg_y1 > y1) y1 = g_pending_dmg_y1;
+        }
+        if (y0 < 0) y0 = 0;
+        if (y1 >= g_oh) y1 = g_oh - 1;
+        if (y1 >= y0) {
+            size_t off = (size_t)y0 * (size_t)g_ow;
+            size_t len = (size_t)(y1 - y0 + 1) * (size_t)g_ow;
+            memcpy(g_applied_alpha + off, g_pending_alpha + off, len);
+        }
+    }
+    g_applied_dmg_valid = g_pending_dmg_valid;
+    g_applied_dmg_x0 = g_pending_dmg_x0;
+    g_applied_dmg_y0 = g_pending_dmg_y0;
+    g_applied_dmg_x1 = g_pending_dmg_x1;
+    g_applied_dmg_y1 = g_pending_dmg_y1;
+}
+
 static void on_frame_done(void* data, struct wl_callback* cb, uint32_t time_ms) {
     (void)data; (void)time_ms;
     wl_callback_destroy(cb);
-    if (g_frame_pending && g_applied_alpha && g_pending_alpha && g_on > 0) {
-        memcpy(g_applied_alpha, g_pending_alpha, (size_t)g_on);
-    }
+    if (g_frame_pending)
+        commit_pending_to_applied();
     g_frame_pending = false;
 }
 
@@ -630,6 +676,8 @@ static void detach_overlay(void) {
     g_overlay_mapped = false;
     g_frame_pending = false;
     g_prev_dmg_valid = false;
+    g_pending_dmg_valid = false;
+    g_applied_dmg_valid = false;
     if (g_applied_alpha && g_on > 0)
         memset(g_applied_alpha, 0, (size_t)g_on);
     if (g_pending_alpha && g_on > 0)
@@ -821,6 +869,8 @@ static void free_grid(void) {
     g_lw2_updated = false;
     g_has_dimmed = false;
     g_prev_dmg_valid = false;
+    g_pending_dmg_valid = false;
+    g_applied_dmg_valid = false;
 }
 
 static bool ensure_grid(int w, int h) {
@@ -964,12 +1014,16 @@ static void emit_status(float dimmed_pct, bool moving, bool active) {
     fflush(stdout);
 }
 
-static inline float sample_applied_alpha(int px, int py, int w, int h) {
-    if (!g_overlay_mapped)
+static inline float sample_applied_alpha_scaled(int px, int py, float sx, float sy) {
+    if (!g_overlay_mapped || !g_applied_dmg_valid)
         return 0.0f;
     // Match GL bilinear filtering of the g_ow x g_oh overlay stretched over w x h
-    float u = ((float)px + 0.5f) * ((float)g_ow / (float)w) - 0.5f;
-    float v = ((float)py + 0.5f) * ((float)g_oh / (float)h) - 0.5f;
+    float u = ((float)px + 0.5f) * sx - 0.5f;
+    float v = ((float)py + 0.5f) * sy - 0.5f;
+    if (u < (float)(g_applied_dmg_x0 - 1) || u > (float)(g_applied_dmg_x1 + 1) ||
+        v < (float)(g_applied_dmg_y0 - 1) || v > (float)(g_applied_dmg_y1 + 1)) {
+        return 0.0f;
+    }
     int x0 = (int)floorf(u);
     int y0 = (int)floorf(v);
     float fx = u - (float)x0;
@@ -998,11 +1052,17 @@ static inline float sample_applied_alpha(int px, int py, int w, int h) {
     return clampf(top + (bot - top) * fy, 0.0f, MAX_ALPHA_CLAMP);
 }
 
-static inline float sample_unmasked_pixel(const uint32_t* px, int w, int h, uint32_t fmt,
+static inline float sample_applied_alpha(int px, int py, int w, int h) {
+    if (!g_overlay_mapped || !g_applied_dmg_valid)
+        return 0.0f;
+    return sample_applied_alpha_scaled(px, py, (float)g_ow / (float)w, (float)g_oh / (float)h);
+}
+
+static inline float sample_unmasked_pixel(const uint32_t* px, int w, float sx, float sy, uint32_t fmt,
                                           int x, int y, float* rf_out, float* gf_out, float* bf_out, float* a_out) {
     uint8_t r, g, b;
     unpack_rgb(px[(size_t)y * (size_t)w + (size_t)x], fmt, &r, &g, &b);
-    float a = sample_applied_alpha(x, y, w, h);
+    float a = sample_applied_alpha_scaled(x, y, sx, sy);
     *a_out = a;
     float rf, gf, bf;
     if (a > 0.0f) {
@@ -1034,6 +1094,8 @@ static void analyze_frame(float dt) {
 
     int tile_total[MTW * MTH] = {0};
     int tile_changed[MTW * MTH] = {0};
+    float sx_ov = (float)g_ow / (float)w;
+    float sy_ov = (float)g_oh / (float)h;
 
     for (int gy = 0; gy < g_gh; gy++) {
         int ty = (gy * MTH) / g_gh;
@@ -1069,13 +1131,19 @@ static void analyze_frame(float dt) {
 
                     float r0, g0, b0, a0;
                     float r1, g1, b1, a1;
-                    float peak0 = sample_unmasked_pixel(px, w, h, fmt, x0, y0, &r0, &g0, &b0, &a0);
-                    float peak1 = sample_unmasked_pixel(px, w, h, fmt, x1, y1, &r1, &g1, &b1, &a1);
+                    float peak0 = sample_unmasked_pixel(px, w, sx_ov, sy_ov, fmt, x0, y0, &r0, &g0, &b0, &a0);
+                    float peak1 = sample_unmasked_pixel(px, w, sx_ov, sy_ov, fmt, x1, y1, &r1, &g1, &b1, &a1);
 
                     float pmax = peak0 > peak1 ? peak0 : peak1;
                     float p2 = 0.25f * (peak0 + peak1) + 0.50f * pmax;
                     float lw = smoothstepf(PEAK_LOW, PEAK_HIGH, p2);
-                    g_lw2[oy * g_ow + ox] = (uint8_t)(lw * 255.0f + 0.5f);
+                    uint8_t new_lw = (uint8_t)(lw * 255.0f + 0.5f);
+                    int oi = oy * g_ow + ox;
+                    if (new_lw != g_lw2[oi]) {
+                        g_lw2[oi] = new_lw;
+                        if (g_display_mat[idx] >= 0.002f)
+                            g_lw2_updated = true;
+                    }
 
                     sr += r0 + r1;
                     sg += g0 + g1;
@@ -1150,8 +1218,6 @@ static void analyze_frame(float dt) {
                 tile_changed[ti]++;
         }
     }
-
-    g_lw2_updated = true;
 
     if (!g_have_prev) {
         g_have_prev = true;
@@ -1368,8 +1434,7 @@ static bool step_overlay(double now, bool* fast_anim) {
             return true;
         }
         // Safety recovery if compositor dropped a frame callback
-        if (g_applied_alpha && g_pending_alpha)
-            memcpy(g_applied_alpha, g_pending_alpha, (size_t)g_on);
+        commit_pending_to_applied();
         g_frame_pending = false;
     }
 
@@ -1377,22 +1442,27 @@ static bool step_overlay(double now, bool* fast_anim) {
     g_last_step_t = now;
 
     bool use_hover = g_cursor_on_mon && g_cursor_settled;
+    const float hover_outer_r2 = HOVER_OUTER_R * HOVER_OUTER_R;
     float max_a = 0.0f;
     bool animating = false;
     bool dirty = g_lw2_updated;
 
     for (int gy = 0; gy < g_gh; gy++) {
         float dy = use_hover ? ((float)gy - g_cursor_gy) : 1000.0f;
+        bool row_near_cursor = use_hover && (fabsf(dy) < HOVER_OUTER_R);
         for (int gx = 0; gx < g_gw; gx++) {
             int idx = gy * g_gw + gx;
             float target = g_mat_target[idx];
-            if (target > 0.0f && use_hover) {
+            if (target > 0.0f && row_near_cursor) {
                 float dx = (float)gx - g_cursor_gx;
-                float dist = sqrtf(dx * dx + dy * dy);
-                if (dist <= HOVER_INNER_R) {
-                    target = 0.0f;
-                } else if (dist < HOVER_OUTER_R) {
-                    target *= (dist - HOVER_INNER_R) / (HOVER_OUTER_R - HOVER_INNER_R);
+                float d2 = dx * dx + dy * dy;
+                if (d2 < hover_outer_r2) {
+                    float dist = sqrtf(d2);
+                    if (dist <= HOVER_INNER_R) {
+                        target = 0.0f;
+                    } else {
+                        target *= (dist - HOVER_INNER_R) / (HOVER_OUTER_R - HOVER_INNER_R);
+                    }
                 }
             }
             float cur = g_display_mat[idx];
@@ -1429,12 +1499,27 @@ static bool step_overlay(double now, bool* fast_anim) {
 
     if (max_a < UNMAP_EPS) {
         if (g_overlay_mapped) {
-            detach_overlay();
+            wl_surface_attach(g_surface, NULL, 0, 0);
+            wl_surface_commit(g_surface);
+            wl_display_flush(g_display);
+            g_overlay_mapped = false;
+            g_frame_pending = false;
+            g_prev_dmg_valid = false;
+            g_pending_dmg_valid = false;
+            g_applied_dmg_valid = false;
+            if (g_applied_alpha && g_on > 0)
+                memset(g_applied_alpha, 0, (size_t)g_on);
+            if (g_pending_alpha && g_on > 0)
+                memset(g_pending_alpha, 0, (size_t)g_on);
+            if (g_rendered_mat && g_gn > 0)
+                memset(g_rendered_mat, 0, (size_t)g_gn * sizeof(float));
             if (g_verbose)
                 fprintf(stderr, "[oled-care] overlay unmapped\n");
         }
+        if (!animating && g_display_mat && g_gn > 0)
+            memset(g_display_mat, 0, (size_t)g_gn * sizeof(float));
         g_lw2_updated = false;
-        return false;
+        return animating;
     }
 
     if (!dirty && g_overlay_mapped)
@@ -1448,8 +1533,18 @@ static bool step_overlay(double now, bool* fast_anim) {
     if (!ensure_shm_buf(buf, g_ow, g_oh, WL_SHM_FORMAT_ARGB8888, true))
         return false;
 
-    memset(buf->px, 0, buf->size);
-    memset(g_pending_alpha, 0, (size_t)g_on);
+    if (buf->prev_dmg_valid) {
+        int cy0 = buf->prev_dmg_y0 < 0 ? 0 : buf->prev_dmg_y0;
+        int cy1 = buf->prev_dmg_y1 >= buf->h ? buf->h - 1 : buf->prev_dmg_y1;
+        if (cy1 >= cy0)
+            memset(buf->px + (size_t)cy0 * (size_t)buf->w, 0, (size_t)(cy1 - cy0 + 1) * (size_t)buf->w * 4u);
+    }
+    if (g_pending_dmg_valid) {
+        int cy0 = g_pending_dmg_y0 < 0 ? 0 : g_pending_dmg_y0;
+        int cy1 = g_pending_dmg_y1 >= g_oh ? g_oh - 1 : g_pending_dmg_y1;
+        if (cy1 >= cy0)
+            memset(g_pending_alpha + (size_t)cy0 * (size_t)g_ow, 0, (size_t)(cy1 - cy0 + 1) * (size_t)g_ow);
+    }
 
     bool cur_valid = false;
     int cur_x0 = g_ow, cur_y0 = g_oh, cur_x1 = -1, cur_y1 = -1;
@@ -1496,14 +1591,16 @@ static bool step_overlay(double now, bool* fast_anim) {
     }
 
     if (!cur_valid) {
+        buf->prev_dmg_valid = false;
+        g_pending_dmg_valid = false;
         if (g_overlay_mapped) {
             wl_surface_attach(g_surface, NULL, 0, 0);
             wl_surface_commit(g_surface);
             wl_display_flush(g_display);
             g_overlay_mapped = false;
             g_frame_pending = false;
+            g_applied_dmg_valid = false;
             memset(g_applied_alpha, 0, (size_t)g_on);
-            memset(g_pending_alpha, 0, (size_t)g_on);
             if (g_verbose)
                 fprintf(stderr, "[oled-care] overlay detached (luminance gate empty)\n");
         }
@@ -1520,6 +1617,16 @@ static bool step_overlay(double now, bool* fast_anim) {
         if (g_prev_dmg_x1 > ux1) ux1 = g_prev_dmg_x1;
         if (g_prev_dmg_y1 > uy1) uy1 = g_prev_dmg_y1;
     }
+    buf->prev_dmg_valid = true;
+    buf->prev_dmg_x0 = cur_x0;
+    buf->prev_dmg_y0 = cur_y0;
+    buf->prev_dmg_x1 = cur_x1;
+    buf->prev_dmg_y1 = cur_y1;
+    g_pending_dmg_valid = true;
+    g_pending_dmg_x0 = cur_x0;
+    g_pending_dmg_y0 = cur_y0;
+    g_pending_dmg_x1 = cur_x1;
+    g_pending_dmg_y1 = cur_y1;
     g_prev_dmg_valid = true;
     g_prev_dmg_x0 = cur_x0;
     g_prev_dmg_y0 = cur_y0;
