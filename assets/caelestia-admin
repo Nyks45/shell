@@ -1890,7 +1890,7 @@ def _adblock_http_ready(url, auth_header=None, timeout_s=8.0):
     return False
 
 
-def _adblock_init_config(adguard_bin):
+def _adblock_init_config(adguard_bin, reset_config=False):
     import grp
     import secrets
     import socket
@@ -1900,6 +1900,41 @@ def _adblock_init_config(adguard_bin):
     wheel_gid = grp.getgrnam("wheel").gr_gid
     password = secrets.token_hex(16)
     token_line = f"caelestia:{password}\n"
+
+    if adguard_bin == ADBLOCK_DNSD_BIN:
+        # caelestia-dnsd has no AdGuard Home installer: it needs its API login and a config
+        # (written whole: a field left out would come back empty, the block lists included).
+        if not DRY:
+            os.makedirs(ADBLOCK_CONF_DIR, mode=0o750, exist_ok=True)
+            os.chmod(ADBLOCK_CONF_DIR, 0o750)
+            os.chown(ADBLOCK_CONF_DIR, 0, wheel_gid)
+            os.makedirs(ADBLOCK_DATA_DIR, mode=0o700, exist_ok=True)
+            os.chmod(ADBLOCK_DATA_DIR, 0o700)
+            os.chown(ADBLOCK_DATA_DIR, 0, 0)
+        _adblock_write_secret(ADBLOCK_TOKEN, token_line, 0o640, wheel_gid)
+        config = {
+            "protection_enabled": True,
+            "pause_until_ms": 0,
+            "upstream_dns": ["[/warp-svc/]127.0.2.2", "https://dns.cloudflare.com/dns-query", "https://dns.quad9.net/dns-query"],
+            "bootstrap_dns": ["1.1.1.1", "9.9.9.9"],
+            "dnssec_enabled": True,
+            "blocking_mode": "default",
+            "filters": [
+                {"id": 1, "name": "AdGuard DNS filter", "url": "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
+                 "rules_count": 0, "enabled": True, "last_updated": ""},
+                {"id": 2, "name": "HaGeZi's Normal Blocklist", "url": "https://adguardteam.github.io/HostlistsRegistry/assets/filter_34.txt",
+                 "rules_count": 0, "enabled": True, "last_updated": ""},
+            ],
+            "user_rules": [],
+            "safe_browsing": False,
+            "safe_search": {"enabled": False, "bing": True, "duckduckgo": True, "ecosia": True, "google": True,
+                            "pixabay": True, "yandex": True, "youtube": True},
+            "parental": False,
+            "blocked_services": {"ids": [], "schedule": {"time_zone": "Local"}},
+        }
+        if reset_config or not os.path.exists(ADBLOCK_DNSD_CONF):
+            _adblock_write_secret(ADBLOCK_DNSD_CONF, json.dumps(config, indent=2) + "\n", 0o600)
+        return
 
     if DRY:
         bcrypt_hash = "$2a$10$dryrundryrundryrundryrundryrundryrundryrundryru"
@@ -2203,11 +2238,12 @@ def act_adblock_setup(args):
         raise Refused("usage: adblock-setup [--reset]")
     adguard_bin = _adblock_bin()
     reset = args == ["--reset"]
-    if reset or not os.path.exists(ADBLOCK_CONF) or not os.path.exists(ADBLOCK_TOKEN):
+    conf = ADBLOCK_DNSD_CONF if adguard_bin == ADBLOCK_DNSD_BIN else ADBLOCK_CONF
+    if reset or not os.path.exists(conf) or not os.path.exists(ADBLOCK_TOKEN):
         if subprocess.run(["systemctl", "is-active", "--quiet", "caelestia-adblock.service"]).returncode == 0:
             _adblock_apply_routing(False)
             run("systemctl", "stop", "caelestia-adblock.service", check=False)
-        _adblock_init_config(adguard_bin)
+        _adblock_init_config(adguard_bin, reset_config=reset)
     _adblock_write_units(adguard_bin)
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", "--now", "caelestia-adblock.service")
