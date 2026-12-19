@@ -153,7 +153,8 @@ CustomMouseArea {
     onReleased: {
         if (topPull) {
             topPull = false;
-            panels.dashboard.endPull(pullVel);
+            // A pause before release should settle at the finger, without a flick.
+            panels.dashboard.endPull(Date.now() - pullLastT > 80 ? 0 : pullVel);
         }
     }
     onCanceled: {

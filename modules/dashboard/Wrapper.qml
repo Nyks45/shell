@@ -92,8 +92,9 @@ Item {
             screenState.touchPeek = false;
         } else if (best === 1) {
             screenState.touchOpened = true;
-            screenState.dashboard = false;
+            // Keep touchShowing true throughout so the outside-tap grab survives.
             screenState.touchPeek = true;
+            screenState.dashboard = false;
         } else {
             screenState.dashboard = false;
             screenState.touchPeek = false;
