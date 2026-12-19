@@ -80,11 +80,11 @@ VerticalFadeFlickable {
         refreshSystem()
 
     ServiceRef {
-        service: Gpu
+        service: root.visible ? Gpu : null
     }
 
     ServiceRef {
-        service: SystemStats
+        service: root.visible ? SystemStats : null
     }
 
     Timer {

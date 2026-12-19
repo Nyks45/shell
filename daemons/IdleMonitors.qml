@@ -33,8 +33,13 @@ Scope {
             lock.lock.locked = true;
         else if (action === "unlock")
             lock.lock.locked = false;
-        else if (typeof action === "string")
+        else if (typeof action === "string") {
+            if (action === "dpms off")
+                ShellState.dpmsOff = true;
+            else if (action === "dpms on")
+                ShellState.dpmsOff = false;
             Hypr.dispatch(Hypr.usingLua && ["dpms off", "dpms on"].includes(action) ? `hl.dsp.dpms({ action = "${action === "dpms off" ? "disable" : "enable"}" })` : action);
+        }
         else if (!SessionManager.exec(action))
             Quickshell.execDetached(action);
     }
@@ -51,6 +56,10 @@ Scope {
 
         function onUnlockRequested(): void {
             root.lock.lock.unlock();
+        }
+
+        function onResumed(): void {
+            ShellState.dpmsOff = false;
         }
 
         target: SessionManager

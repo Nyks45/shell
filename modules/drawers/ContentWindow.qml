@@ -94,8 +94,14 @@ StyledWindow {
     Component.onCompleted: Colours.setDrawersBlurActive(screen?.name ?? "", needsLayerBlur)
     Component.onDestruction: Colours.setDrawersBlurActive(screen?.name ?? "", false)
 
+    readonly property bool overlayActive: panels.notifications.height > 1
+        || screenState.osd
+        || panels.osd.width > 1
+        || TaskbarApps.menuOpen
+        || openMenus > 0
+
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen && overlayActive) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || (screenState.dashboard && screenState.dashboardSticky) || (screenState.osd && screenState.osdExpanded) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : regions

@@ -9,10 +9,13 @@ import qs.services
 // A music card's backdrop in the song's own colours (like Android's media notifications): the
 // cover, blurred and darkened, fills the card; `accent` is the cover's main colour, brightened
 // to read on it. With no cover: the card's usual colour.
-ClipRect {
+// Kept in a background ClipRect separate from foreground children so PlayingBars/control
+// animations never force MultiEffect (blurMax: 48) to re-render.
+StyledRect {
     id: root
 
     property string source
+    default property alias contentData: contentItem.data
     readonly property bool hasArt: art.status === Image.Ready
     readonly property color accent: {
         const c = analyser.dominantColour;
@@ -25,36 +28,30 @@ ClipRect {
 
     color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.45)
 
-    Image {
-        id: art
-
+    ClipRect {
         anchors.fill: parent
-        source: root.source
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        sourceSize.width: 160
-        visible: false
-        onStatusChanged: if (status === Image.Ready) reanalyse.restart()
-        onSourceChanged: if (status === Image.Ready) reanalyse.restart()
-    }
-
-    // Grab after at least one rendered frame so MultiEffect reflects the new cover
-    // (ImageAnalyser.source uses QImage(path), which skips https:// / file:// URLs).
-    Timer {
-        id: reanalyse
-
-        interval: 60
-        onTriggered: if (root.hasArt) analyser.requestUpdate()
-    }
-
-    Item {
-        anchors.fill: parent
+        radius: root.radius
+        color: "transparent"
         opacity: root.hasArt ? 1 : 0
+        visible: opacity > 0
 
         Behavior on opacity {
             Anim {
                 type: Anim.DefaultEffects
             }
+        }
+
+        Image {
+            id: art
+
+            anchors.fill: parent
+            source: root.source
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.width: 160
+            visible: false
+            onStatusChanged: if (status === Image.Ready) reanalyse.restart()
+            onSourceChanged: if (status === Image.Ready) reanalyse.restart()
         }
 
         MultiEffect {
@@ -67,6 +64,7 @@ ClipRect {
             blur: 1
             blurMax: 48
             saturation: 0.25
+            layer.enabled: root.hasArt
         }
 
         // Darkened, more at the bottom where the controls are
@@ -84,6 +82,21 @@ ClipRect {
                 }
             }
         }
+    }
+
+    Item {
+        id: contentItem
+
+        anchors.fill: parent
+    }
+
+    // Grab after at least one rendered frame so MultiEffect reflects the new cover
+    // (ImageAnalyser.source uses QImage(path), which skips https:// / file:// URLs).
+    Timer {
+        id: reanalyse
+
+        interval: 60
+        onTriggered: if (root.hasArt) analyser.requestUpdate()
     }
 
     ImageAnalyser {

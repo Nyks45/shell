@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import qs.services
 
 Item {
     id: root
@@ -22,7 +23,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.visible && root.spread > 0.002
+        running: root.visible && root.spread > 0.002 && !ShellState.dpmsOff
         onTriggered: root.drift += frameTime * 0.11
     }
 

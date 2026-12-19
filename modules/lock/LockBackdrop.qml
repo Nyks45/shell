@@ -21,6 +21,7 @@ Item {
     readonly property string liveFrame: visible && LiveWallpaper.setting("showLiveOnLock", false)
         && CUtils.fileExists(LiveWallpaper.displayedFrame) ? LiveWallpaper.displayedFrame : ""
     readonly property bool hasVideo: !liveFrame && CUtils.fileExists(videoPath)
+    readonly property bool hasAnimatedWall: !liveFrame && !hasVideo && /\.(mp4|mkv|webm|mov|avi|gif)$/i.test(Wallpapers.current)
     readonly property bool useWallpaperMode: !!liveFrame || Config.lock.useWallpaper || bootLock
     readonly property real backdropFade: closing ? Math.max(0, 1 - Math.pow(Math.max(0, (closeT - 0.5) / 0.5), 2)) : 1
     readonly property real targetBlur: 0.28 + 0.57 * root.modeT
@@ -92,8 +93,9 @@ Item {
                 id: animatedBg
 
                 anchors.fill: parent
-                source: root.hasVideo ? root.videoPath : (root.liveFrame ? "" : Wallpapers.current)
-                playing: root.visible && !root.closing
+                visible: root.hasVideo || root.hasAnimatedWall
+                source: root.hasVideo ? root.videoPath : (root.hasAnimatedWall ? Wallpapers.current : "")
+                playing: root.visible && !root.closing && !ShellState.dpmsOff
                 animate: false
             }
         }

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.services
@@ -39,7 +40,7 @@ Item {
 
     Timer {
         running: root.visible && (root.player?.isPlaying ?? false)
-        interval: 500
+        interval: (root.libTab === "lyrics" && Lyrics.hasLyrics) ? 500 : 1000
         repeat: true
         triggeredOnStart: true
         onTriggered: root.player?.positionChanged()
@@ -381,10 +382,12 @@ Item {
                 }
 
                 // The lyrics of what's playing (synced, like the dashboard's)
-                LyricList {
+                Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    visible: root.libTab === "lyrics" && !Music.openList
+                    active: root.libTab === "lyrics" && !Music.openList
+                    visible: active
+                    sourceComponent: LyricList {}
                 }
 
                 ListView {

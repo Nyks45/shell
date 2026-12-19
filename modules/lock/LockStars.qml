@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.services
 
 Item {
     id: root
@@ -43,7 +44,7 @@ Item {
             opacity: 0
 
             SequentialAnimation on opacity {
-                running: root.visible
+                running: root.visible && !ShellState.dpmsOff
                 loops: Animation.Infinite
 
                 PauseAnimation {

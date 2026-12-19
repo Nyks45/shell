@@ -23,7 +23,13 @@ Variants {
         WlrLayershell.keyboardFocus: contentItem.Config.background.desktopIcons ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         WlrLayershell.layer: contentItem.Config.background.wallpaperEnabled ? WlrLayer.Background : WlrLayer.Bottom
         color: contentItem.Config.background.wallpaperEnabled ? "black" : "transparent"
-        surfaceFormat.opaque: false
+        surfaceFormat.opaque: contentItem.Config.background.wallpaperEnabled
+        visible: contentItem.Config.background.wallpaperEnabled
+            || contentItem.Config.background.desktopIcons
+            || contentItem.Config.background.visualiser.enabled
+            || LiveStartFrame.showing
+            || LiveStartFrame.staticFallback
+            || liveStartImg.opacity > 0
 
         anchors.top: true
         anchors.bottom: true
@@ -44,6 +50,8 @@ Variants {
             // The live wallpaper's last frame while its renderer loads (after
             // the shell starts it: LiveStartFrame), faded out once it draws
             Image {
+                id: liveStartImg
+
                 anchors.fill: parent
                 visible: opacity > 0 && status === Image.Ready
                 opacity: LiveStartFrame.showing || LiveStartFrame.staticFallback ? 1 : 0

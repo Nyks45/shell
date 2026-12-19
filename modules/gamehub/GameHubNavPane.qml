@@ -67,7 +67,7 @@ ColumnLayout {
     spacing: Tokens.spacing.medium
 
     ServiceRef {
-        service: Gpu
+        service: root.visible ? Gpu : null
     }
 
     // Header: Game Hub title + history controls

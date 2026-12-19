@@ -27,23 +27,23 @@ Item {
     implicitHeight: Tokens.sizes.dashboard.islandHeight
 
     ServiceRef {
-        service: Cpu
+        service: root.visible && Config.dashboard.performance.showCpu ? Cpu : null
     }
 
     ServiceRef {
-        service: Gpu
+        service: root.visible && root.hasGpu && Config.dashboard.performance.showGpu ? Gpu : null
     }
 
     ServiceRef {
-        service: Memory
+        service: root.visible && Config.dashboard.performance.showMemory ? Memory : null
     }
 
     ServiceRef {
-        service: Storage
+        service: root.visible && Config.dashboard.performance.showStorage ? Storage : null
     }
 
     ServiceRef {
-        service: NetworkUsage
+        service: root.visible && Config.dashboard.performance.showNetwork ? NetworkUsage : null
     }
 
     ColumnLayout {

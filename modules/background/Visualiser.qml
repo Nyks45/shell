@@ -40,7 +40,7 @@ Item {
         id: wrapper
 
         anchors.fill: parent
-        layer.enabled: true
+        layer.enabled: root.opacity > 0 && Config.background.visualiser.blur
 
         Loader {
             asynchronous: true
@@ -52,7 +52,7 @@ Item {
 
             sourceComponent: Item {
                 ServiceRef {
-                    service: Audio.cava
+                    service: (Audio.streams.length > 0 || Players.list.some(p => p.isPlaying)) && !ShellState.dpmsOff ? Audio.cava : null
                 }
 
                 VisualiserBars {

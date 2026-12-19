@@ -77,19 +77,19 @@ Item {
     }
 
     ServiceRef {
-        service: root.visible ? Cpu : null
+        service: root.visible && !ShellState.dpmsOff ? Cpu : null
     }
     ServiceRef {
-        service: root.visible ? Memory : null
+        service: root.visible && !ShellState.dpmsOff ? Memory : null
     }
     ServiceRef {
-        service: root.visible && root.hasGpu ? Gpu : null
+        service: root.visible && root.hasGpu && !ShellState.dpmsOff ? Gpu : null
     }
     ServiceRef {
-        service: root.visible ? Storage : null
+        service: root.visible && !ShellState.dpmsOff ? Storage : null
     }
     ServiceRef {
-        service: root.visible ? NetworkUsage : null
+        service: root.visible && !ShellState.dpmsOff ? NetworkUsage : null
     }
 
     function formatGb(kib: real): string {

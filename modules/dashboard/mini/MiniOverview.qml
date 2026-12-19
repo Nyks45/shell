@@ -26,13 +26,13 @@ Item {
     // The lyrics follow what's playing (like the dashboard's lyrics)
     readonly property var _lyricsTrack: {
         const p = Players.active;
-        if (p)
+        if (p && root.visible)
             Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.length);
         return 0;
     }
 
     Timer {
-        running: root.visible && (root.player?.isPlaying ?? false)
+        running: root.visible && (root.player?.isPlaying ?? false) && Lyrics.hasLyrics
         interval: 500
         repeat: true
         onTriggered: root.player?.positionChanged()
@@ -51,7 +51,7 @@ Item {
             }
 
             ServiceRef {
-                service: Gpu
+                service: Gpu.type !== GpuType.None ? Gpu : null
             }
 
             ServiceRef {

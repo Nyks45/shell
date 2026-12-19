@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Services.UPower
 import Caelestia.Services
+import qs.services
 
 Item {
     id: root
@@ -11,7 +12,7 @@ Item {
     readonly property bool charging: hasBattery && !UPower.onBattery
 
     ServiceRef {
-        service: Cpu
+        service: root.visible && !root.hasBattery && !ShellState.dpmsOff ? Cpu : null
     }
 
     Rectangle {

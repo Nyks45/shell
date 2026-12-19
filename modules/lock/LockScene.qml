@@ -183,7 +183,7 @@ FocusScope {
     readonly property real inputT: Curves.outBack(Curves.phase(m, 560, 300), LockTheme.lock.wingOvershoot)
 
     ServiceRef {
-        service: root.visible && root.mediaPlaying && !root.active ? Audio.cava : null
+        service: root.visible && root.mediaPlaying && !root.active && !ShellState.dpmsOff ? Audio.cava : null
     }
 
     function wing(openDelay: real, closeDelay: real): real {
@@ -357,7 +357,7 @@ FocusScope {
     }
 
     FrameAnimation {
-        running: root.visible
+        running: root.visible && !ShellState.dpmsOff
         onTriggered: root.seconds += frameTime
     }
 

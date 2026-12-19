@@ -40,7 +40,7 @@ Item {
     readonly property int lyricAt: hasLyrics ? Lyrics.indexForTime(trackPos) : -1
 
     Timer {
-        running: root.visible && root.playing && root.hasLyrics
+        running: root.visible && root.playing && root.hasLyrics && !ShellState.dpmsOff
         interval: 400
         repeat: true
         onTriggered: root.trackPos = root.player?.position ?? 0
@@ -65,7 +65,7 @@ Item {
     }
 
     ServiceRef {
-        service: root.visible && root.playing ? Audio.cava : null
+        service: root.visible && root.playing && !ShellState.dpmsOff ? Audio.cava : null
     }
 
     Connections {
@@ -81,7 +81,7 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.playing && root.visible
+        running: root.playing && root.visible && !root.hasLyrics && !ShellState.dpmsOff
         onTriggered: {
             if (root.player)
                 root.trackPos = Math.min(root.length > 0 ? root.length : root.trackPos + 1, root.trackPos + 1);
@@ -89,7 +89,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.playing && root.visible
+        running: root.playing && root.visible && !ShellState.dpmsOff
         onTriggered: root.spin += frameTime * 15
     }
 

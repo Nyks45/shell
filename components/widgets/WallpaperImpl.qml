@@ -46,6 +46,13 @@ Item {
         duration: root.shader.duration * Tokens.anim.durations.scale
         easing: root.shader.easing
         to: 1
+        onFinished: {
+            if (root.transitionProgress >= 1) {
+                transition.from = null;
+                capture1.sourceItem = null;
+                capture2.sourceItem = null;
+            }
+        }
     }
 
     ShaderEffectSource {

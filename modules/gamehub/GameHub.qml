@@ -153,7 +153,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "library"
+            active: root.visible && contentHost.activeViewKey === "library"
             visible: active
             sourceComponent: LibraryView {
                 hubState: root.hubState
@@ -162,7 +162,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "repo-saves" && Games.repoInstalled
+            active: root.visible && contentHost.activeViewKey === "repo-saves" && Games.repoInstalled
             visible: active
             sourceComponent: RepoSavesView {
                 hubState: root.hubState
@@ -171,7 +171,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "detail"
+            active: root.visible && contentHost.activeViewKey === "detail"
             visible: active
             sourceComponent: GameDetailView {
                 hubState: root.hubState
@@ -180,7 +180,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "system"
+            active: root.visible && contentHost.activeViewKey === "system"
             visible: active
             sourceComponent: SystemGamingView {
                 hubState: root.hubState
@@ -189,7 +189,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "graphics"
+            active: root.visible && contentHost.activeViewKey === "graphics"
             visible: active
             sourceComponent: GraphicsView {
                 hubState: root.hubState
@@ -198,7 +198,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "compat"
+            active: root.visible && contentHost.activeViewKey === "compat"
             visible: active
             sourceComponent: CompatView {
                 hubState: root.hubState
@@ -207,7 +207,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: contentHost.activeViewKey === "overlay"
+            active: root.visible && contentHost.activeViewKey === "overlay"
             visible: active
             sourceComponent: OverlayView {
                 hubState: root.hubState

@@ -28,14 +28,17 @@ Item {
     readonly property bool wired: !!Nmcli.activeEthernet && !Nmcli.active
     readonly property bool btOn: Bluetooth.defaultAdapter?.enabled ?? false
 
-    AudioMixer {
+    Loader {
         anchors.fill: parent
-        visible: root.kind === "audio"
-        active: root.kind === "audio" && root.opacity > 0.1
-        compact: false
-        showCloseButton: true
-        onCloseRequested: root.closeRequested()
-        onSettingsRequested: id => root.settingsRequested(id)
+        active: root.kind === "audio"
+        visible: active
+        sourceComponent: AudioMixer {
+            active: root.kind === "audio" && root.opacity > 0.1
+            compact: false
+            showCloseButton: true
+            onCloseRequested: root.closeRequested()
+            onSettingsRequested: id => root.settingsRequested(id)
+        }
     }
 
     ColumnLayout {

@@ -18,6 +18,8 @@ Item {
     // Funny binding hack to make lyrics update
     readonly property var _: {
         const p = Players.active;
+        if (!root.visible)
+            return;
         if (p)
             Lyrics.setTrack(p.trackArtist, p.trackTitle, p.trackAlbum, p.length);
         else

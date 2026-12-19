@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import qs.services
 
 Item {
     id: root
@@ -18,7 +19,7 @@ Item {
     implicitHeight: LockTheme.lock.holeSize
 
     FrameAnimation {
-        running: root.visible
+        running: root.visible && !ShellState.dpmsOff
         onTriggered: root.spinPhase += frameTime * (0.5 + 9 * root.boost + 4 * root.pulse) * 1.6
     }
 

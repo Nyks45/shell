@@ -692,7 +692,7 @@ PageBase {
 
         // (non-visual)
         ServiceRef {
-            service: Gpu
+            service: root.visible ? Gpu : null
         }
 
         Variants {
