@@ -41,7 +41,7 @@ Singleton {
             return;
         activeWindow.visible = true;
         const titleStr = Tr.tr("Game Hub");
-        const tl = Hypr.toplevels.values.find(t => (t.lastIpcObject?.title ?? t.title) === titleStr && /quickshell/i.test(t.lastIpcObject?.class ?? ""));
+        const tl = Hypr.toplevels.values.find(t => (t.title || t.lastIpcObject?.title) === titleStr && /quickshell/i.test(t.lastIpcObject?.class ?? ""));
         if (!tl)
             return;
         const sel = `address:0x${tl.address}`;

@@ -91,7 +91,7 @@ Singleton {
         activeWindow.visible = true;
         // The shell's own window (Quickshell's class), not any app's "Settings"
         const titleStr = Tr.tr("Settings");
-        const tl = Hypr.toplevels.values.find(t => (t.lastIpcObject?.title ?? t.title) === titleStr && /quickshell/i.test(t.lastIpcObject?.class ?? ""));
+        const tl = Hypr.toplevels.values.find(t => (t.title || t.lastIpcObject?.title) === titleStr && /quickshell/i.test(t.lastIpcObject?.class ?? ""));
         if (!tl)
             return; // just shown: it gets focus as it maps
         const sel = `address:0x${tl.address}`;

@@ -409,15 +409,6 @@ Item {
         target: Processes
     }
 
-    // (the windows' pids come from Hyprland's IPC: refreshed now and then)
-    Timer {
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        interval: 3000
-        onTriggered: Hyprland.refreshToplevels()
-    }
-
     Keys.onDeletePressed: event => root.end(event.modifiers & Qt.ShiftModifier)
 
     ColumnLayout {

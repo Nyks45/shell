@@ -144,6 +144,7 @@ Singleton {
         onFileChanged: reload()
     }
 
+    property string _lastActiveAddress
     property bool _refreshToplevelsPending
     property bool _refreshWorkspacesPending
     property bool _refreshMonitorsPending
@@ -178,10 +179,29 @@ Singleton {
         }
     }
 
+    Timer {
+        id: geometryRefreshTimer
+
+        interval: 35
+        onTriggered: root.scheduleRefresh(true, false, false)
+    }
+
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
             const n = event.name;
-            if (n.endsWith("v2"))
+            // Focus moved to another window: refetch (the taskbar orders an app's windows by
+            // focus history). Hyprland also sends activewindow(v2) when the focused window only
+            // changes its title; that and windowtitle need nothing: Quickshell updates titles
+            // itself (windowtitlev2). Apps retitle often (terminals, browsers, players), and
+            // each refetch is a full client list from Hyprland.
+            if (n === "activewindowv2") {
+                if (event.data !== root._lastActiveAddress) {
+                    root._lastActiveAddress = event.data;
+                    root.scheduleRefresh(true, false, false);
+                }
+                return;
+            }
+            if (n.endsWith("v2") || n === "activewindow" || n === "windowtitle")
                 return;
 
             if (n === "hyprflowdrag") {
@@ -190,16 +210,18 @@ Singleton {
             }
 
             // A window was moved or resized (hyprflow; Hyprland doesn't announce it): e.g. the
-            // desktop widgets it covered or uncovered
+            // desktop widgets it covered or uncovered. Coalesced over drag/resize bursts.
             if (n === "hyprflowgeometry") {
-                root.scheduleRefresh(true, false, false);
+                geometryRefreshTimer.restart();
                 return;
             }
 
             if (n === "configreloaded") {
                 root.configReloaded();
                 root.reloadDynamicConfs();
-            } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
+            } else if (n === "workspace") {
+                root.scheduleRefresh(false, true, false);
+            } else if (["moveworkspace", "activespecial", "focusedmon"].includes(n)) {
                 root.scheduleRefresh(false, true, true);
             } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
                 root.scheduleRefresh(true, true, false);
