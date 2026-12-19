@@ -16,6 +16,8 @@ Item {
     property color colour: Colours.palette.m3primary
 
     readonly property var levels: {
+        if (!root.visible || !root.playing)
+            return [];
         const v = Audio.cava.values;
         const out = [];
         for (let j = 0; j < count; j++) {
@@ -59,6 +61,8 @@ Item {
                     color: root.colour
 
                     Behavior on height {
+                        enabled: root.visible && root.playing
+
                         NumberAnimation {
                             duration: 85
                             easing.type: Easing.OutCubic

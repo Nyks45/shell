@@ -14,7 +14,8 @@ Item {
     readonly property int typed: pam.buffer.length
     readonly property bool typing: typed > 0
     readonly property bool checking: pam.passwd.active
-    readonly property bool failed: !typing && !checking && (pam.state === Pam.Failed || pam.state === Pam.Error || pam.state === Pam.MaxTries || pam.lockMessage !== "")
+    readonly property bool howdyFailed: !typing && !checking && !pam.howdy.active && (pam.howdy.state === Pam.Failed || pam.howdy.state === Pam.Error || pam.howdy.state === Pam.MaxTries)
+    readonly property bool failed: !typing && !checking && (pam.state === Pam.Failed || pam.state === Pam.Error || pam.state === Pam.MaxTries || pam.lockMessage !== "" || howdyFailed)
     readonly property string failMessage: {
         if (pam.lockMessage)
             return pam.lockMessage;
@@ -24,6 +25,12 @@ Item {
             return "Authentication error";
         if (pam.state === Pam.Failed)
             return "Wrong password";
+        if (pam.howdy.state === Pam.MaxTries)
+            return "Face unlock limit reached";
+        if (pam.howdy.state === Pam.Error)
+            return "Face unlock unavailable";
+        if (pam.howdy.state === Pam.Failed)
+            return "Face not recognised — Enter to retry";
         return "";
     }
     readonly property string promptText: {

@@ -385,7 +385,7 @@ Item {
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    active: root.libTab === "lyrics" && !Music.openList
+                    active: root.visible && root.libTab === "lyrics" && !Music.openList
                     visible: active
                     sourceComponent: LyricList {}
                 }

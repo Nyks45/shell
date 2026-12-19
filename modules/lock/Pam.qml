@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import Quickshell.Services.Pam
 import Caelestia.Config
 import Caelestia.Services
+import qs.services
 
 Scope {
     id: root
@@ -42,6 +43,7 @@ Scope {
             return;
 
         // Abort howdy on pwd input
+        howdy.pendingStart = false;
         if (howdy.active)
             howdy.abort();
 
@@ -137,15 +139,16 @@ Scope {
         id: howdy
 
         config: "howdy"
-        availCommand: ["sh", "-c", "command -v howdy"]
-        enabled: GlobalConfig.lock.enableHowdy
+        availCommand: ["sh", "-c", "command -v howdy >/dev/null"]
+        retryOnError: false
+        enabled: GlobalConfig.lock.enableHowdy && (!Laptop.cameraPresent || Laptop.cameraEnabled)
         maxTries: GlobalConfig.lock.maxHowdyTries
     }
 
     Connections {
         function onResumed(): void {
-            if (howdy.canAttempt && !howdy.active && GlobalConfig.lock.triggerHowdyOnWake)
-                howdy.start();
+            if (GlobalConfig.lock.triggerHowdyOnWake)
+                howdy.requestStart();
         }
 
         target: SessionManager
@@ -194,6 +197,8 @@ Scope {
         property alias config: pam.config
         property alias availCommand: availProc.command
         property bool retryOnFail
+        property bool retryOnError: true
+        property bool pendingStart: false
 
         property bool available
         property int tries
@@ -206,8 +211,22 @@ Scope {
 
         signal availProcExited(code: int)
 
+        onEnabledChanged: {
+            if (!enabled && active)
+                abort();
+        }
+
         function checkAvailable(): void {
             availProc.running = true;
+        }
+
+        function requestStart(): void {
+            if (canAttempt && !active) {
+                pendingStart = false;
+                start();
+            } else if (availProc.running && enabled && root.lock.secure && tries < maxTries) {
+                pendingStart = true;
+            }
         }
 
         function start(): void {
@@ -215,10 +234,14 @@ Scope {
         }
 
         function abort(): void {
+            pendingStart = false;
+            errorRetry.stop();
             pam.abort();
         }
 
         function reset(): void {
+            pendingStart = false;
+            errorRetry.stop();
             tries = 0;
             errorTries = 0;
             state = Pam.None;
@@ -241,10 +264,9 @@ Scope {
                 if (res === PamResult.Error) {
                     ctx.state = Pam.Error;
                     ctx.errorTries++;
-                    if (ctx.errorTries < 5) {
-                        abort();
+                    abort();
+                    if (ctx.retryOnError && ctx.errorTries < 5)
                         errorRetry.restart();
-                    }
                 } else if (res === PamResult.MaxTries || res === PamResult.Failed) {
                     ctx.tries++;
                     if (ctx.tries < ctx.maxTries) {
@@ -285,7 +307,11 @@ Scope {
 
             onExited: code => {
                 ctx.available = code === 0;
+                const wantStart = ctx.pendingStart;
+                ctx.pendingStart = false;
                 ctx.availProcExited(code);
+                if (wantStart && ctx.canAttempt && !ctx.active)
+                    ctx.start();
             }
         }
     }

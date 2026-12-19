@@ -41,19 +41,19 @@
 #define SAMPLE_STEP 2
 #define MTW 12
 #define MTH 8
-#define MAX_ALPHA_CLAMP 0.65f
+#define MAX_ALPHA_CLAMP 0.70f
 #define UNMAP_EPS 0.008f
 #define HOVER_INNER_R 9.0f
 #define HOVER_OUTER_R 15.0f
 #define FADE_INTERVAL_MS 50
 #define CURSOR_POLL_MS 200
 #define MOTION_HOLD_SEC 15.0f
-#define LUMA_THRESHOLD 90.0f
+#define PEAK_THRESHOLD 95.0f
 
 // Configurable parameters (updated live via stdin JSON lines)
 static float g_strength = 0.40f;
 static float g_delay = 30.0f;
-static float g_interval = 5.0f;
+static float g_interval = 3.0f;
 static char g_want_output[64] = "";
 static bool g_verbose = false;
 
@@ -804,6 +804,31 @@ static void emit_status(float dimmed_pct, bool moving, bool active) {
     fflush(stdout);
 }
 
+static inline float sample_applied_alpha(int px, int py) {
+    // Match GL bilinear filtering of the g_gw x g_gh overlay stretched over w x h
+    float u = ((float)px + 0.5f) / (float)CELL_PX - 0.5f;
+    float v = ((float)py + 0.5f) / (float)CELL_PX - 0.5f;
+    int x0 = (int)floorf(u);
+    int y0 = (int)floorf(v);
+    float fx = u - (float)x0;
+    float fy = v - (float)y0;
+    int x1 = x0 + 1;
+    int y1 = y0 + 1;
+    if (x0 < 0) { x0 = 0; fx = 0.0f; }
+    if (y0 < 0) { y0 = 0; fy = 0.0f; }
+    if (x1 >= g_gw) x1 = g_gw - 1;
+    if (y1 >= g_gh) y1 = g_gh - 1;
+    if (x0 >= g_gw) x0 = g_gw - 1;
+    if (y0 >= g_gh) y0 = g_gh - 1;
+    float a00 = g_applied_alpha[y0 * g_gw + x0];
+    float a10 = g_applied_alpha[y0 * g_gw + x1];
+    float a01 = g_applied_alpha[y1 * g_gw + x0];
+    float a11 = g_applied_alpha[y1 * g_gw + x1];
+    float top = a00 + (a10 - a00) * fx;
+    float bot = a01 + (a11 - a01) * fx;
+    return clampf(top + (bot - top) * fy, 0.0f, MAX_ALPHA_CLAMP);
+}
+
 static void analyze_frame(float dt) {
     int w = g_cap_buf.w;
     int h = g_cap_buf.h;
@@ -829,30 +854,41 @@ static void analyze_frame(float dt) {
             int tx = (gx * MTW) / g_gw;
             if (tx >= MTW) tx = MTW - 1;
 
-            uint32_t sr = 0, sg = 0, sb = 0, cnt = 0;
-            uint32_t maxl = 0;
+            int idx = gy * g_gw + gx;
+            float cell_a = g_applied_alpha[idx];
+            float sr = 0.0f, sg = 0.0f, sb = 0.0f;
+            float maxp = 0.0f;
+            uint32_t cnt = 0;
             for (int y = py0; y < py1; y += SAMPLE_STEP) {
                 const uint32_t* row = px + (size_t)y * (size_t)w;
                 for (int x = px0; x < px1; x += SAMPLE_STEP) {
                     uint8_t r, g, b;
                     unpack_rgb(row[x], fmt, &r, &g, &b);
-                    sr += r;
-                    sg += g;
-                    sb += b;
-                    uint32_t l = (77u * r + 150u * g + 29u * b) >> 8;
-                    if (l > maxl) maxl = l;
+                    float a = sample_applied_alpha(x, y);
+                    if (a > cell_a)
+                        cell_a = a;
+                    float inv_a = 1.0f / (1.0f - a);
+                    float rf = (float)r * inv_a;
+                    float gf = (float)g * inv_a;
+                    float bf = (float)b * inv_a;
+                    if (rf > 255.0f) rf = 255.0f;
+                    if (gf > 255.0f) gf = 255.0f;
+                    if (bf > 255.0f) bf = 255.0f;
+                    sr += rf;
+                    sg += gf;
+                    sb += bf;
+                    float peak = rf > gf ? (rf > bf ? rf : bf) : (gf > bf ? gf : bf);
+                    if (peak > maxp) maxp = peak;
                     cnt++;
                 }
             }
             if (cnt == 0)
                 continue;
 
-            int idx = gy * g_gw + gx;
-            float inv_a = 1.0f / (1.0f - clampf(g_applied_alpha[idx], 0.0f, MAX_ALPHA_CLAMP));
-            int mr = (int)((float)(sr / cnt) * inv_a + 0.5f);
-            int mg = (int)((float)(sg / cnt) * inv_a + 0.5f);
-            int mb = (int)((float)(sb / cnt) * inv_a + 0.5f);
-            int ml = (int)((float)maxl * inv_a + 0.5f);
+            int mr = (int)(sr / (float)cnt + 0.5f);
+            int mg = (int)(sg / (float)cnt + 0.5f);
+            int mb = (int)(sb / (float)cnt + 0.5f);
+            int ml = (int)(maxp + 0.5f);
             if (mr > 255) mr = 255;
             if (mg > 255) mg = 255;
             if (mb > 255) mb = 255;
@@ -867,8 +903,8 @@ static void analyze_frame(float dt) {
                 if (db > dmax) dmax = db;
                 int dl = abs(ml - (int)g_prev_maxl[idx]);
                 // Scale threshold slightly upward where we invert strong overlay alpha
-                int tol_rgb = (g_applied_alpha[idx] > 0.1f) ? 14 : 11;
-                int tol_l = (g_applied_alpha[idx] > 0.1f) ? 18 : 14;
+                int tol_rgb = (cell_a > 0.08f) ? 18 : 12;
+                int tol_l = (cell_a > 0.08f) ? 20 : 14;
                 chg = (dmax > tol_rgb || dl > tol_l);
             }
             g_prev_r[idx] = (uint8_t)mr;
@@ -927,9 +963,7 @@ static void analyze_frame(float dt) {
     }
 
     float active_delay = clampf(g_delay, 10.0f, 300.0f);
-    float static_delay = active_delay * 4.0f;
-    if (static_delay < 180.0f)
-        static_delay = 180.0f;
+    float static_delay = fmaxf(active_delay * 3.0f, 90.0f);
     float max_strength = clampf(g_strength, 0.15f, MAX_ALPHA_CLAMP);
 
     for (int gy = 0; gy < g_gh; gy++) {
@@ -946,7 +980,7 @@ static void analyze_frame(float dt) {
                 g_raw_target[idx] = 0.0f;
                 continue;
             }
-            if (luma < LUMA_THRESHOLD) {
+            if (luma < PEAK_THRESHOLD) {
                 g_age[idx] -= 2.0f * dt;
                 if (g_age[idx] < 0.0f) g_age[idx] = 0.0f;
                 g_raw_target[idx] = 0.0f;
@@ -955,20 +989,33 @@ static void analyze_frame(float dt) {
 
             g_age[idx] += dt;
             bool mov = tile_ctx_moving[ty * MTW + tx];
-            float onset = mov ? active_delay : static_delay;
-            float ramp = mov ? 15.0f : 45.0f;
-            float cap = mov ? max_strength : max_strength * 0.65f;
+            float onset;
+            float ramp;
+            float cap;
+            if (mov) {
+                onset = active_delay;
+                ramp = 10.0f;
+                cap = max_strength;
+            } else if (g_any_moving) {
+                onset = active_delay * 1.5f;
+                ramp = 15.0f;
+                cap = max_strength * 0.85f;
+            } else {
+                onset = static_delay;
+                ramp = 30.0f;
+                cap = max_strength * 0.75f;
+            }
             if (g_age[idx] <= onset) {
                 g_raw_target[idx] = 0.0f;
             } else {
                 float progress = clampf((g_age[idx] - onset) / ramp, 0.0f, 1.0f);
-                float lw = clampf((luma - LUMA_THRESHOLD) / 145.0f, 0.35f, 1.0f);
+                float lw = clampf((luma - PEAK_THRESHOLD) / 110.0f, 0.55f, 1.0f);
                 g_raw_target[idx] = cap * lw * progress;
             }
         }
     }
 
-    // Despeckle isolated 1-cell noise
+    // Despeckle isolated 1-cell noise while preserving thin icon strokes and text
     for (int gy = 0; gy < g_gh; gy++) {
         for (int gx = 0; gx < g_gw; gx++) {
             int idx = gy * g_gw + gx;
@@ -988,18 +1035,33 @@ static void analyze_frame(float dt) {
                         neigh++;
                 }
             }
-            g_despeckled[idx] = (neigh >= 2) ? g_raw_target[idx] : 0.0f;
+            g_despeckled[idx] = (neigh >= 1) ? g_raw_target[idx] : 0.0f;
         }
     }
 
-    // Two-pass separable box blur (radius 2 cells ~= 12 logical px) for a soft halo
-    box_blur_sep(g_despeckled, g_blur_tmp, g_feather_target, g_gw, g_gh, 2);
-    box_blur_sep(g_feather_target, g_blur_tmp, g_feather_target, g_gw, g_gh, 2);
+    // 1-cell morphological dilation (reuse g_raw_target) + 1-pass radius-1 box blur for soft halo
+    for (int gy = 0; gy < g_gh; gy++) {
+        for (int gx = 0; gx < g_gw; gx++) {
+            float m = 0.0f;
+            for (int dy = -1; dy <= 1; dy++) {
+                int ny = gy + dy;
+                if (ny < 0 || ny >= g_gh) continue;
+                for (int dx = -1; dx <= 1; dx++) {
+                    int nx = gx + dx;
+                    if (nx < 0 || nx >= g_gw) continue;
+                    float v = g_despeckled[ny * g_gw + nx];
+                    if (v > m) m = v;
+                }
+            }
+            g_raw_target[gy * g_gw + gx] = m;
+        }
+    }
+    box_blur_sep(g_raw_target, g_blur_tmp, g_feather_target, g_gw, g_gh, 1);
 
-    // Re-boost slightly where blurred peak dropped below target so icons stay meaningfully dimmed
+    // Peak preservation: keep full dim strength on small icons while feathering edges
     int dimmed_cells = 0;
     for (int i = 0; i < g_gn; i++) {
-        float t = g_feather_target[i] * 1.15f;
+        float t = fmaxf(g_despeckled[i], g_feather_target[i]);
         if (t > max_strength) t = max_strength;
         if (t > MAX_ALPHA_CLAMP) t = MAX_ALPHA_CLAMP;
         g_feather_target[i] = t;

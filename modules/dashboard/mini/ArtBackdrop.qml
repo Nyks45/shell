@@ -15,6 +15,7 @@ StyledRect {
     id: root
 
     property string source
+    property bool needsReanalyse: false
     default property alias contentData: contentItem.data
     readonly property bool hasArt: art.status === Image.Ready
     readonly property color accent: {
@@ -27,6 +28,17 @@ StyledRect {
     readonly property color accentText: "#101014"
 
     color: Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.45)
+
+    onVisibleChanged: {
+        if (visible) {
+            if (hasArt && (needsReanalyse || analyser.dominantColour.a === 0)) {
+                needsReanalyse = false;
+                reanalyse.restart();
+            }
+        } else {
+            reanalyse.stop();
+        }
+    }
 
     ClipRect {
         anchors.fill: parent
@@ -50,8 +62,18 @@ StyledRect {
             asynchronous: true
             sourceSize.width: 160
             visible: false
-            onStatusChanged: if (status === Image.Ready) reanalyse.restart()
-            onSourceChanged: if (status === Image.Ready) reanalyse.restart()
+            onStatusChanged: if (status === Image.Ready) {
+                if (root.visible)
+                    reanalyse.restart();
+                else
+                    root.needsReanalyse = true;
+            }
+            onSourceChanged: if (status === Image.Ready) {
+                if (root.visible)
+                    reanalyse.restart();
+                else
+                    root.needsReanalyse = true;
+            }
         }
 
         MultiEffect {
@@ -59,12 +81,12 @@ StyledRect {
 
             anchors.fill: parent
             source: art
-            visible: root.hasArt
+            visible: root.visible && root.hasArt
             blurEnabled: true
             blur: 1
             blurMax: 48
             saturation: 0.25
-            layer.enabled: root.hasArt
+            layer.enabled: root.visible && root.hasArt
         }
 
         // Darkened, more at the bottom where the controls are
@@ -96,13 +118,13 @@ StyledRect {
         id: reanalyse
 
         interval: 60
-        onTriggered: if (root.hasArt) analyser.requestUpdate()
+        onTriggered: if (root.visible && root.hasArt) analyser.requestUpdate()
     }
 
     ImageAnalyser {
         id: analyser
 
-        sourceItem: root.hasArt ? blurred : null
+        sourceItem: root.visible && root.hasArt ? blurred : null
         rescaleSize: 64
     }
 }

@@ -334,8 +334,8 @@ FocusScope {
         modeAnim.to = active ? 1 : 0;
         modeAnim.duration = Math.max(1, Math.round(LockTheme.lock.modeDuration * LockTheme.anim.scale * Math.abs(modeAnim.to - modeT)));
         modeAnim.start();
-        if (active && GlobalConfig.lock.triggerHowdyOnWake && pam.howdy.canAttempt && !pam.howdy.active)
-            pam.howdy.start();
+        if (active && GlobalConfig.lock.triggerHowdyOnWake)
+            pam.howdy.requestStart();
     }
 
     Component.onCompleted: {
@@ -403,9 +403,9 @@ FocusScope {
         id: idleTimer
 
         interval: LockTheme.lock.idleTimeout
-        running: root.active && root.pam.buffer.length === 0 && !root.pam.passwd.active && !root.closing
+        running: root.active && root.pam.buffer.length === 0 && !root.pam.passwd.active && !root.pam.howdy.active && !root.closing
         onTriggered: {
-            if (root.pam.buffer.length === 0 && !root.pam.passwd.active && !root.closing)
+            if (root.pam.buffer.length === 0 && !root.pam.passwd.active && !root.pam.howdy.active && !root.closing)
                 root.active = false;
         }
     }
