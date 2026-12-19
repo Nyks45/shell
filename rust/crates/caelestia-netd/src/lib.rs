@@ -737,10 +737,19 @@ fn is_relevant_nm_signal(msg: &zbus::Message) -> bool {
     let Some(member) = header.member() else {
         return false;
     };
+    if member.as_str() == "PropertiesChanged" {
+        // Ignore noisy RSSI/rate updates from nearby Wi-Fi AP objects.
+        if header
+            .path()
+            .is_some_and(|p| p.as_str().starts_with("/org/freedesktop/NetworkManager/AccessPoint/"))
+        {
+            return false;
+        }
+        return true;
+    }
     matches!(
         member.as_str(),
-        "PropertiesChanged"
-            | "StateChanged"
+        "StateChanged"
             | "DeviceAdded"
             | "DeviceRemoved"
             | "AccessPointAdded"

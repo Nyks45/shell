@@ -121,7 +121,12 @@ fn keep_mouse() -> bool {
 // DPI and report rate again.
 fn cmd_keep() -> i32 {
     let Ok(mut mon) = Command::new("udevadm")
-        .args(["monitor", "--udev", "--subsystem-match=hidraw"])
+        .args([
+            "monitor",
+            "--udev",
+            "--subsystem-match=hidraw",
+            "--subsystem-match=power_supply",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -136,17 +141,35 @@ fn cmd_keep() -> i32 {
     let fd = out_pipe.as_raw_fd();
 
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut retry = Instant::now();
+    let mut retry_at: Option<Instant> = None;
     let mut buf = [0u8; 65536];
 
+    // Initial check before blocking on udev events.
+    let now = mouse::online_hidpp_batteries();
+    if !now.is_empty() {
+        if keep_mouse() {
+            seen = now;
+        } else {
+            seen.clear();
+            retry_at = Some(Instant::now() + Duration::from_secs(10));
+        }
+    }
+
     loop {
+        let timeout_ms = match retry_at {
+            Some(at) => {
+                let rem = at.saturating_duration_since(Instant::now());
+                rem.as_millis().min(i32::MAX as u128) as i32
+            }
+            None => -1,
+        };
         let mut pfd = libc::pollfd {
             fd,
             events: libc::POLLIN,
             revents: 0,
         };
         // SAFETY: `pfd` points to an initialized `pollfd` array of length 1 whose fd stays open.
-        let ready = unsafe { libc::poll(&mut pfd, 1, 3000) };
+        let ready = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
         if ready > 0 {
             let n: usize = out_pipe.read(&mut buf).unwrap_or_default();
             if n == 0 {
@@ -157,15 +180,21 @@ fn cmd_keep() -> i32 {
                 // A receiver plugged in: its mouse comes online a moment later
                 thread::sleep(Duration::from_secs(2));
                 seen.clear();
+                retry_at = None;
             }
         }
         let now = mouse::online_hidpp_batteries();
-        if now.difference(&seen).next().is_some() && Instant::now() >= retry {
-            if keep_mouse() {
-                seen = now.clone();
-            } else {
-                retry = Instant::now() + Duration::from_secs(10);
+        if now.difference(&seen).next().is_some() {
+            if retry_at.map_or(true, |at| Instant::now() >= at) {
+                if keep_mouse() {
+                    seen = now.clone();
+                    retry_at = None;
+                } else {
+                    retry_at = Some(Instant::now() + Duration::from_secs(10));
+                }
             }
+        } else {
+            retry_at = None;
         }
         seen.retain(|p| now.contains(p));
     }
