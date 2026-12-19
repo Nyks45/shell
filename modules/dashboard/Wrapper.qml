@@ -47,6 +47,24 @@ Item {
     readonly property real pillWidth: Math.min(fullWidth, face.implicitWidth + Tokens.padding.medium * 2)
     readonly property real pillHeight: face.implicitHeight + Tokens.padding.small * 2
 
+    // Open, a finger swiping it up puts it away (like the bar to the left). Above everything and
+    // passive until it moves, so its buttons and lists still get taps; then it takes the touch over.
+    Item {
+        anchors.fill: parent
+        z: 1000
+        visible: root.shouldBeActive
+
+        DragHandler {
+            target: null
+            acceptedDevices: PointerDevice.TouchScreen
+            xAxis.enabled: false
+            onActiveTranslationChanged: {
+                if (active && activeTranslation.y < -Config.dashboard.dragThreshold)
+                    root.screenState.dashboard = false;
+            }
+        }
+    }
+
     // The pages (as the dashboard lists them: its tab order, the ones turned on)
     readonly property var pages: [
         {
