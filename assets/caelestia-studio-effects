@@ -106,7 +106,7 @@ def configure_v4l2_output(fd: int, width: int, height: int) -> None:
     bytesperline = width * 2
     sizeimage = width * height * 2
     fmt = struct.pack(
-        "=I4xIIIIIII168x",
+        "=I4xIIIIIII172x",
         V4L2_BUF_TYPE_VIDEO_OUTPUT,
         width,
         height,
