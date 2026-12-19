@@ -17,6 +17,9 @@ PersistentProperties {
     // Brought out by touch (a swipe in from an edge, a tap on the bar): a finger can't hover, so
     // it stays until a tap outside it (ContentWindow's focus grab) or the same swipe again
     property bool touchOpened
+    // A finger pulled the dashboard only as far as its pill and let go: the pill stays out (a
+    // finger can't hover it) until a tap outside, a tap on it, or a pull up
+    property bool touchPeek
 
     // Dashboard state
     property int dashboardTab

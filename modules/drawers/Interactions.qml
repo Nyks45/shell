@@ -20,6 +20,12 @@ CustomMouseArea {
     required property bool fullscreen
 
     property point dragStart
+    // A finger pulling the dashboard down from the top edge (hyprflow hands it over once it pulls):
+    // the island follows it, and settles at the nearer size when it lets go
+    property bool topPull
+    property real pullLastY
+    property double pullLastT
+    property real pullVel // px/ms, down
     property bool dashboardShortcutActive
     property bool osdShortcutActive
 
@@ -80,6 +86,15 @@ CustomMouseArea {
 
     onPressed: event => {
         dragStart = Qt.point(event.x, event.y);
+        topPull = false;
+        if (event.source !== Qt.MouseEventNotSynthesized && !fullscreen && Config.dashboard.enabled && event.y <= Config.border.clampedThickness + 4) {
+            topPull = true;
+            pullLastY = event.y;
+            pullLastT = Date.now();
+            pullVel = 0;
+            panels.dashboard.beginPull();
+            return;
+        }
         // A finger on the bar: its menus open on a tap, as they do on hover for the pointer, and
         // stay until a tap outside (ScreenState.touchOpened)
         if (event.source !== Qt.MouseEventNotSynthesized && !fullscreen && event.x < bar.implicitWidth) {
@@ -135,7 +150,29 @@ CustomMouseArea {
         target: Hypr
     }
 
+    onReleased: {
+        if (topPull) {
+            topPull = false;
+            panels.dashboard.endPull(pullVel);
+        }
+    }
+    onCanceled: {
+        if (topPull) {
+            topPull = false;
+            panels.dashboard.endPull(0);
+        }
+    }
+
     onPositionChanged: event => {
+        if (topPull) {
+            const now = Date.now();
+            const dt = Math.max(1, now - pullLastT);
+            pullVel = 0.5 * pullVel + 0.5 * (event.y - pullLastY) / dt;
+            pullLastY = event.y;
+            pullLastT = now;
+            panels.dashboard.pullBy(event.y - dragStart.y);
+            return;
+        }
         if (Hypr.windowDragging)
             return;
 

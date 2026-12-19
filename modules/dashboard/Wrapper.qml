@@ -47,20 +47,85 @@ Item {
     readonly property real pillWidth: Math.min(fullWidth, face.implicitWidth + Tokens.padding.medium * 2)
     readonly property real pillHeight: face.implicitHeight + Tokens.padding.small * 2
 
-    // Open, a finger swiping it up puts it away (like the bar to the left). Above everything and
-    // passive until it moves, so its buttons and lists still get taps; then it takes the touch over.
+    // A finger pulling it, like a macOS/tablet sheet: down from the top edge a short pull brings
+    // out the pill, further grows it into the dashboard under the finger; up, the reverse. Let go,
+    // it settles at the nearest of closed, the pill and open (a flick carries on its way).
+    // `pull` is px from closed, -1 with no finger on it.
+    property real pull: -1
+    property real pullBase
+    readonly property bool pulling: pull >= 0
+    readonly property real pillPull: pillHeight + floatGap + Tokens.padding.large
+    readonly property real openPull: pillPull + fullHeight * 0.8
+    readonly property real pullPeek: Math.max(0, Math.min(1, pull / pillPull))
+    readonly property real pullMorph: Math.max(0, Math.min(1, (pull - pillPull) / (openPull - pillPull)))
+
+    function beginPull(): void {
+        content.warm = true;
+        if (!shouldBeActive && !screenState.dashboardSolo) {
+            const i = pages.findIndex(p => p.key === "dashboard");
+            screenState.dashboardTab = Math.max(0, i);
+            screenState.dashboardSolo = true;
+        }
+        pullBase = shouldBeActive ? openPull : screenState.touchPeek ? pillPull : 0;
+        pull = pullBase;
+    }
+
+    function pullBy(dy: real): void {
+        if (pulling)
+            pull = Math.max(0, pullBase + dy);
+    }
+
+    // vel: px/ms, down
+    function endPull(vel: real): void {
+        if (!pulling)
+            return;
+        const projected = pull + Math.max(-1.5, Math.min(1.5, vel)) * 160;
+        pull = -1;
+        const stops = [0, pillPull, openPull];
+        let best = 0;
+        for (let i = 1; i < stops.length; i++)
+            if (Math.abs(projected - stops[i]) < Math.abs(projected - stops[best]))
+                best = i;
+        if (best === 2) {
+            screenState.touchOpened = true;
+            screenState.dashboard = true;
+            screenState.touchPeek = false;
+        } else if (best === 1) {
+            screenState.touchOpened = true;
+            screenState.dashboard = false;
+            screenState.touchPeek = true;
+        } else {
+            screenState.dashboard = false;
+            screenState.touchPeek = false;
+            peeking = false;
+        }
+    }
+
+    // Open, a finger pulling it up takes it back the same way. Above everything and passive until
+    // it moves up, so its buttons and lists still get taps; then it takes the touch over.
     Item {
         anchors.fill: parent
         z: 1000
-        visible: root.shouldBeActive
+        visible: root.shouldBeActive || root.screenState.touchPeek
 
         DragHandler {
+            id: pullUp
+
             target: null
             acceptedDevices: PointerDevice.TouchScreen
             xAxis.enabled: false
             onActiveTranslationChanged: {
-                if (active && activeTranslation.y < -Config.dashboard.dragThreshold)
-                    root.screenState.dashboard = false;
+                if (!active)
+                    return;
+                if (!root.pulling && activeTranslation.y < -Tokens.padding.large) {
+                    root.beginPull();
+                    root.pullBase -= activeTranslation.y; // follows from here, no jump
+                }
+                root.pullBy(activeTranslation.y);
+            }
+            onActiveChanged: {
+                if (!active)
+                    root.endPull(centroid.velocity.y / 1000);
             }
         }
     }
@@ -141,6 +206,8 @@ Item {
 
     // Opened some other way (the shortcut): the overview page, alone too
     onShouldBeActiveChanged: {
+        if (shouldBeActive && !pulling)
+            screenState.touchPeek = false;
         if (shouldBeActive) {
             content.warm = true;
             if (!screenState.dashboardSolo) {
@@ -200,7 +267,7 @@ Item {
 
     // Closed: the next opening picks its page again
     onMorphChanged: {
-        if (morph < 0.002 && !shouldBeActive) {
+        if (morph < 0.002 && !shouldBeActive && !pulling) {
             if (screenState.dashboardSolo) {
                 screenState.dashboardSolo = false;
                 screenState.dashboardSticky = false;
@@ -210,7 +277,7 @@ Item {
         }
     }
 
-    visible: morph > 0.002 || peek > 0.002 || shouldBeActive || peeking
+    visible: morph > 0.002 || peek > 0.002 || shouldBeActive || peeking || pulling || screenState.touchPeek
     // The page is revealed by the growing shape (not scaled with it)
     implicitWidth: visible ? pillWidth * Math.max(0, peek) + (fullWidth - pillWidth * Math.max(0, peek)) * morph : 0
     implicitHeight: Math.max(0, pillHeight * Math.max(0, peek) + (fullHeight - pillHeight * Math.max(0, peek)) * morph)
@@ -224,15 +291,18 @@ Item {
     SpringValue {
         id: spring
 
-        stiffness: 170
-        damping: 27
-        target: root.shouldBeActive ? 1 : 0
+        // Under a finger it tracks it closely (critically damped), else the island's own ease
+        stiffness: root.pulling ? 1600 : 170
+        damping: root.pulling ? 80 : 27
+        target: root.pulling ? root.pullMorph : root.shouldBeActive ? 1 : 0
     }
 
     SpringValue {
         id: peekSpring
 
-        target: (root.peeking || root.shouldBeActive) && root.dashEnabled ? 1 : 0
+        stiffness: root.pulling ? 1600 : 560
+        damping: root.pulling ? 80 : 44
+        target: root.pulling ? root.pullPeek : (root.peeking || root.shouldBeActive || root.screenState.touchPeek) && root.dashEnabled ? 1 : 0
     }
 
 
