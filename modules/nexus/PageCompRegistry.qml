@@ -176,6 +176,10 @@ QtObject {
         // 23: Touch: touchscreen gestures, edge swipes, touch mode, per-app overrides
         [
             "TouchPage.qml"
+        ],
+        // 24: AirPods: listed at the top of the settings while connected (like iOS)
+        [
+            "AirPodsPage.qml"
         ]
     ]
 

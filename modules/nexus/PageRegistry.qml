@@ -177,6 +177,13 @@ QtObject {
             icon: "touch_app",
             description: Tr.tr("Touchscreen gestures, edge swipes, touch mode, per-app rules"),
             keywords: "touch touchscreen gesture gestures swipe pinch tap three finger four finger edge edit menu undo copy paste palm rejection emulate legacy app touch mode"
+        },
+        {
+            id: "airpods",
+            label: "AirPods",
+            icon: "earbuds",
+            description: Tr.tr("Listening mode, battery, press and hold, equalizer"),
+            keywords: "airpods pro apple earbuds headphones noise cancellation anc transparency adaptive audio conversation awareness personalized volume equalizer eq press hold stem battery case ear detection microphone tone volume charge limit hearing protection librepods"
         }
     ]
     // Former and tab-specific page ids -> the top-level page that holds them now
@@ -227,7 +234,9 @@ QtObject {
             myasus: "zenbook",
             laptop: "zenbook",
             touchscreen: "touch",
-            gestures: "touch"
+            gestures: "touch",
+            earbuds: "airpods",
+            headphones: "airpods"
         })
 
     // A tab to show when a page opens at a former id (createAt "updates" ->

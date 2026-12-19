@@ -460,6 +460,82 @@ Item {
             }
         }
 
+        // Connected AirPods: the buds (one number when they match) and the case
+        StatusBubble {
+            id: pods
+
+            readonly property var dev: AirPods.device
+            readonly property var left: dev?.battery?.left ?? null
+            readonly property var right: dev?.battery?.right ?? null
+            readonly property var podCase: dev?.battery?.case ?? null
+            readonly property string budsText: {
+                if (left && right)
+                    return left.level === right.level ? `${left.level}%` : `${left.level}% ${right.level}%`;
+                const one = left ?? right;
+                return one ? `${one.level}%` : "";
+            }
+            readonly property bool budsCharging: !!(left?.charging || right?.charging)
+            readonly property bool budsLow: [left, right].some(b => b && !b.charging && b.level <= 10)
+
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !!dev && (budsText.length > 0 || !!podCase)
+            implicitWidth: podsRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: gear.implicitHeight
+            Accessible.role: Accessible.Button
+            Accessible.name: Tr.tr("AirPods %1, case %2. Open AirPods settings").arg(budsText || "—").arg(podCase ? `${podCase.level}%` : "—")
+            Accessible.onPressAction: openAirPodsSettings()
+
+            function openAirPodsSettings(): void {
+                root.screenState.dashboardSettingsPage = "airpods";
+                root.openPage("settings");
+            }
+
+            StateLayer {
+                radius: pods.radius
+                onClicked: pods.openAirPodsSettings()
+            }
+
+            Row {
+                id: podsRow
+
+                anchors.centerIn: parent
+                spacing: 3
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: pods.budsText.length > 0
+                    text: pods.budsCharging ? "battery_charging_full" : "earbuds"
+                    color: pods.budsLow ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: pods.budsText.length > 0
+                    text: pods.budsText
+                    font: Tokens.font.label.small
+                    color: pods.budsLow ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                }
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!pods.podCase
+                    leftPadding: pods.budsText.length > 0 ? 4 : 0
+                    text: pods.podCase?.charging ? "battery_charging_full" : "inventory_2"
+                    color: Colours.palette.m3onSurfaceVariant
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!pods.podCase
+                    text: pods.podCase ? `${pods.podCase.level}%` : ""
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3onSurfaceVariant
+                }
+            }
+        }
+
         StatusBubble {
             id: gear
 

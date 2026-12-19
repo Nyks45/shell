@@ -60,7 +60,8 @@ VerticalFadeFlickable {
                 ids: ["updates", "advanced"]
             }
         ];
-        const used = new Set();
+        // AirPods: their own entry at the top while connected, never in a group
+        const used = new Set([PageRegistry.find("airpods")]);
         const out = spec.map(g => {
             const pages = [];
             for (const id of g.ids) {
@@ -136,6 +137,79 @@ VerticalFadeFlickable {
         anchors.left: parent.left
         anchors.right: parent.right
         spacing: Tokens.spacing.extraSmall / 2
+
+        // Connected AirPods at the top, as iOS lists them under the account
+        StyledRect {
+            id: pods
+
+            readonly property int pageIdx: PageRegistry.find("airpods")
+            readonly property bool current: pageIdx === root.nState.currentPageIdx
+            readonly property var dev: AirPods.device
+            readonly property string batteryLine: {
+                const b = dev?.battery ?? {};
+                const parts = [];
+                if (b.left)
+                    parts.push(`L ${b.left.level}%`);
+                if (b.right)
+                    parts.push(`R ${b.right.level}%`);
+                if (b.case)
+                    parts.push(Tr.tr("Case %1%").arg(b.case.level));
+                return parts.join(" · ");
+            }
+
+            onCurrentChanged: if (current)
+                root.ensureVisible(pods)
+
+            Layout.fillWidth: true
+            Layout.bottomMargin: Tokens.spacing.small
+            visible: !!dev && pageIdx >= 0
+            implicitHeight: podsRow.implicitHeight + Tokens.padding.medium * 2
+            radius: Tokens.rounding.large
+            color: current ? Colours.palette.m3primary : Colours.tPalette.m3surfaceContainerHigh
+
+            StateLayer {
+                color: pods.current ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                onClicked: root.nState.currentPageIdx = pods.pageIdx
+            }
+
+            RowLayout {
+                id: podsRow
+
+                anchors.fill: parent
+                anchors.leftMargin: Tokens.padding.medium
+                anchors.rightMargin: Tokens.padding.medium
+                spacing: Tokens.spacing.medium
+
+                MaterialIcon {
+                    text: "earbuds"
+                    color: pods.current ? Colours.palette.m3onPrimary : Colours.palette.m3primary
+                    fontStyle: Tokens.font.icon.medium
+                    fill: 1
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: pods.dev?.info?.name ?? AirPods.modelName(pods.dev)
+                        color: pods.current ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                        font: Tokens.font.label.large
+                        elide: Text.ElideRight
+                    }
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: pods.batteryLine
+                        color: pods.current ? Colours.palette.m3onPrimary : Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.body.small
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        }
 
         Repeater {
             model: root.groups
