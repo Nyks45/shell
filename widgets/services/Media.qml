@@ -58,10 +58,14 @@ Singleton {
     readonly property real length: player?.length ?? 0
     readonly property real progress: length > 0 ? position / length : 0
 
+    // Widgets that show the position while live (not covered): the position ticks only for them
+    property int liveUsers: 0
+
     Timer {
         interval: 1000
-        running: root.playing
+        running: root.playing && root.liveUsers > 0
         repeat: true
+        triggeredOnStart: true
         onTriggered: root.player.positionChanged()
     }
 

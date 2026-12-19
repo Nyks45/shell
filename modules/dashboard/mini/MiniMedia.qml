@@ -38,7 +38,7 @@ Item {
     }
 
     Timer {
-        running: root.player?.isPlaying ?? false
+        running: root.visible && (root.player?.isPlaying ?? false)
         interval: 500
         repeat: true
         triggeredOnStart: true

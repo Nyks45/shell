@@ -14,6 +14,18 @@ Item {
     property string backdrop: "none"
     property bool live: true
 
+    // The position ticks (Media.liveUsers) only while this shows it
+    property bool countedAsMediaUser: false
+    function syncMediaUser(): void {
+        if (live !== countedAsMediaUser) {
+            Media.liveUsers += live ? 1 : -1;
+            countedAsMediaUser = live;
+        }
+    }
+    onLiveChanged: syncMediaUser()
+    Component.onCompleted: syncMediaUser()
+    Component.onDestruction: if (countedAsMediaUser) Media.liveUsers -= 1
+
     property real size: baseSize
 
     readonly property bool pill: backdrop === "pill"

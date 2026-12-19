@@ -19,6 +19,18 @@ Item {
     readonly property real ratio: baseSize / Theme.nowPlaying.cookieSize
     property real size: empty ? baseSize * Theme.nowPlaying.emptySize / Theme.nowPlaying.cookieSize : baseSize
     property bool live: true
+
+    // The position ticks (Media.liveUsers) only while this shows it
+    property bool countedAsMediaUser: false
+    function syncMediaUser(): void {
+        if (live !== countedAsMediaUser) {
+            Media.liveUsers += live ? 1 : -1;
+            countedAsMediaUser = live;
+        }
+    }
+    onLiveChanged: syncMediaUser()
+    Component.onCompleted: syncMediaUser()
+    Component.onDestruction: if (countedAsMediaUser) Media.liveUsers -= 1
     property real spin: 0
     property real speed: playing && live && Settings.nowPlaying.spin && !(GlobalConfig.appearance.anim.durations.scale <= 0.05) ? 360 / Settings.nowPlaying.spinSeconds : 0
 

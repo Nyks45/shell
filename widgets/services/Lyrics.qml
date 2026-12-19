@@ -71,11 +71,14 @@ Singleton {
         }
     }
 
-    Timer {
-        interval: 100
-        repeat: true
-        running: root.synced && Media.playing
-        onTriggered: root.position = root.basePosition + (Date.now() - root.syncedAt) / 1000
+    // While playing, clock() runs from the last sync (no ticking timer: it was 10 Hz with nothing
+    // reading `position` then); at a pause the position stops where the clock was.
+    Connections {
+        target: Media
+        function onPlayingChanged() {
+            if (!Media.playing && root.syncedAt > 0)
+                root.position = root.basePosition + (Date.now() - root.syncedAt) / 1000;
+        }
     }
 
     function fetch() {
