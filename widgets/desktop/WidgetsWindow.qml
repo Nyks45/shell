@@ -332,9 +332,20 @@ Variants {
                 }
             }
 
+            // The desktop menu: a right-click, or a finger held still (a touch tap has no button,
+            // so a right-button handler alone would open it on every tap)
             TapHandler {
                 acceptedButtons: Qt.RightButton
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onTapped: point => {
+                    if (window.topHover !== "" || toolbar.hovered || chrome.hovered) return;
+                    Widgets.openDesk(window.modelData.name, window.modelData.x + point.position.x, window.modelData.y + point.position.y);
+                }
+            }
+
+            TapHandler {
+                acceptedDevices: PointerDevice.TouchScreen
+                onLongPressed: {
                     if (window.topHover !== "" || toolbar.hovered || chrome.hovered) return;
                     Widgets.openDesk(window.modelData.name, window.modelData.x + point.position.x, window.modelData.y + point.position.y);
                 }
@@ -594,7 +605,14 @@ Variants {
                 TapHandler {
                     enabled: !slot.ghost && slot.isTop
                     acceptedButtons: Qt.RightButton
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onTapped: Widgets.openMenu(slot.modelData, window.modelData.name, Qt.rect(window.modelData.x + slot.x, window.modelData.y + slot.y, slot.width, slot.height))
+                }
+
+                TapHandler {
+                    enabled: !slot.ghost && slot.isTop
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onLongPressed: Widgets.openMenu(slot.modelData, window.modelData.name, Qt.rect(window.modelData.x + slot.x, window.modelData.y + slot.y, slot.width, slot.height))
                 }
 
                 DragHandler {

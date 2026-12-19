@@ -136,6 +136,55 @@ impl Applier {
     }
 }
 
+/// Tells hyprflow (`hyprctl hyprflow-edgeslide on|off`) to drop the touchpad's pointer motion while
+/// a finger is in an edge strip. hyprflow forgets an "on" after 300 ms, so it's repeated meanwhile.
+struct PointerHold {
+    on: bool,
+    sent: Option<Instant>,
+}
+
+impl PointerHold {
+    fn set(&mut self, on: bool) {
+        let due = self.sent.is_none_or(|t| t.elapsed() >= Duration::from_millis(120));
+        if on == self.on && !(on && due) {
+            return;
+        }
+        self.on = on;
+        self.sent = on.then(Instant::now);
+        hypr_command(if on { "hyprflow-edgeslide on" } else { "hyprflow-edgeslide off" });
+    }
+}
+
+fn hypr_socket() -> Option<PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?.join("hypr");
+    if let Some(sig) = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE") {
+        let p = run.join(sig).join(".socket.sock");
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    // Hyprland restarted since this service started: the newest instance
+    fs::read_dir(&run)
+        .ok()?
+        .flatten()
+        .map(|e| e.path().join(".socket.sock"))
+        .filter(|p| p.exists())
+        .max_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok())
+}
+
+fn hypr_command(cmd: &str) {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    let Some(path) = hypr_socket() else { return };
+    let Ok(mut s) = UnixStream::connect(path) else { return };
+    let _ = s.set_write_timeout(Some(Duration::from_millis(50)));
+    let _ = s.set_read_timeout(Some(Duration::from_millis(50)));
+    if s.write_all(cmd.as_bytes()).is_ok() {
+        let mut reply = [0u8; 64];
+        let _ = s.read(&mut reply);
+    }
+}
+
 fn run_device(path: &PathBuf) {
     let Ok(mut file) = File::open(path) else { return };
     let fd = file.as_raw_fd();
@@ -156,6 +205,7 @@ fn run_device(path: &PathBuf) {
     let mut cancelled = false;
     let mut slide: Option<Slide> = None;
     let mut applier = Applier { child: None, volume: 0, brightness: 0 };
+    let mut hold = PointerHold { on: false, sent: None };
     let mut buf = [0u8; 24 * 64];
 
     loop {
@@ -187,77 +237,81 @@ fn run_device(path: &PathBuf) {
                 (EV_ABS, ABS_MT_POSITION_Y) => ys[slot] = value,
                 (EV_KEY, BTN_LEFT) if value != 0 => cancelled = true,
                 (EV_SYN, SYN_REPORT) => {
-                    let down: Vec<usize> = (0..SLOTS).filter(|&i| ids[i] >= 0).collect();
-                    if down.is_empty() {
-                        slide = None;
-                        cancelled = false;
-                        was_lifted = true;
-                        continue;
-                    }
-                    let landed = std::mem::replace(&mut was_lifted, false);
-                    if down.len() > 1 || cancelled {
-                        // Two fingers (scrolling) or a click: not a slide, until every finger lifts
-                        slide = None;
-                        cancelled = true;
-                        continue;
-                    }
-                    let i = down[0];
-                    let (x, y) = (xs[i], ys[i]);
-                    match slide.as_mut() {
-                        None if landed => {
-                            let e = if x <= ax.minimum + edge {
-                                Some(Edge::Left)
-                            } else if x >= ax.maximum - edge {
-                                Some(Edge::Right)
-                            } else {
-                                None
-                            };
-                            match e {
-                                Some(edge) => {
-                                    slide = Some(Slide { edge, landed: Instant::now(), x0: x, y_anchor: y, active: false })
-                                }
-                                // Landed in the middle: never a slide until lifted
-                                None => cancelled = true,
-                            }
+                    'report: {
+                        let down: Vec<usize> = (0..SLOTS).filter(|&i| ids[i] >= 0).collect();
+                        if down.is_empty() {
+                            slide = None;
+                            cancelled = false;
+                            was_lifted = true;
+                            break 'report;
                         }
-                        None => {}
-                        Some(s) => {
-                            let in_strip = match s.edge {
-                                Edge::Left => x <= ax.minimum + edge + (res_x as i32),
-                                Edge::Right => x >= ax.maximum - edge - (res_x as i32),
-                            };
-                            if !in_strip {
-                                // Moved into the touchpad: libinput moves the pointer now, so stop
-                                slide = None;
-                                cancelled = true;
-                                continue;
-                            }
-                            let dy = s.y_anchor - y; // up = positive
-                            if !s.active {
-                                let dx = (x - s.x0).abs();
-                                if dy.abs() >= start && dy.abs() > 2 * dx {
-                                    if s.landed.elapsed() > START_WITHIN {
-                                        // A resting palm that drifted: ignore this touch
-                                        slide = None;
-                                        cancelled = true;
-                                        continue;
+                        let landed = std::mem::replace(&mut was_lifted, false);
+                        if down.len() > 1 || cancelled {
+                            // Two fingers (scrolling) or a click: not a slide, until every finger lifts
+                            slide = None;
+                            cancelled = true;
+                            break 'report;
+                        }
+                        let i = down[0];
+                        let (x, y) = (xs[i], ys[i]);
+                        match slide.as_mut() {
+                            None if landed => {
+                                let e = if x <= ax.minimum + edge {
+                                    Some(Edge::Left)
+                                } else if x >= ax.maximum - edge {
+                                    Some(Edge::Right)
+                                } else {
+                                    None
+                                };
+                                match e {
+                                    Some(edge) => {
+                                        slide = Some(Slide { edge, landed: Instant::now(), x0: x, y_anchor: y, active: false })
                                     }
-                                    s.active = true;
-                                    s.y_anchor = y;
+                                    // Landed in the middle: never a slide until lifted
+                                    None => cancelled = true,
                                 }
-                                continue;
                             }
-                            let steps = dy / step;
-                            if steps != 0 {
-                                s.y_anchor -= steps * step;
-                                match s.edge {
-                                    Edge::Left => applier.volume += steps,
-                                    Edge::Right => applier.brightness += steps,
+                            None => {}
+                            Some(s) => {
+                                let in_strip = match s.edge {
+                                    Edge::Left => x <= ax.minimum + edge + (res_x as i32),
+                                    Edge::Right => x >= ax.maximum - edge - (res_x as i32),
+                                };
+                                if !in_strip {
+                                    // Moved into the touchpad: libinput moves the pointer now, so stop
+                                    slide = None;
+                                    cancelled = true;
+                                    break 'report;
                                 }
-                                applier.flush();
+                                let dy = s.y_anchor - y; // up = positive
+                                if !s.active {
+                                    let dx = (x - s.x0).abs();
+                                    if dy.abs() >= start && dy.abs() > 2 * dx {
+                                        if s.landed.elapsed() > START_WITHIN {
+                                            // A resting palm that drifted: ignore this touch
+                                            slide = None;
+                                            cancelled = true;
+                                            break 'report;
+                                        }
+                                        s.active = true;
+                                        s.y_anchor = y;
+                                    }
+                                    break 'report;
+                                }
+                                let steps = dy / step;
+                                if steps != 0 {
+                                    s.y_anchor -= steps * step;
+                                    match s.edge {
+                                        Edge::Left => applier.volume += steps,
+                                        Edge::Right => applier.brightness += steps,
+                                    }
+                                    applier.flush();
+                                }
                             }
                         }
-                    }
+                                    }
+                    // While a finger is in an edge strip, hyprflow drops the touchpad's pointer motion
+                    hold.set(slide.is_some());
                 }
                 _ => {}
             }
