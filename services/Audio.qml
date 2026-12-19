@@ -824,6 +824,12 @@ Singleton {
     }
 
     IpcHandler {
+        // Change the volume by `percent` (negative lowers it) as the user's own change, so the
+        // volume bar shows (the touchpad's left-edge slide uses this)
+        function adjust(percent: real): void {
+            root.setVolume(root.volume + percent / 100);
+        }
+
         function cycleOutput(): void {
             root.cycleNextAudioOutput();
         }

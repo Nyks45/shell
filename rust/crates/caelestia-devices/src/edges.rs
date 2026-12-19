@@ -109,12 +109,9 @@ impl Applier {
         }
         let cmd = if self.volume != 0 {
             let v = std::mem::take(&mut self.volume);
-            let pct = v.abs() * STEP_PCT;
-            if v > 0 {
-                format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ {pct}%+")
-            } else {
-                format!("wpctl set-volume @DEFAULT_AUDIO_SINK@ {pct}%-")
-            }
+            // Through the shell, like the volume keys: its volume bar shows for the user's own
+            // changes only, and it keeps the configured maximum
+            format!("qs -c caelestia ipc call audio adjust {}", v * STEP_PCT)
         } else if self.brightness != 0 {
             let b = std::mem::take(&mut self.brightness);
             let pct = b.abs() * STEP_PCT;
