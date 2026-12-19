@@ -172,7 +172,7 @@ Item {
     }
 
     Timer {
-        running: true
+        running: root.selected === "gpu" || root.selected.startsWith("net:")
         repeat: true
         interval: 2000
         onTriggered: {

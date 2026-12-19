@@ -25,7 +25,7 @@ StyledFlickable {
     flickableDirection: Flickable.VerticalFlick
     clip: true
 
-    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software && (topFadeOpacity < 0.999 || bottomFadeOpacity < 0.999)
     layer.effect: Mask {
         maskSource: mask
 

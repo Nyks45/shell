@@ -99,7 +99,7 @@ StyledWindow {
                 win.history(`nett:${n.name}`).push(n.tx);
             }
             win.history("gpu").push(Gpu.percentage);
-            if (!npuProc.running)
+            if (!npuProc.running && !npuProc.unavailable)
                 npuProc.running = true;
             win.history("vram").push(Gpu.memoryTotal > 0 ? Gpu.memoryUsed / Gpu.memoryTotal : 0);
         }
@@ -110,7 +110,13 @@ StyledWindow {
     Process {
         id: npuProc
 
+        property bool unavailable: false
+
         command: ["sh", "-c", "d=/sys/class/accel/accel0/device; [ -r $d/npu_busy_time_us ] || exit 1; cat $d/npu_busy_time_us $d/npu_current_frequency_mhz $d/npu_max_frequency_mhz $d/npu_memory_utilization $d/power_state; date +%s%6N"]
+        onExited: code => {
+            if (code !== 0)
+                unavailable = true;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 const f = text.trim().split("\n");

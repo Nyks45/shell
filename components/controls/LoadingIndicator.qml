@@ -35,6 +35,7 @@ MaterialShape {
     }
     readonly property real springMaxVelocity: {
         const wn = Math.sqrt(stiffness);
+        const z = dampingRatio;
         const factor = Math.exp(-z * Math.acos(z) / Math.sqrt(1 - z * z));
         return wn * factor;
     }
@@ -61,7 +62,7 @@ MaterialShape {
     }
 
     FrameAnimation {
-        running: root.animated && !root.springSettled
+        running: root.visible && root.animated && !root.springSettled
         onTriggered: {
             const t = timer.elapsed();
 
@@ -80,7 +81,7 @@ MaterialShape {
         interval: 650
         repeat: true
         triggeredOnStart: true
-        running: root.animated
+        running: root.visible && root.animated
         onTriggered: {
             root.beginBatchUpdate();
             root.fromShape = root.toShape;
@@ -102,7 +103,7 @@ MaterialShape {
     RotationAnimation on cRotation {
         id: rotateAnim
 
-        running: root.animated
+        running: root.visible && root.animated
         from: 0
         to: 360
         easing.type: Easing.Linear

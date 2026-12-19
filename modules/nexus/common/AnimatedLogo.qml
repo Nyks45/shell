@@ -369,7 +369,7 @@ Item {
     }
 
     SequentialAnimation {
-        running: true
+        running: root.visible
         loops: Animation.Infinite
 
         PauseAnimation {

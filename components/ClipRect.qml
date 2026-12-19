@@ -12,7 +12,7 @@ Item {
     property color color: "transparent"
     default property alias contentData: contentItem.data
     readonly property bool useMask: GraphicsInfo.api !== GraphicsInfo.Software
-    readonly property bool activeMask: useMask && visible && width > 0 && height > 0
+    readonly property bool activeMask: useMask && visible && width > 0 && height > 0 && (topLeftRadius > 0 || topRightRadius > 0 || bottomRightRadius > 0 || bottomLeftRadius > 0)
 
     clip: !activeMask
 

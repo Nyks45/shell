@@ -117,6 +117,7 @@ MouseArea {
 
         anchors.fill: parent
         opacity: 0
+        visible: opacity > 0
         preferredRendererType: Shape.CurveRenderer
 
         ShapePath {

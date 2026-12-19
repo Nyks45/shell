@@ -27,11 +27,14 @@ QtObject {
     }
 
     onTargetChanged: {
-        // Animations off (the shell's speed scale at 0): jump
-        if (GlobalConfig.appearance.anim.durations.scale <= 0.01)
-            snap(target);
-        else
+        // Animations off (the shell's speed scale at 0): jump without breaking target binding
+        if (GlobalConfig.appearance.anim.durations.scale <= 0.01) {
+            frames.running = false;
+            velocity = 0;
+            value = target;
+        } else {
             frames.running = true;
+        }
     }
 
     readonly property FrameAnimation frames: FrameAnimation {
