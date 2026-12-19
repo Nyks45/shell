@@ -430,7 +430,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("Rest static elements")
-            subtext: Tr.tr("OLED care: while you don't type, point or touch, the bar, title bars and desktop widgets slowly dim a little, and each time they come back they sit a pixel or two elsewhere. Any input brings them back at once. Costs nothing: nothing is captured or drawn over the screen")
+            subtext: Tr.tr("OLED care: while you don't type, point or touch, the bar, title bars and desktop widgets slowly dim a little, and everything on screen sits a pixel or two elsewhere each time. While a video plays, what stays still and bright around it dims slowly too: still windows evenly, and inside the video only fixed logos, icons and text (after 45 seconds). A page you're reading is never dimmed. Any input brings everything back at once. Nothing is recorded or leaves the compositor")
             checked: Laptop.oledStaticDim
             onToggled: Laptop.set("oledStaticDim", checked)
         }
