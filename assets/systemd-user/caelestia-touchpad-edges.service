@@ -1,0 +1,12 @@
+[Unit]
+Description=Caelestia settings: touchpad edge slides (left edge: volume, right edge: brightness)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/lib/caelestia/caelestia-devices touchpad-edges
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,281 @@
+//! Touchpad edge slides, like ASUS Smart Gesture on Windows: slide a finger up or down along the
+//! touchpad's left edge for volume, the right edge for brightness.
+//!
+//! Reads the touchpad's evdev node without grabbing it, so libinput and the compositor see every
+//! event as before. The strips used here sit inside libinput's edge palm zone (min(8 mm, 8% of the
+//! width) on each side): a touch that starts there and stays there doesn't move the pointer, so a
+//! slide along the edge only changes the level. Sleeps in read() until the touchpad is touched.
+
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::io::AsRawFd;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const EV_SYN: u16 = 0x00;
+const EV_KEY: u16 = 0x01;
+const EV_ABS: u16 = 0x03;
+const SYN_REPORT: u16 = 0;
+const BTN_LEFT: u16 = 0x110;
+const ABS_MT_SLOT: u16 = 0x2f;
+const ABS_MT_POSITION_X: u16 = 0x35;
+const ABS_MT_POSITION_Y: u16 = 0x36;
+const ABS_MT_TRACKING_ID: u16 = 0x39;
+const SLOTS: usize = 10;
+
+/// Strip width, a little inside libinput's 8 mm palm zone.
+const EDGE_MM: f64 = 7.0;
+/// Vertical travel before a slide counts (a resting palm doesn't move this far).
+const START_MM: f64 = 3.0;
+/// Travel per step, and the step in percent.
+const STEP_MM: f64 = 2.5;
+const STEP_PCT: i32 = 2;
+/// A slide must begin within this long after the finger lands.
+const START_WITHIN: Duration = Duration::from_millis(700);
+
+#[repr(C)]
+#[derive(Default)]
+struct AbsInfo {
+    value: i32,
+    minimum: i32,
+    maximum: i32,
+    fuzz: i32,
+    flat: i32,
+    resolution: i32,
+}
+
+fn abs_info(fd: i32, code: u16) -> Option<AbsInfo> {
+    // EVIOCGABS(code) = _IOR('E', 0x40 + code, struct input_absinfo)
+    let req = (2u64 << 30) | ((std::mem::size_of::<AbsInfo>() as u64) << 16) | ((b'E' as u64) << 8) | (0x40 + code as u64);
+    let mut info = AbsInfo::default();
+    // SAFETY: `info` is a valid, writable input_absinfo for the duration of the call.
+    let r = unsafe { libc::ioctl(fd, req as _, &mut info as *mut AbsInfo) };
+    (r == 0).then_some(info)
+}
+
+fn find_touchpad() -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir("/sys/class/input")
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
+        .filter(|e| {
+            fs::read_to_string(e.path().join("device/name"))
+                .map(|n| n.to_lowercase().contains("touchpad"))
+                .unwrap_or(false)
+        })
+        .map(|e| PathBuf::from("/dev/input").join(e.file_name()))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Edge {
+    Left,
+    Right,
+}
+
+struct Slide {
+    edge: Edge,
+    landed: Instant,
+    x0: i32,
+    y_anchor: i32,
+    active: bool,
+}
+
+/// Runs one level command at a time; steps that arrive meanwhile are added up and sent next.
+struct Applier {
+    child: Option<Child>,
+    volume: i32,
+    brightness: i32,
+}
+
+impl Applier {
+    fn busy(&mut self) -> bool {
+        if let Some(c) = self.child.as_mut() {
+            match c.try_wait() {
+                Ok(None) => return true,
+                _ => self.child = None,
+            }
+        }
+        false
+    }
+
+    fn flush(&mut self) {
+        if self.busy() {
+            return;
+        }
+        let cmd = if self.volume != 0 {
+            let v = std::mem::take(&mut self.volume);
+            let pct = v.abs() * STEP_PCT;
+            if v > 0 {
+                format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ {pct}%+")
+            } else {
+                format!("wpctl set-volume @DEFAULT_AUDIO_SINK@ {pct}%-")
+            }
+        } else if self.brightness != 0 {
+            let b = std::mem::take(&mut self.brightness);
+            let pct = b.abs() * STEP_PCT;
+            // Through the shell, like the brightness keys: its indicator shows and automatic
+            // brightness learns from the change.
+            let val = if b > 0 { format!("+{pct}%") } else { format!("{pct}%-") };
+            format!("qs -c caelestia ipc call brightness set '{val}'")
+        } else {
+            return;
+        };
+        self.child = Command::new("sh")
+            .args(["-c", &cmd])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok();
+    }
+
+    fn pending(&self) -> bool {
+        self.volume != 0 || self.brightness != 0 || self.child.is_some()
+    }
+}
+
+fn run_device(path: &PathBuf) {
+    let Ok(mut file) = File::open(path) else { return };
+    let fd = file.as_raw_fd();
+    let (Some(ax), Some(ay)) = (abs_info(fd, ABS_MT_POSITION_X), abs_info(fd, ABS_MT_POSITION_Y)) else {
+        return;
+    };
+    let res_x = if ax.resolution > 0 { ax.resolution as f64 } else { (ax.maximum - ax.minimum) as f64 / 100.0 };
+    let res_y = if ay.resolution > 0 { ay.resolution as f64 } else { (ay.maximum - ay.minimum) as f64 / 70.0 };
+    let edge = (EDGE_MM * res_x) as i32;
+    let start = (START_MM * res_y) as i32;
+    let step = (STEP_MM * res_y) as i32;
+
+    let mut ids = [-1i32; SLOTS];
+    let mut xs = [0i32; SLOTS];
+    let mut ys = [0i32; SLOTS];
+    let mut slot = 0usize;
+    let mut was_lifted = true; // no finger in the last report
+    let mut cancelled = false;
+    let mut slide: Option<Slide> = None;
+    let mut applier = Applier { child: None, volume: 0, brightness: 0 };
+    let mut buf = [0u8; 24 * 64];
+
+    loop {
+        // Block until the touchpad reports; while a level change is still running, wake to send
+        // the steps that came in meanwhile.
+        let timeout = if applier.pending() { 15 } else { -1 };
+        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        // SAFETY: `pfd` is one initialized pollfd whose fd stays open.
+        let ready = unsafe { libc::poll(&mut pfd, 1, timeout) };
+        if ready < 0 {
+            return;
+        }
+        if ready == 0 {
+            applier.flush();
+            continue;
+        }
+        let n = match file.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => n,
+        };
+        for ev in buf[..n - n % 24].chunks_exact(24) {
+            let typ = u16::from_ne_bytes([ev[16], ev[17]]);
+            let code = u16::from_ne_bytes([ev[18], ev[19]]);
+            let value = i32::from_ne_bytes([ev[20], ev[21], ev[22], ev[23]]);
+            match (typ, code) {
+                (EV_ABS, ABS_MT_SLOT) => slot = (value.max(0) as usize).min(SLOTS - 1),
+                (EV_ABS, ABS_MT_TRACKING_ID) => ids[slot] = value,
+                (EV_ABS, ABS_MT_POSITION_X) => xs[slot] = value,
+                (EV_ABS, ABS_MT_POSITION_Y) => ys[slot] = value,
+                (EV_KEY, BTN_LEFT) if value != 0 => cancelled = true,
+                (EV_SYN, SYN_REPORT) => {
+                    let down: Vec<usize> = (0..SLOTS).filter(|&i| ids[i] >= 0).collect();
+                    if down.is_empty() {
+                        slide = None;
+                        cancelled = false;
+                        was_lifted = true;
+                        continue;
+                    }
+                    let landed = std::mem::replace(&mut was_lifted, false);
+                    if down.len() > 1 || cancelled {
+                        // Two fingers (scrolling) or a click: not a slide, until every finger lifts
+                        slide = None;
+                        cancelled = true;
+                        continue;
+                    }
+                    let i = down[0];
+                    let (x, y) = (xs[i], ys[i]);
+                    match slide.as_mut() {
+                        None if landed => {
+                            let e = if x <= ax.minimum + edge {
+                                Some(Edge::Left)
+                            } else if x >= ax.maximum - edge {
+                                Some(Edge::Right)
+                            } else {
+                                None
+                            };
+                            match e {
+                                Some(edge) => {
+                                    slide = Some(Slide { edge, landed: Instant::now(), x0: x, y_anchor: y, active: false })
+                                }
+                                // Landed in the middle: never a slide until lifted
+                                None => cancelled = true,
+                            }
+                        }
+                        None => {}
+                        Some(s) => {
+                            let in_strip = match s.edge {
+                                Edge::Left => x <= ax.minimum + edge + (res_x as i32),
+                                Edge::Right => x >= ax.maximum - edge - (res_x as i32),
+                            };
+                            if !in_strip {
+                                // Moved into the touchpad: libinput moves the pointer now, so stop
+                                slide = None;
+                                cancelled = true;
+                                continue;
+                            }
+                            let dy = s.y_anchor - y; // up = positive
+                            if !s.active {
+                                let dx = (x - s.x0).abs();
+                                if dy.abs() >= start && dy.abs() > 2 * dx {
+                                    if s.landed.elapsed() > START_WITHIN {
+                                        // A resting palm that drifted: ignore this touch
+                                        slide = None;
+                                        cancelled = true;
+                                        continue;
+                                    }
+                                    s.active = true;
+                                    s.y_anchor = y;
+                                }
+                                continue;
+                            }
+                            let steps = dy / step;
+                            if steps != 0 {
+                                s.y_anchor -= steps * step;
+                                match s.edge {
+                                    Edge::Left => applier.volume += steps,
+                                    Edge::Right => applier.brightness += steps,
+                                }
+                                applier.flush();
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `caelestia-devices touchpad-edges`: stays running (caelestia-touchpad-edges.service).
+pub(crate) fn cmd_touchpad_edges() -> i32 {
+    loop {
+        match find_touchpad() {
+            Some(p) => run_device(&p),
+            None => return 0, // no touchpad: nothing to do (the service doesn't restart on success)
+        }
+        // The device went away (suspend, reload): look for it again
+        thread::sleep(Duration::from_secs(2));
+    }
+}
