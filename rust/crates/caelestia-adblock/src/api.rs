@@ -136,10 +136,10 @@ async fn download_filters(state: &SharedState, only_url: Option<&str>) -> Result
         return Ok(());
     }
 
-    let fetched = tokio::task::spawn_blocking(move || -> Result<Vec<(u32, usize, String)>, String> {
+    // A failed source must not prevent the other lists from reaching the running engine.
+    let (fetched, failures) = tokio::task::spawn_blocking(move || {
         let agent = UpstreamPool::filter_fetch_agent(&cfg_snapshot);
-        let mut results = Vec::new();
-        for (id, url) in targets {
+        let fetch = |id: u32, url: String| -> Result<usize, String> {
             let resp = agent
                 .get(&url)
                 .call()
@@ -156,14 +156,24 @@ async fn download_filters(state: &SharedState, only_url: Option<&str>) -> Result
             let path = filter_file_path(&data_dir, id);
             atomic_write(&path, &bytes, 0o600)
                 .map_err(|e| format!("write {}: {e}", path.display()))?;
-            let count = FilterEngine::count_rules_in_file(&path);
-            results.push((id, count, now_rfc3339()));
+            Ok(FilterEngine::count_rules_in_file(&path))
+        };
+        let mut results = Vec::new();
+        let mut failures = Vec::new();
+        for (id, url) in targets {
+            match fetch(id, url) {
+                Ok(count) => results.push((id, count, now_rfc3339())),
+                Err(error) => failures.push(error),
+            }
         }
-        Ok(results)
+        (results, failures)
     })
     .await
-    .map_err(|e| format!("filter task panicked: {e}"))??;
+    .map_err(|e| format!("filter task panicked: {e}"))?;
 
+    if fetched.is_empty() {
+        return Err(failures.join(", "));
+    }
     {
         let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
         for (id, count, ts) in fetched {
@@ -173,7 +183,12 @@ async fn download_filters(state: &SharedState, only_url: Option<&str>) -> Result
             }
         }
     }
-    rebuild_and_save(state)
+    rebuild_and_save(state)?;
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join(", "))
+    }
 }
 
 #[derive(Deserialize)]
