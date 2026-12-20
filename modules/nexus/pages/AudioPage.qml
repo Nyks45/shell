@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
@@ -17,6 +18,9 @@ PageBase {
 
     property real micLevel: 0
     property string micTestState: ""
+    // Listening to a Bluetooth headset's mic switches it to its call profile (mono, low quality)
+    // for everything it plays, so it isn't metered: the person checks it with Test mic
+    readonly property bool btMic: (Audio.source?.name ?? "").startsWith("bluez_")
 
     Component.onCompleted: Audio.openCards()
     Component.onDestruction: Audio.closeCards()
@@ -123,7 +127,7 @@ PageBase {
                         }
 
                         StyledText {
-                            text: root.micTestState === "recording" ? Tr.tr("Recording 3 s…") : root.micTestState === "playing" ? Tr.tr("Playing back…") : Audio.sourceMuted ? Tr.tr("Muted") : `${Math.round(root.micLevel * 100)}%`
+                            text: root.micTestState === "recording" ? Tr.tr("Recording 3 s…") : root.micTestState === "playing" ? Tr.tr("Playing back…") : Audio.sourceMuted ? Tr.tr("Muted") : root.btMic ? Tr.tr("Bluetooth: check with Test mic") : `${Math.round(root.micLevel * 100)}%`
                             color: Colours.palette.m3outline
                             font: Tokens.font.label.small
                         }
@@ -312,7 +316,9 @@ PageBase {
         Process {
             id: micMeterProc
 
-            running: root.visible && !!Audio.source && !Audio.sourceMuted && root.micTestState === ""
+            // Only while the page is in front: a window hidden by the compositor (minimized, kept
+            // alive) still counts as visible to Qt, and the meter kept the mic open behind it
+            running: root.visible && root.Window.active && !root.btMic && !!Audio.source && !Audio.sourceMuted && root.micTestState === ""
             // Stopping it (the page closes) stops parec and python too, not only sh
             command: ["sh", "-c", "trap 'pkill -P $$; exit 0' TERM INT HUP; parec --raw --format=s16le --rate=8000 --channels=1 --property=application.name=caelestia 2>/dev/null | python3 -u -c 'import array, sys\ns = sys.stdin.buffer\nwhile True:\n d = s.read(640)\n if not d: break\n a = array.array(\"h\")\n a.frombytes(d[:len(d) - (len(d) & 1)])\n peak = max((abs(x) for x in a), default=0) / 32768.0\n print(f\"{min(1.0, peak * 2.5):.3f}\", flush=True)' & wait"]
             onRunningChanged: if (!running)
