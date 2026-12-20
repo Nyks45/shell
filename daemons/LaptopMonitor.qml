@@ -160,10 +160,12 @@ Scope {
 
     // --- Brightness: one fade for automatic brightness and dimming -----------
     property real fadeTarget: NaN
+    property bool automaticFade
 
-    function fadeTo(value: real): void {
+    function fadeTo(value: real, automatic = false): void {
         if (!panel)
             return;
+        automaticFade = automatic;
         fadeTarget = Math.max(0.01, Math.min(1, value));
         fade.restart();
     }
@@ -180,11 +182,10 @@ Scope {
                 return;
             }
             const d = root.fadeTarget - p.brightness;
-            if (Math.abs(d) < 0.006) {
+            // The backlight service rounds to whole percentages. Stop when
+            // it cannot apply a smaller step, even across a rounding boundary.
+            if (!p.applyBrightness(p.brightness + Math.sign(d) * Math.min(Math.abs(d), 0.02)) || Math.abs(d) <= 0.02)
                 stop();
-                return;
-            }
-            p.applyBrightness(p.brightness + Math.sign(d) * Math.min(Math.abs(d), 0.02));
         }
     }
 
@@ -192,13 +193,19 @@ Scope {
         function onUserAdjusted(): void {
             root.fadeTarget = NaN;
             fade.stop();
-            // A change while dimmed: the user's level wins, nothing to restore
+            if (Laptop.autoBrightness) {
+                manualHold.restart();
+                if (root.smoothLog >= 0)
+                    Laptop.set("autoBrightnessOffset", Math.max(-0.6, Math.min(0.6, root.panel.brightness - root.curve(root.smoothLog))));
+            }
+            // A change while dimmed: the user's level wins, nothing to restore.
+            if (root.dimOff) {
+                root.dimOff = false;
+                if (!root.screenOff && !root.locked)
+                    root.dpms(true);
+            }
             root.dimmed = false;
             root.dimRestore = NaN;
-            if (Laptop.autoBrightness && root.smoothLog >= 0) {
-                Laptop.set("autoBrightnessOffset", Math.max(-0.6, Math.min(0.6, root.panel.brightness - root.curve(root.smoothLog))));
-                root.lastUserChange = Date.now();
-            }
         }
 
         target: root.panel
@@ -209,8 +216,15 @@ Scope {
     // (~300 lx), bright indoor, daylight
     readonly property var curvePoints: [[0, 0.05], [1, 0.18], [1.5, 0.31], [2, 0.44], [2.7, 0.64], [3.3, 0.85], [4, 1]]
     property real smoothLog: -1
-    property real lastUserChange: 0
-    readonly property bool autoActive: Laptop.autoBrightness && Laptop.alsPath !== "" && panel !== null && !dimmed
+    readonly property bool autoActive: Laptop.autoBrightness && Laptop.alsPath !== "" && panel !== null && !dimmed && !locked && !screenOff
+
+    // A steady ambient reading emits no further lux changes after a manual adjustment.
+    Timer {
+        id: manualHold
+
+        interval: 30000
+        onTriggered: root.autoStep()
+    }
 
     function curve(l: real): real {
         const pts = curvePoints;
@@ -228,11 +242,11 @@ Scope {
         const l = Math.log10(Laptop.lux + 1);
         // quick to brighten, slow to darken (a hand over the sensor, a shadow)
         smoothLog = smoothLog < 0 ? l : smoothLog + (l - smoothLog) * (l > smoothLog ? 0.5 : 0.2);
-        if (!autoActive || locked || Date.now() - lastUserChange < 30000)
+        if (!autoActive || manualHold.running)
             return;
         const target = Math.max(0.02, Math.min(1, curve(smoothLog) + Laptop.autoBrightnessOffset));
         if (Math.abs(target - panel.brightness) >= 0.03)
-            fadeTo(target);
+            fadeTo(target, true);
     }
 
     Connections {
@@ -243,8 +257,12 @@ Scope {
         target: Laptop
     }
 
-    onAutoActiveChanged: if (autoActive)
-        autoStep()
+    onAutoActiveChanged: {
+        if (autoActive)
+            autoStep();
+        else if (automaticFade)
+            fade.stop();
+    }
 
     // --- Presence: debounced (the sensor flickers while it starts) -----------
     property bool here
