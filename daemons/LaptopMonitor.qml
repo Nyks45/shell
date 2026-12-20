@@ -23,7 +23,9 @@ Scope {
     required property Lock lock
 
     readonly property bool onBattery: UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery && UPower.onBattery
-    readonly property bool want60: Laptop.loaded && Laptop.dynamicRefresh && onBattery
+    // Wait for both settings and battery data before overriding a manual display mode.
+    readonly property bool manageRefresh: Laptop.loaded && Laptop.dynamicRefresh && UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery
+    readonly property bool want60: manageRefresh && onBattery
     property bool applied60
 
     // The internal panel's backlight (Brightness service)
@@ -31,7 +33,7 @@ Scope {
     readonly property bool locked: lock.lock.locked
 
     function apply(): void {
-        if (!probe.running)
+        if (manageRefresh && !probe.running)
             probe.running = true;
     }
 
@@ -39,7 +41,8 @@ Scope {
         Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "${on ? "enable" : "disable"}" })` : `dpms ${on ? "on" : "off"}`);
     }
 
-    onWant60Changed: apply()
+    onManageRefreshChanged: apply()
+    onOnBatteryChanged: apply()
 
     // (Hyprland's config language is known a moment after start: Lua or not)
     Timer {
@@ -127,6 +130,8 @@ Scope {
         command: ["hyprctl", "monitors", "all", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (!root.manageRefresh)
+                    return;
                 let mons;
                 try {
                     mons = JSON.parse(text);
@@ -289,6 +294,10 @@ Scope {
         enabled: Laptop.presenceLock || Laptop.presenceAwayOff
         timeout: Math.max(10, Laptop.presenceLockDelay)
         respectInhibitors: true
+        onIsIdleChanged: if (!isIdle && root.awayOff) {
+            root.screenOff = false;
+            root.awayOff = false;
+        }
     }
 
     Timer {
@@ -390,8 +399,9 @@ Scope {
 
     Connections {
         function onDpmsOffChanged(): void {
-            if (ShellState.dpmsOff)
-                root.screenOff = true;
+            root.screenOff = ShellState.dpmsOff;
+            if (!root.screenOff)
+                root.awayOff = false;
         }
 
         target: ShellState

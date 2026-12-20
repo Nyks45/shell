@@ -773,12 +773,18 @@ def main() -> int:
                 timeout = None
                 if pending_start_at is not None:
                     timeout = max(0.0, pending_start_at - time.monotonic())
-                elif stopped_at is not None and consumers == 0 and cv2 is not None:
+                elif stopped_at is not None and consumers == 0 and cv2 is not None and not stdin_buf:
                     left = stopped_at + RELOAD_AFTER_SEC - time.monotonic()
                     if left <= 0:
                         # Same pid, stdin and stdout: the shell sees nothing but the memory go
                         sys.stdout.flush()
-                        os.execv(sys.executable, [sys.executable] + sys.argv)
+                        # The shell may have changed any effect over stdin during the call.
+                        os.execv(sys.executable, [
+                            sys.executable, sys.argv[0], "--device", args.device,
+                            "--models-dir", args.models_dir, "--blur", cfg["blur"],
+                            "--auto-frame", str(int(cfg["auto_frame"])),
+                            "--eye-contact", str(int(cfg["eye_contact"])),
+                        ])
                     timeout = left
                 try:
                     ready, _, _ = select.select(fds, [], [], timeout)
