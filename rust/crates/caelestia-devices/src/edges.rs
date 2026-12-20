@@ -18,6 +18,7 @@ const EV_SYN: u16 = 0x00;
 const EV_KEY: u16 = 0x01;
 const EV_ABS: u16 = 0x03;
 const SYN_REPORT: u16 = 0;
+const SYN_DROPPED: u16 = 3;
 const BTN_LEFT: u16 = 0x110;
 const ABS_MT_SLOT: u16 = 0x2f;
 const ABS_MT_POSITION_X: u16 = 0x35;
@@ -79,10 +80,35 @@ enum Edge {
 
 struct Slide {
     edge: Edge,
+    tracking_id: i32,
     landed: Instant,
     x0: i32,
     y_anchor: i32,
     active: bool,
+}
+
+impl Slide {
+    // None cancels the gesture until lift. Keep any motion beyond the activation
+    // threshold, even when a fast slide arrives in a single report.
+    fn advance(&mut self, id: i32, x: i32, y: i32, start: i32, step: i32) -> Option<i32> {
+        if id != self.tracking_id {
+            return None;
+        }
+        if !self.active {
+            if self.landed.elapsed() > START_WITHIN {
+                return None;
+            }
+            let dy = self.y_anchor - y;
+            if dy.abs() < start || dy.abs() <= 2 * (x - self.x0).abs() {
+                return Some(0);
+            }
+            self.active = true;
+            self.y_anchor -= dy.signum() * start;
+        }
+        let steps = (self.y_anchor - y) / step;
+        self.y_anchor -= steps * step;
+        Some(steps)
+    }
 }
 
 /// Runs one level command at a time; steps that arrive meanwhile are added up and sent next.
@@ -197,6 +223,9 @@ fn run_device(path: &PathBuf) {
     let start = (START_MM * res_y) as i32;
     let step = (STEP_MM * res_y) as i32;
 
+    if edge <= 0 || start <= 0 || step <= 0 {
+        return;
+    }
     let mut ids = [-1i32; SLOTS];
     let mut xs = [0i32; SLOTS];
     let mut ys = [0i32; SLOTS];
@@ -236,6 +265,11 @@ fn run_device(path: &PathBuf) {
                 (EV_ABS, ABS_MT_POSITION_X) => xs[slot] = value,
                 (EV_ABS, ABS_MT_POSITION_Y) => ys[slot] = value,
                 (EV_KEY, BTN_LEFT) if value != 0 => cancelled = true,
+                // Reopen after an overrun. Slot identities and positions may be stale.
+                (EV_SYN, SYN_DROPPED) => {
+                    hold.set(false);
+                    return;
+                }
                 (EV_SYN, SYN_REPORT) => {
                     'report: {
                         let down: Vec<usize> = (0..SLOTS).filter(|&i| ids[i] >= 0).collect();
@@ -265,7 +299,14 @@ fn run_device(path: &PathBuf) {
                                 };
                                 match e {
                                     Some(edge) => {
-                                        slide = Some(Slide { edge, landed: Instant::now(), x0: x, y_anchor: y, active: false })
+                                        slide = Some(Slide {
+                                            edge,
+                                            tracking_id: ids[i],
+                                            landed: Instant::now(),
+                                            x0: x,
+                                            y_anchor: y,
+                                            active: false,
+                                        })
                                     }
                                     // Landed in the middle: never a slide until lifted
                                     None => cancelled = true,
@@ -283,24 +324,12 @@ fn run_device(path: &PathBuf) {
                                     cancelled = true;
                                     break 'report;
                                 }
-                                let dy = s.y_anchor - y; // up = positive
-                                if !s.active {
-                                    let dx = (x - s.x0).abs();
-                                    if dy.abs() >= start && dy.abs() > 2 * dx {
-                                        if s.landed.elapsed() > START_WITHIN {
-                                            // A resting palm that drifted: ignore this touch
-                                            slide = None;
-                                            cancelled = true;
-                                            break 'report;
-                                        }
-                                        s.active = true;
-                                        s.y_anchor = y;
-                                    }
+                                let Some(steps) = s.advance(ids[i], x, y, start, step) else {
+                                    slide = None;
+                                    cancelled = true;
                                     break 'report;
-                                }
-                                let steps = dy / step;
+                                };
                                 if steps != 0 {
-                                    s.y_anchor -= steps * step;
                                     match s.edge {
                                         Edge::Left => applier.volume += steps,
                                         Edge::Right => applier.brightness += steps,
@@ -328,5 +357,52 @@ pub(crate) fn cmd_touchpad_edges() -> i32 {
         }
         // The device went away (suspend, reload): look for it again
         thread::sleep(Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slide() -> Slide {
+        Slide {
+            edge: Edge::Left,
+            tracking_id: 1,
+            landed: Instant::now(),
+            x0: 40,
+            y_anchor: 500,
+            active: false,
+        }
+    }
+
+    #[test]
+    fn travel_is_independent_of_report_rate() {
+        for direction in [-1, 1] {
+            for chunk in [1, 5, 25, 50, 150] {
+                let mut s = slide();
+                let steps: i32 = (1..=150 / chunk)
+                    .map(|i| s.advance(1, 40, 500 - direction * chunk * i, 30, 25).unwrap())
+                    .sum();
+                assert_eq!(steps, 4 * direction);
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_remainder_and_allows_reversal() {
+        let mut s = slide();
+        assert_eq!(s.advance(1, 40, 446, 30, 25), Some(0));
+        assert_eq!(s.advance(1, 40, 445, 30, 25), Some(1));
+        assert_eq!(s.advance(1, 40, 470, 30, 25), Some(-1));
+        assert_eq!(s.advance(2, 40, 350, 30, 25), None);
+    }
+
+    #[test]
+    fn horizontal_or_late_motion_does_not_activate() {
+        let mut s = slide();
+        assert_eq!(s.advance(1, 70, 440, 30, 25), Some(0));
+        assert!(!s.active);
+        s.landed -= START_WITHIN + Duration::from_millis(1);
+        assert_eq!(s.advance(1, 40, 350, 30, 25), None);
     }
 }
