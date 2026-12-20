@@ -51,6 +51,8 @@ VIDIOC_S_FMT = 0xC0D05605  # _IOWR('V', 5, struct v4l2_format [208 bytes])
 # inotify constants
 IN_NONBLOCK = 0x00000800
 IN_CLOEXEC = 0x00080000
+IN_ATTRIB = 0x00000004
+IN_MOVE_SELF = 0x00000800
 IN_OPEN = 0x00000020
 IN_CLOSE_WRITE = 0x00000008
 IN_CLOSE_NOWRITE = 0x00000010
@@ -180,7 +182,7 @@ def create_inotify_watch(path: str) -> Tuple[int, int]:
     if ifd < 0:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
-    wd = libc.inotify_add_watch(ifd, path.encode("utf-8"), IN_OPEN | IN_CLOSE_NOWRITE | IN_CLOSE_WRITE)
+    wd = libc.inotify_add_watch(ifd, path.encode("utf-8"), IN_OPEN | IN_CLOSE_NOWRITE | IN_CLOSE_WRITE | IN_ATTRIB | IN_MOVE_SELF)
     if wd < 0:
         err = ctypes.get_errno()
         os.close(ifd)
@@ -648,6 +650,14 @@ def run_self_test(engine: StudioEffectsEngine) -> int:
     yuyv = bgr_to_yuyv(processed)
     print(f"full pipeline + YUYV ({len(yuyv)} bytes): {(time.perf_counter() - tf) * 1000.0:.2f} ms")
     print(f"primary_device={engine.primary_device()}")
+    missing = [name for name, model in (
+        ("selfie_segmentation.onnx", engine._seg),
+        ("face_detection_yunet.onnx", engine._yunet),
+        ("face_landmarks.onnx", engine._mesh),
+    ) if model is None]
+    if missing:
+        print("SELF-TEST INCOMPLETE: missing models: " + ", ".join(missing), file=sys.stderr)
+        return 1
     print("SELF-TEST OK")
     return 0
 
@@ -704,6 +714,13 @@ def main() -> int:
         return 1
 
     ifd, _ = create_inotify_watch(args.device)
+
+    def device_present() -> bool:
+        # An open descriptor survives unlink. Do not wait forever on the old inode.
+        try:
+            return os.path.samestat(os.stat(args.device), os.fstat(v4l2_fd))
+        except OSError:
+            return False
     watch_stdin = not sys.stdin.isatty()
     stdin_fd = sys.stdin.fileno() if watch_stdin else -1
     if watch_stdin:
@@ -764,10 +781,14 @@ def main() -> int:
 
     emit_status({"available": True, "streaming": False, "device": "NPU", "fps": 0.0, "error": ""})
 
+    # Python retries select after a returning signal handler. Wake the idle
+    # wait on termination without adding a periodic timeout.
+    wake_r, wake_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    previous_wakeup = signal.set_wakeup_fd(wake_w, warn_on_full_buffer=False)
     try:
         while _running:
             if cap is None:
-                fds = [ifd]
+                fds = [ifd, wake_r]
                 if watch_stdin:
                     fds.append(stdin_fd)
                 timeout = None
@@ -790,10 +811,20 @@ def main() -> int:
                     ready, _, _ = select.select(fds, [], [], timeout)
                 except (OSError, ValueError):
                     break
+                if wake_r in ready:
+                    if not _running:
+                        break
+                    try:
+                        os.read(wake_r, 4096)
+                    except BlockingIOError:
+                        pass
                 if watch_stdin and stdin_fd in ready:
                     if not read_stdin():
                         break
                 if ifd in ready:
+                    if not device_present():
+                        emit_status({"available": False, "streaming": False, "error": "Virtual camera removed"})
+                        return 1
                     consumers = max(0, consumers + read_inotify_delta(ifd))
                     if consumers > 0 and pending_start_at is None:
                         pending_start_at = time.monotonic() + DEBOUNCE_SEC
@@ -855,6 +886,9 @@ def main() -> int:
                 if not read_stdin():
                     break
             if ifd in ready:
+                if not device_present():
+                    emit_status({"available": False, "streaming": False, "error": "Virtual camera removed"})
+                    return 1
                 consumers = max(0, consumers + read_inotify_delta(ifd))
                 if consumers == 0:
                     stop_stream()
@@ -892,6 +926,9 @@ def main() -> int:
                     "error": "",
                 })
     finally:
+        signal.set_wakeup_fd(previous_wakeup)
+        os.close(wake_r)
+        os.close(wake_w)
         if cap is not None:
             cap.release()
         os.close(ifd)
