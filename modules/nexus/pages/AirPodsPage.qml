@@ -50,15 +50,18 @@ PageBase {
         return Tr.tr("Out of your ears");
     }
 
+    function canRemoveCycleBit(bit: int): bool {
+        // Only count modes offered by the current settings. Off can remain
+        // in the stored mask after the user disables it.
+        const remaining = AirPods.value(dev, ids.listeningModeCycle, 0x0E) & (offAllowed ? 0x0F : 0x0E) & ~bit;
+        return (remaining & (remaining - 1)) !== 0;
+    }
+
     function setCycleBit(bit: int, on: bool): void {
+        if (!on && !canRemoveCycleBit(bit))
+            return;
         const cur = AirPods.value(dev, ids.listeningModeCycle, 0x0E);
-        const next = on ? (cur | bit) : (cur & ~bit);
-        // At least two modes to switch between
-        let n = 0;
-        for (let b = next; b; b >>= 1)
-            n += b & 1;
-        if (n >= 2)
-            AirPods.set(dev, ids.listeningModeCycle, [next]);
+        AirPods.set(dev, ids.listeningModeCycle, [on ? (cur | bit) : (cur & ~bit)]);
     }
 
     title: dev ? (dev.info?.name ?? dev.name ?? "AirPods") : "AirPods"
@@ -397,6 +400,7 @@ PageBase {
 
                 text: modelData.name
                 checked: (AirPods.value(root.dev, root.ids.listeningModeCycle, 0x0E) & modelData.bit) !== 0
+                disabled: checked && !root.canRemoveCycleBit(modelData.bit)
                 onToggled: root.setCycleBit(modelData.bit, checked)
             }
         }

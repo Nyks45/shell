@@ -88,7 +88,8 @@ Singleton {
     }
 
     function send(msg: var): void {
-        if (!sock.connected)
+        // An unaddressed command lets the daemon choose another pair.
+        if (!sock.connected || !msg.address || !deviceFor(msg.address)?.connected)
             return;
         sock.write(JSON.stringify(msg) + "\n");
         sock.flush();
