@@ -18,39 +18,46 @@ Singleton {
     // video is exactly what needs it)
     readonly property bool resting: enabled && idle.isIdle
     // How far the bright parts have faded: 0 .. Laptop.oledStaticStrength, slow going, quick back
-    property real level: resting ? Laptop.oledStaticStrength : 0
+    readonly property real targetLevel: resting ? Laptop.oledStaticStrength : 0
+    property real level: 0
     // Where they sit now (logical px)
-    property point shift: Qt.point(0, 0)
+    readonly property point shift: enabled ? spots[spot] : Qt.point(0, 0)
 
     // A slow loop through the spots around the centre, two px at most
     readonly property list<point> spots: [Qt.point(0, 0), Qt.point(1, 0), Qt.point(1, 1), Qt.point(0, 1), Qt.point(-1, 1), Qt.point(-1, 0), Qt.point(-1, -1), Qt.point(0, -1), Qt.point(1, -1), Qt.point(2, 0), Qt.point(0, 2), Qt.point(-2, 0), Qt.point(0, -2)]
     property int spot: 0
 
-    Behavior on level {
-        NumberAnimation {
-            duration: root.resting ? 3000 : 180
-            easing.type: root.resting ? Easing.InOutSine : Easing.OutCubic
-        }
+    NumberAnimation {
+        id: fade
+        target: root
+        property: "level"
+    }
+
+    // Set timing before starting. A Behavior can start with the previous rest duration on wake.
+    onTargetLevelChanged: {
+        fade.stop();
+        fade.duration = targetLevel > 0 ? 3000 : 180;
+        fade.easing.type = targetLevel > 0 ? Easing.InOutSine : Easing.OutCubic;
+        fade.to = targetLevel;
+        fade.start();
+        Qt.callLater(tellBars);
     }
 
     onRestingChanged: {
         console.info(`oled-care: ${resting ? "rest" : "wake"} (dim ${Laptop.oledStaticStrength}, after ${Laptop.oledStaticDelay} s)`);
-        // Moved as they wake, while the eye follows the hand: never a visible jump on a still screen
-        if (!resting) {
+        if (!resting && enabled)
             spot = (spot + 1) % spots.length;
-            shift = spots[spot];
-        }
-        tellBars();
     }
     onEnabledChanged: if (!enabled) {
-        shift = Qt.point(0, 0);
-        tellBars();
+        spot = 0;
+        Qt.callLater(tellBars);
     }
 
-    // hyprflow fades and moves its title bars' icons and titles the same way
+    // Reconcile a previous shell's rest state on startup, even when care is disabled.
+    Component.onCompleted: Qt.callLater(tellBars)
+
     function tellBars(): void {
-        const dim = resting ? Laptop.oledStaticStrength : 0;
-        Hypr.extras.message(`hyprflow-bars rest ${dim.toFixed(2)} ${shift.x} ${shift.y}`);
+        Hypr.extras.message(`hyprflow-bars rest ${targetLevel.toFixed(2)} ${shift.x} ${shift.y}`);
     }
 
     IdleMonitor {
