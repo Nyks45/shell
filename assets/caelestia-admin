@@ -187,6 +187,27 @@ def _battery_threshold_paths():
     return paths
 
 
+BATTERY_RULE = "/etc/udev/rules.d/90-caelestia-battery-limit.rules"
+BATTERY_OVERRIDE = "/run/caelestia-battery-oneshot"
+
+
+def _battery_rule(pct):
+    return (
+        "# Managed by Caelestia Settings > Power & sleep (ASUS / Linux Battery Care)\n"
+        # Only when it differs: the write (ASUS WMI, ~1 s in ACPI) makes the battery send a change
+        # event, which matched again and wrote again, once a second for ever
+        f'ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", TEST!="{BATTERY_OVERRIDE}", ATTR{{charge_control_end_threshold}}!="{pct}", ATTR{{charge_control_end_threshold}}="{pct}"\n'
+    )
+
+
+def _clear_battery_override():
+    if not DRY:
+        try:
+            os.unlink(BATTERY_OVERRIDE)
+        except FileNotFoundError:
+            pass
+
+
 def act_battery_limit(args):
     """battery-limit PCT: set persistent battery charge limit (60, 80, or 100)."""
     need(args, 1, "battery-limit 60|80|100")
@@ -196,18 +217,27 @@ def act_battery_limit(args):
     paths = _battery_threshold_paths()
     if not paths and not DRY:
         raise Refused("no battery charge_control_end_threshold interface found")
-    for p in paths:
-        print(f"$ write {p} = {pct}", flush=True)
-        if not DRY:
-            with open(p, "w") as f:
-                f.write(f"{pct}\n")
-    rule = (
-        "# Managed by Caelestia Settings > Power & sleep (ASUS / Linux Battery Care)\n"
-        # Only when it differs: the write (ASUS WMI, ~1 s in ACPI) makes the battery send a change
-        # event, which matched again and wrote again, once a second for ever
-        f'ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", ATTR{{charge_control_end_threshold}}!="{pct}", ATTR{{charge_control_end_threshold}}="{pct}"\n'
-    )
-    write_file("/etc/udev/rules.d/90-caelestia-battery-limit.rules", rule)
+    previous = None
+    if os.path.isfile(BATTERY_RULE):
+        with open(BATTERY_RULE) as f:
+            previous = f.read()
+    # Activate the new rule before the write generates a battery change event.
+    write_file(BATTERY_RULE, _battery_rule(pct))
+    try:
+        run("udevadm", "control", "--reload")
+        for p in paths:
+            print(f"$ write {p} = {pct}", flush=True)
+            if not DRY:
+                with open(p, "w") as f:
+                    f.write(f"{pct}\n")
+        _clear_battery_override()
+    except (OSError, SystemExit):
+        if previous is not None:
+            write_file(BATTERY_RULE, previous)
+        elif not DRY:
+            os.unlink(BATTERY_RULE)
+        run("udevadm", "control", "--reload", check=False)
+        raise
     if shutil.which("asusctl"):
         run("asusctl", "battery", "limit", pct, check=False)
 
@@ -215,6 +245,27 @@ def act_battery_limit(args):
 def act_battery_oneshot(args):
     """battery-oneshot: allow a one-time 100% charge without changing the saved limit."""
     need(args, 0, "battery-oneshot")
+    # Upgrade our previous rule before the first write. Its change handler
+    # would immediately undo both asusctl and direct sysfs requests.
+    if os.path.isfile(BATTERY_RULE):
+        with open(BATTERY_RULE) as f:
+            saved = f.read()
+        for pct in BATTERY_LIMITS:
+            rule = _battery_rule(pct)
+            if saved == rule.replace(f'TEST!="{BATTERY_OVERRIDE}", ', ''):
+                write_file(BATTERY_RULE, rule)
+                break
+        run("udevadm", "control", "--reload")
+
+    write_file(BATTERY_OVERRIDE, "100\n")
+    try:
+        _charge_once()
+    except (OSError, Refused, SystemExit):
+        _clear_battery_override()
+        raise
+
+
+def _charge_once():
     if shutil.which("asusctl"):
         proc = subprocess.run(["asusctl", "battery", "oneshot"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if not DRY else None
         if DRY:

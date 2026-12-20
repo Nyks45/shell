@@ -62,6 +62,21 @@ Scope {
         target: LiveWallpaper
     }
 
+    readonly property bool criticalBattery: {
+        const battery = UPower.displayDevice;
+        return UPower.onBattery && battery.ready && battery.isPresent && battery.isLaptopBattery
+            && battery.percentage >= 0 && battery.percentage * 100 <= GlobalConfig.general.battery.criticalLevel;
+    }
+
+    onCriticalBatteryChanged: {
+        if (!criticalBattery) {
+            hibernateTimer.stop();
+            return;
+        }
+        Toaster.toast(Tr.tr("Hibernating in 5 seconds"), Tr.tr("Hibernating to prevent data loss"), "battery_android_alert", Toast.Error);
+        hibernateTimer.start();
+    }
+
     function handleBatteryWarnings(): void {
         const p = UPower.displayDevice.percentage * 100;
 
@@ -77,11 +92,6 @@ Scope {
                     break;
                 }
             }
-        }
-
-        if (!hibernateTimer.running && p <= GlobalConfig.general.battery.criticalLevel) {
-            Toaster.toast(Tr.tr("Hibernating in 5 seconds"), Tr.tr("Hibernating to prevent data loss"), "battery_android_alert", Toast.Error);
-            hibernateTimer.start();
         }
 
         root.lastPercentage = p;
@@ -130,6 +140,9 @@ Scope {
         id: hibernateTimer
 
         interval: 5000
-        onTriggered: SessionManager.hibernate()
+        onTriggered: {
+            if (root.criticalBattery)
+                SessionManager.hibernate();
+        }
     }
 }
