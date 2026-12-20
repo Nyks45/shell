@@ -23,6 +23,8 @@ Singleton {
     property bool connectPending: false
     // On-demand providers (see Adapter.onDemand): connect attempts left while the service starts
     property int onDemandRetries: 0
+    // An old callback must stay cancelled even after switching away and back.
+    property int providerGeneration: 0
     property bool disconnectPending: false
     readonly property bool connecting: connectProc.running || connectPending
     readonly property bool disconnecting: disconnectProc.running || disconnectPending
@@ -307,6 +309,7 @@ Singleton {
     // Start or stop an on-demand provider's service (polkit lets the seat user do it without a
     // password: assets/polkit/50-caelestia-vpn-on-demand.rules).
     function onDemandService(verb: string): void {
+        svcProc.generation = providerGeneration;
         svcProc.verb = verb;
         svcProc.exec(["systemctl", verb, `${active.service}.service`]);
     }
@@ -718,6 +721,9 @@ Singleton {
     onProvidersChanged: root.ensureSelection()
 
     onSelectedProviderChanged: {
+        root.providerGeneration++;
+        onDemandConnectTimer.stop();
+        root.onDemandRetries = 0;
         status = {
             connected: false,
             state: "disconnected",
@@ -1005,19 +1011,22 @@ Singleton {
     Process {
         id: connectProc
 
+        property int generation: -1
+
         property string outText: ""
         property string errText: ""
         property int exitCode: -1
 
         onRunningChanged: {
             if (running) {
+                generation = root.providerGeneration;
                 root.connectExited = false;
                 errText = "";
                 outText = "";
                 return;
             }
 
-            if (!root.connectExited) {
+            if (!root.connectExited && generation === root.providerGeneration) {
                 console.warn(lc, `Failed to start connect command '${command.join(" ")}'`);
                 root.refreshAvailability();
                 root.reportConnectFailure(Tr.tr("Could not start %1. Is it installed?").arg(root.active.displayName), root.active.cliBin ? "missing-cli" : "error");
@@ -1026,10 +1035,13 @@ Singleton {
 
         onExited: code => {
             root.connectExited = true;
+            const attempt = generation;
             exitCode = code;
 
             // Deferred so SplitParser delivers trailing lines on stdout/stderr before settling.
             Qt.callLater(() => {
+                if (attempt !== root.providerGeneration)
+                    return;
                 const combined = `${outText}\n${errText}`.trim();
                 const hint = root.active.connectHint ? root.active.connectHint(combined) : "";
                 if (hint && root.onDemandRetries > 0 && (combined.includes("daemon") || combined.includes("Unable to connect to the CloudflareWARP"))) {
@@ -1259,10 +1271,11 @@ Singleton {
         id: svcProc
 
         property string verb
+        property int generation: -1
 
         onExited: code => {
             root.refreshAvailability();
-            if (verb !== "start")
+            if (verb !== "start" || generation !== root.providerGeneration)
                 return;
             if (code !== 0) {
                 root.reportConnectFailure(Tr.tr("Could not start %1").arg(root.active.displayName));
@@ -1278,6 +1291,8 @@ Singleton {
 
         interval: 500
         onTriggered: {
+            if (!root.active.onDemand || root.connected || connectProc.running)
+                return;
             connectProc.errText = "";
             connectProc.outText = "";
             connectProc.exec(root.active.connectCmd);
