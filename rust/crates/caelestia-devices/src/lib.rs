@@ -161,7 +161,7 @@ fn cmd_keep() -> i32 {
         let timeout_ms = match retry_at {
             Some(at) => {
                 let rem = at.saturating_duration_since(Instant::now());
-                rem.as_millis().min(i32::MAX as u128) as i32
+                rem.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32
             }
             None => -1,
         };
@@ -178,7 +178,17 @@ fn cmd_keep() -> i32 {
                 let _ = mon.wait();
                 return 1;
             }
-            if buf[..n].windows(5).any(|w| w == b" add ") {
+            // Laptop battery changes share the power_supply monitor. Only skip
+            // complete unrelated reports, and never skip an outstanding retry.
+            let events = String::from_utf8_lossy(&buf[..n]);
+            if events.ends_with('\n')
+                && !events.contains("(hidraw)")
+                && !events.contains("hidpp_battery_")
+                && retry_at.is_none_or(|at| Instant::now() < at)
+            {
+                continue;
+            }
+            if events.contains(" add ") {
                 // A receiver plugged in: its mouse comes online a moment later
                 thread::sleep(Duration::from_secs(2));
                 seen.clear();
