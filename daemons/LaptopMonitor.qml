@@ -467,10 +467,41 @@ Scope {
     property bool awayOff
     readonly property bool shouldScreenOff: Laptop.presenceAwayOff && !Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !screenOff && !locked
 
-    onShouldScreenOffChanged: if (shouldScreenOff) {
+    // (not from inside its own binding)
+    onShouldScreenOffChanged: if (shouldScreenOff)
+        Qt.callLater(turnOffAway)
+
+    function turnOffAway(): void {
+        if (!shouldScreenOff)
+            return;
         dpms(false);
         screenOff = true;
         awayOff = true;
+    }
+
+    // Off because an app asked (Arcadia's sleep timer): any input turns it on again, a touch too
+    property bool askedOff
+
+    IdleMonitor {
+        enabled: root.askedOff
+        timeout: 1
+        respectInhibitors: false
+        onIsIdleChanged: if (isIdle) {
+            root.dpms(false);
+        } else if (root.askedOff) {
+            root.askedOff = false;
+            root.dpms(true);
+        }
+    }
+
+    IpcHandler {
+        // Off as soon as nothing has been touched for a second
+        function off(): string {
+            root.askedOff = true;
+            return "ok";
+        }
+
+        target: "screen"
     }
 
     readonly property bool shouldLock: Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !locked
