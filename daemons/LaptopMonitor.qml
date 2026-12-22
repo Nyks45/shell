@@ -255,7 +255,7 @@ Scope {
             if (root.dimmed) {
                 root.dimRestore *= BatterySaver.active ? BatterySaver.brightness : 1 / 0.8;
             } else if (root.autoActive && root.smoothLog >= 0) {
-                root.autoStep();
+                root.autoStep(true);
             } else if (BatterySaver.active) {
                 root.saverRestore = root.panel.brightness;
                 root.fadeTo(Math.max(0.02, root.panel.brightness * BatterySaver.brightness));
@@ -293,7 +293,8 @@ Scope {
         return pts[pts.length - 1][1];
     }
 
-    function autoStep(): void {
+    // now: also for a change too small to follow by itself
+    function autoStep(now = false): void {
         if (!Laptop.autoBrightness || Laptop.lux < 0)
             return;
         const l = Math.log10(Laptop.lux + 1);
@@ -302,7 +303,7 @@ Scope {
         if (!autoActive || manualHold.running)
             return;
         const target = Math.max(0.02, Math.min(1, curve(smoothLog) + Laptop.autoBrightnessOffset) * BatterySaver.brightness);
-        if (Math.abs(target - panel.brightness) >= 0.03)
+        if (now || Math.abs(target - panel.brightness) >= 0.03)
             fadeTo(target, true);
     }
 
@@ -381,6 +382,27 @@ Scope {
                 lookAwayDebounce.interval = Math.max(1, Laptop.presenceDimDelay - early) * 1000;
                 lookAwayDebounce.restart();
             }
+        }
+
+        target: Laptop
+    }
+
+    // The sensor switched off (battery saver, its settings): nobody can say you're away then, so what
+    // it said last doesn't count. A screen that went off because you left stays off until you're back.
+    function assumeHere(): void {
+        if (Laptop.presenceWanted || screenOff)
+            return;
+        awayDebounce.stop();
+        lookAwayDebounce.stop();
+        here = true;
+        facing = true;
+    }
+
+    onScreenOffChanged: assumeHere()
+
+    Connections {
+        function onPresenceWantedChanged(): void {
+            root.assumeHere();
         }
 
         target: Laptop
