@@ -460,11 +460,13 @@ Item {
             }
         }
 
-        // Connected AirPods: the buds (one number when they match) and the case
+        // Connected AirPods: the buds (one number when they match) and the case. Not connected but
+        // near with the case open: the same, faded
         StatusBubble {
             id: pods
 
-            readonly property var dev: AirPods.device
+            readonly property bool near: !AirPods.device
+            readonly property var dev: AirPods.device ?? (AirPods.near?.inUse ? null : AirPods.near)
             readonly property var podL: dev?.battery?.left ?? null
             readonly property var podR: dev?.battery?.right ?? null
             readonly property var podCase: dev?.battery?.case ?? null
@@ -499,6 +501,7 @@ Item {
                 id: podsRow
 
                 anchors.centerIn: parent
+                opacity: pods.near ? 0.6 : 1
                 spacing: 3
 
                 MaterialIcon {

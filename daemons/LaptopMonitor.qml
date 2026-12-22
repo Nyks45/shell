@@ -44,6 +44,13 @@ Scope {
     onManageRefreshChanged: apply()
     onOnBatteryChanged: apply()
 
+    Timer {
+        id: reapply
+
+        interval: 300
+        onTriggered: root.apply()
+    }
+
     // (Hyprland's config language is known a moment after start: Lua or not)
     Timer {
         running: true
@@ -54,6 +61,11 @@ Scope {
     Connections {
         function onUsingLuaChanged(): void {
             root.apply();
+        }
+
+        // A reload brings the saved mode back
+        function onConfigReloaded(): void {
+            reapply.restart();
         }
 
         target: Hypr
@@ -85,10 +97,17 @@ Scope {
     }
 
     // --- Windows Studio Effects parity (Intel NPU virtual camera) -------------
+    // It ended by itself (the virtual camera went away): try again a little later
+    Timer {
+        id: studioPause
+
+        interval: 15000
+    }
+
     Process {
         id: studioEffectsProc
 
-        running: Laptop.loaded && Laptop.studioEffects && (!Laptop.cameraPresent || Laptop.cameraEnabled) && !root.locked
+        running: !studioPause.running && Laptop.loaded && Laptop.studioEffects && (!Laptop.cameraPresent || Laptop.cameraEnabled) && !root.locked
         stdinEnabled: true
         command: [
             `${Paths.libdir}/caelestia-studio-effects`,
@@ -104,6 +123,8 @@ Scope {
                 } catch (e) {
                     return;
                 }
+                if (r.available === true)
+                    studioPause.interval = 15000;
                 if (typeof r.streaming === "boolean")
                     Laptop.studioEffectsStreaming = r.streaming;
                 if (typeof r.device === "string")
@@ -113,6 +134,12 @@ Scope {
                 if (typeof r.error === "string")
                     Laptop.studioEffectsError = r.error;
             }
+        }
+        onExited: code => {
+            if (code === 0 || code === 15)
+                return;
+            studioPause.interval = Math.min(studioPause.interval * 2, 300000);
+            studioPause.restart();
         }
         onRunningChanged: {
             Laptop.studioEffectsRunning = running;
@@ -151,7 +178,12 @@ Scope {
                     root.applied60 = root.want60;
                     return;
                 }
-                const rule = `{ output = "${m.name}", mode = "${m.width}x${m.height}@${target}", position = "${m.x}x${m.y}", scale = ${m.scale}, transform = ${m.transform} }`;
+                const rule = HyprSettings.liveMonitorRule(m, {
+                    mode: `${m.width}x${m.height}@${target}`,
+                    position: `${m.x}x${m.y}`,
+                    scale: m.scale,
+                    transform: m.transform
+                });
                 Hypr.dispatch(Hypr.usingLua ? `function() hl.monitor(${rule}) end` : `keyword monitor ${m.name},${m.width}x${m.height}@${target},${m.x}x${m.y},${m.scale}`);
                 root.applied60 = root.want60;
             }

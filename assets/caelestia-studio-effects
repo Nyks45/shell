@@ -210,6 +210,29 @@ def read_inotify_delta(ifd: int) -> int:
     return delta
 
 
+def current_users(path: str) -> int:
+    """Open handles of programs already streaming from the device (their buffers are mapped):
+    inotify only tells about later ones, and this restarts in the middle of a call when the
+    camera or the lock screen goes off and on."""
+    target = os.path.realpath(path)
+    users = 0
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        if int(pid) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{pid}/maps") as f:
+                if not any(line.rstrip().endswith(target) for line in f):
+                    continue
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    users += os.readlink(f"/proc/{pid}/fd/{fd}") == target
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return users
+
+
 def sigmoid(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-np.clip(x, -20.0, 20.0)))
 
@@ -728,8 +751,8 @@ def main() -> int:
         fcntl.fcntl(stdin_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
     stdin_buf = b""
 
-    consumers = 0
-    pending_start_at: Optional[float] = None
+    consumers = current_users(args.device)
+    pending_start_at: Optional[float] = time.monotonic() + DEBOUNCE_SEC if consumers else None
     cap: Optional[cv2.VideoCapture] = None
     fps_ema = 0.0
     last_frame_t = 0.0

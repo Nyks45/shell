@@ -548,14 +548,13 @@ Singleton {
                 callback: callback,
                 retryCount: retries
             };
-            connectionCheckTimer.start();
+            connectionCheckTimer.restart();
             immediateCheckTimer.checkCount = 0;
             immediateCheckTimer.start();
         }
 
         if (password && password.length > 0 && hasBssid) {
-            const bssidUpper = bssid.toUpperCase();
-            createConnectionWithPassword(ssid, bssidUpper, password, callback);
+            connectWithNewPassword(ssid, password, callback);
             return;
         }
 
@@ -575,36 +574,57 @@ Singleton {
                 delayCall(1000, () => {
                     connectWireless(ssid, password, bssid, callback, retries + 1);
                 });
-            } else if (!result.success && root.pendingConnection) {} else if (result.success && callback) {} else if (!result.success && !root.pendingConnection) {
+            } else if (!result.success && root.pendingConnection) {
+                // nmcli gave up: say so now
+                const pending = root.pendingConnection;
+                root.pendingConnection = null;
+                connectionCheckTimer.stop();
+                immediateCheckTimer.stop();
+                immediateCheckTimer.checkCount = 0;
+                root.connectionFailed(pending.ssid);
+                if (pending.callback)
+                    pending.callback(result);
+            } else if (result.success && callback) {} else if (!result.success && !root.pendingConnection) {
                 if (callback)
                     callback(result);
             }
         });
     }
 
-    function createConnectionWithPassword(ssid: string, bssidUpper: string, password: string, callback: var): void {
-        checkAndDeleteConnection(ssid, () => {
-            const cmd = [root.nmcliCommandConnection, "add", root.connectionParamType, root.deviceTypeWifi, root.connectionParamConName, ssid, root.connectionParamIfname, "*", root.connectionParamSsid, ssid, root.connectionParamBssid, bssidUpper, root.securityKeyMgmt, root.keyMgmtWpaPsk, root.securityPsk, password];
-
-            executeCommand(cmd, result => {
+    // Connects with a password just typed. nmcli makes the profile, so its security type is the
+    // network's own (WPA2 or WPA3) and it isn't tied to one access point: moving about the
+    // house switches to the strongest one.
+    function connectWithNewPassword(ssid: string, password: string, callback: var): void {
+        const finish = result => {
+            if (root.pendingConnection?.ssid === ssid) {
+                root.pendingConnection = null;
+                connectionCheckTimer.stop();
+                immediateCheckTimer.stop();
+                immediateCheckTimer.checkCount = 0;
+            }
+            loadSavedConnections(() => {});
+            if (!result.success)
+                root.connectionFailed(ssid);
+            if (callback)
+                callback(result);
+        };
+        executeCommand([root.nmcliCommandConnection, "show", ssid], existing => {
+            if (existing.success) {
+                executeCommand([root.nmcliCommandConnection, "modify", ssid, "802-11-wireless-security.psk-flags", "0", root.securityPsk, password], changed => {
+                    if (changed.success)
+                        activateConnection(ssid, finish);
+                    else
+                        finish(changed);
+                });
+                return;
+            }
+            executeCommand([root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid, root.connectionParamPassword, password], result => {
                 if (result.success) {
-                    loadSavedConnections(() => {});
-                    activateConnection(ssid, callback);
-                } else {
-                    const hasDuplicateWarning = result.error && (result.error.includes("another connection with the name") || result.error.includes("Reference the connection by its uuid"));
-
-                    if (hasDuplicateWarning || (result.exitCode > 0 && result.exitCode < 10)) {
-                        loadSavedConnections(() => {});
-                        activateConnection(ssid, callback);
-                    } else {
-                        console.warn(lc, "Connection profile creation failed, trying fallback...");
-                        let fallbackCmd = [root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid, root.connectionParamPassword, password];
-                        executeCommand(fallbackCmd, fallbackResult => {
-                            if (callback)
-                                callback(fallbackResult);
-                        });
-                    }
+                    finish(result);
+                    return;
                 }
+                // Not kept with a password that doesn't work
+                executeCommand([root.nmcliCommandConnection, "delete", ssid], () => finish(result));
             });
         });
     }
@@ -851,10 +871,8 @@ Singleton {
         });
     }
 
-    // Toggles auto-connect for a saved connection. When turned OFF, also makes
-    // NetworkManager ask for the password on the next manual connect instead of
-    // silently reusing the stored one (psk-flags 2 = "not saved, always ask");
-    // turning it back ON restores psk-flags 0 so the next password is saved.
+    // Toggles auto-connect for a saved connection. The password stays saved either way
+    // (psk-flags 0 undoes the "always ask" that turning it off used to set).
     function setAutoconnect(connectionName: string, enabled: bool, callback: var): void {
         if (!connectionName || connectionName.length === 0) {
             if (callback)
@@ -871,9 +889,6 @@ Singleton {
 
         if (enabled) {
             cmd.push("802-11-wireless-security.psk-flags", "0");
-        } else {
-            cmd.push("802-11-wireless-security.psk-flags", "2");
-            cmd.push("802-11-wireless-security.psk", "");
         }
 
         executeCommand(cmd, result => {
@@ -932,7 +947,9 @@ Singleton {
 
     function disconnectFromNetwork(): void {
         if (active && active.ssid) {
-            executeCommand([root.nmcliCommandConnection, "down", active.ssid], result => {
+            // (a profile may have another name than its network)
+            const profile = root.wirelessInterfaces.find(i => isConnectedState(i.state))?.connection || active.ssid;
+            executeCommand([root.nmcliCommandConnection, "down", profile], result => {
                 if (result.success) {
                     getNetworks(() => {});
                 }
@@ -1212,6 +1229,8 @@ Singleton {
     function checkPendingConnection(): void {
         if (root.pendingConnection) {
             Qt.callLater(() => {
+                if (!root.pendingConnection)
+                    return;
                 const connected = root.active && root.active.ssid === root.pendingConnection.ssid;
                 if (connected) {
                     connectionCheckTimer.stop();
@@ -1675,7 +1694,8 @@ Singleton {
     Timer {
         id: connectionCheckTimer
 
-        interval: 4000
+        // Longer than a slow router's DHCP takes (4 s called those failed while they connected)
+        interval: 45000
         onTriggered: {
             if (root.pendingConnection) {
                 const connected = root.active && root.active.ssid === root.pendingConnection.ssid;

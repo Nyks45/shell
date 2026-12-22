@@ -268,6 +268,14 @@ fn pid_alive(pid: i32) -> bool {
     unsafe { libc::kill(pid, 0) == 0 }
 }
 
+/// Whether PID runs: a crashed child stays in /proc as a zombie until it's waited for.
+fn running(pid: i32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+        s.rsplit_once(')')
+            .is_some_and(|(_, rest)| !matches!(rest.trim_start().chars().next(), Some('Z' | 'X') | None))
+    })
+}
+
 fn stop_renderers(ctx: &Ctx) {
     if let Some(pid) = own_pid(ctx) {
         log_event(ctx, &format!("stop: renderer {pid}"));
@@ -278,6 +286,11 @@ fn stop_renderers(ctx: &Ctx) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
+        }
+        // Hung: it would stay under the next one, and keep the graphics busy
+        if session_renderer(pid) {
+            log_event(ctx, &format!("renderer {pid} did not exit after SIGTERM"));
+            kill_sig(pid, libc::SIGKILL);
         }
     } else if !ctx.own_only {
         let pids = desktop_renderer_pids();
@@ -390,12 +403,12 @@ fn discard_handoff(ctx: &Ctx, dir: &Path, pid: libc::pid_t) {
     kill_sig(pid, libc::SIGTERM);
     kill_sig(pid, libc::SIGCONT);
     for _ in 0..25 {
-        if !Path::new(&format!("/proc/{pid}/stat")).exists() {
+        if !running(pid) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    if Path::new(&format!("/proc/{pid}/stat")).exists() {
+    if running(pid) {
         kill_sig(pid, libc::SIGKILL);
     }
     // SAFETY: reaping spawned child PID.
@@ -516,7 +529,7 @@ fn start_handoff(
                 .and_then(|s| s.trim().parse::<i32>().ok())
                 .unwrap_or(-1);
             if cur_pid != previous
-                || !Path::new(&format!("/proc/{cand_pid}/stat")).exists()
+                || !running(cand_pid)
                 || cand_dir.join("cancel").exists()
             {
                 break;
@@ -1767,7 +1780,10 @@ fn start(ctx: &Ctx) {
             // SAFETY: post-fork child detaches session, sends SIGSTOP after settle, and exits immediately.
             unsafe { libc::setsid() };
             std::thread::sleep(Duration::from_secs(3));
-            signal_renderers(&ctx_clone, libc::SIGSTOP);
+            // (unless it was resumed meanwhile)
+            if config_args(&ctx_clone).is_none_or(|c| c.paused) {
+                signal_renderers(&ctx_clone, libc::SIGSTOP);
+            }
             // SAFETY: terminate forked child without running parent destructors or flushing shared stdio buffers.
             unsafe { libc::_exit(0) };
         }

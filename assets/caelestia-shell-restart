@@ -1,0 +1,25 @@
+#!/bin/sh
+# Restart the shell under its supervisor (caelestia-shell-run), or start both when they're gone.
+# --if-gone: only when no shell runs.
+run="$(dirname "$(readlink -f "$0")")/caelestia-shell-run"
+
+supervisor=$(pgrep -o -u "$(id -u)" -x -f "/bin/sh $run")
+if [ -n "$supervisor" ]; then
+    shell=$(pgrep -P "$supervisor" -x qs)
+    [ "${1:-}" = "--if-gone" ] && [ -n "$shell" ] && exit 0
+    # Not a clean quit: that ends the supervisor too. It starts a new one within a second (after a
+    # crash loop it may be in its pause: end that)
+    if [ -n "$shell" ]; then
+        kill -KILL $shell
+    else
+        pkill -P "$supervisor" -x sleep
+    fi
+    exit 0
+fi
+
+if pgrep -u "$(id -u)" -x qs > /dev/null; then
+    [ "${1:-}" = "--if-gone" ] && qs list --all 2> /dev/null | grep -q "wayland/$WAYLAND_DISPLAY" && exit 0
+    qs -c caelestia kill
+    sleep 0.3
+fi
+exec setsid -f "$run" > /dev/null 2>&1

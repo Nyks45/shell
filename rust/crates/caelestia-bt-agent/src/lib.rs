@@ -351,6 +351,10 @@ impl BluezAgentInterface {
     #[zbus(name = "Cancel")]
     async fn cancel(&self) -> Result<(), BluezError> {
         self.agent.clear_pending("Pairing cancelled");
+        // A code that is only shown (id 0) has nothing pending: take it off the screen too
+        self.agent
+            .sink
+            .emit(&serde_json::json!({ "kind": "cancel", "id": 0 }));
         Ok(())
     }
 

@@ -17,6 +17,10 @@ pub enum FilterReason {
     BlockedByFilter,
     BlockedByUserRule,
     BlockedService,
+    BlockedMalware,
+    BlockedAdult,
+    /// Not blocked: sent to the search engine's own filtered address.
+    SafeSearch,
 }
 
 impl FilterReason {
@@ -28,13 +32,20 @@ impl FilterReason {
             Self::BlockedByFilter => "FilteredBlackList",
             Self::BlockedByUserRule => "FilteredBlackList",
             Self::BlockedService => "FilteredBlockedService",
+            Self::BlockedMalware => "FilteredSafeBrowsing",
+            Self::BlockedAdult => "FilteredParental",
+            Self::SafeSearch => "FilteredSafeSearch",
         }
     }
 
     pub fn is_blocked(self) -> bool {
         matches!(
             self,
-            Self::BlockedByFilter | Self::BlockedByUserRule | Self::BlockedService
+            Self::BlockedByFilter
+                | Self::BlockedByUserRule
+                | Self::BlockedService
+                | Self::BlockedMalware
+                | Self::BlockedAdult
         )
     }
 }
@@ -129,7 +140,11 @@ fn parse_rule_line(line: &str) -> Option<ParsedRule<'_>> {
     };
     if let Some(o) = opts {
         let low = o.to_ascii_lowercase();
-        if low.contains("badfilter") || low.contains("dnstype=~") {
+        // Rules for some cases only: taken without their conditions they'd block far too much
+        if ["badfilter", "dnstype=", "denyallow=", "dnsrewrite", "client=", "ctag="]
+            .iter()
+            .any(|m| low.contains(m))
+        {
             return None;
         }
     }
@@ -147,6 +162,10 @@ fn parse_rule_line(line: &str) -> Option<ParsedRule<'_>> {
     };
 
     if let Some(rest) = s.strip_prefix("||") {
+        // One page of a site, which DNS can't tell from the rest of it
+        if rest.split_once('/').is_some_and(|(_, page)| !page.trim_matches(['^', '*', '|']).is_empty()) {
+            return None;
+        }
         let dom = rest
             .split(['^', '/', '*', '|'])
             .next()
@@ -192,6 +211,18 @@ fn parse_rule_line(line: &str) -> Option<ParsedRule<'_>> {
     None
 }
 
+/// Every rule in a line: a hosts line can name several sites (`0.0.0.0 a.example b.example`).
+fn rules_in_line(line: &str) -> impl Iterator<Item = ParsedRule<'_>> {
+    let mut parts = line.split_whitespace();
+    let hosts = matches!(parts.next(), Some("0.0.0.0" | "127.0.0.1" | "::" | "::1"));
+    let more = parts
+        .take_while(move |p| hosts && !p.starts_with('#'))
+        .filter(|p| !is_ignored_host(p) && !p.contains('*'))
+        .skip(1) // (the first one is parse_rule_line's)
+        .map(ParsedRule::Block);
+    parse_rule_line(line).into_iter().chain(more)
+}
+
 impl FilterEngine {
     pub fn compile(cfg: &DnsdConfig, data_dir: &Path) -> (Self, HashMap<u32, usize>) {
         let mut engine = Self::default();
@@ -203,7 +234,7 @@ impl FilterEngine {
             if let Ok(file) = File::open(&path) {
                 let reader = BufReader::with_capacity(64 * 1024, file);
                 for line in reader.lines().map_while(Result::ok) {
-                    if let Some(rule) = parse_rule_line(&line) {
+                    for rule in rules_in_line(&line) {
                         count += 1;
                         if flt.enabled {
                             match rule {
@@ -233,7 +264,7 @@ impl FilterEngine {
         }
 
         for rule_line in &cfg.user_rules {
-            if let Some(parsed) = parse_rule_line(rule_line) {
+            for parsed in rules_in_line(rule_line) {
                 match parsed {
                     ParsedRule::Block(raw) => {
                         let d = normalize_domain(raw);
@@ -286,6 +317,17 @@ impl FilterEngine {
         (engine, rule_counts)
     }
 
+    pub fn count_rules(list: &[u8]) -> usize {
+        // (a web page's lines are no rules, though "<html>" alone would pass for a bare name)
+        list.split(|&b| b == b'\n')
+            .filter_map(|l| std::str::from_utf8(l).ok())
+            .flat_map(rules_in_line)
+            .filter(|r| {
+                let (ParsedRule::Block(d) | ParsedRule::Allow(d)) = r;
+                is_valid_domain(&normalize_domain(d))
+            })
+            .count()
+    }
     pub fn count_rules_in_file(path: &Path) -> usize {
         let Ok(file) = File::open(path) else {
             return 0;

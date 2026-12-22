@@ -1111,10 +1111,19 @@ PageBase {
 
                 ToggleRow {
                     text: Tr.tr("Safe Search")
-                    subtext: Tr.tr("Enforce Safe Search across Google, Bing, DuckDuckGo, and YouTube")
+                    subtext: Tr.tr("Leaves adult results out of Google, Bing, DuckDuckGo and other searches")
                     checked: AdBlocker.safeSearch
                     disabled: AdBlocker.busy
                     onToggled: AdBlocker.setSafety("safesearch", checked)
+                }
+
+                ToggleRow {
+                    visible: AdBlocker.safeSearch
+                    text: Tr.tr("Restricted Mode on YouTube")
+                    subtext: Tr.tr("Hides mature videos, and all comments")
+                    checked: AdBlocker.safeSearchYoutube
+                    disabled: AdBlocker.busy
+                    onToggled: AdBlocker.setSafety("safesearch-youtube", checked)
                 }
 
                 ToggleRow {

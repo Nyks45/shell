@@ -38,7 +38,6 @@ import sqlite3
 import struct
 import time
 import zlib
-import time
 import subprocess
 import sys
 import tarfile
@@ -361,6 +360,18 @@ def safe_extract(tar, dest):
     tar.extractall(dest, filter="tar")
 
 
+def write_atomic(path, text):
+    """The whole new file or the old one, never half of it."""
+    path = os.path.realpath(path)
+    tmp = path + ".caelestia-tmp"
+    with open(tmp, "w", errors="surrogateescape") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
 def set_vdf_name(d, name):
     """Rename the tool (internal and shown name) so a "Latest" copy keeps one stable name."""
     p = os.path.join(d, "compatibilitytool.vdf")
@@ -370,7 +381,7 @@ def set_vdf_name(d, name):
         return
     t = re.sub(r'("compat_tools"\s*\{\s*)"[^"]+"', rf'\1"{name}"', t, count=1)
     t = re.sub(r'("display_name"\s*)"[^"]+"', rf'\1"{name}"', t, count=1)
-    open(p, "w").write(t)
+    write_atomic(p, t)
 
 
 def c_install(args):
@@ -496,7 +507,7 @@ def steam_reassign(path, dirname, repl):
         except OSError:
             pass
     p = os.path.join(STEAM_ROOT, "config/config.vdf")
-    t = open(p, errors="replace").read()
+    t = open(p, errors="surrogateescape").read()
     i = t.find('"CompatToolMapping"')
     if i < 0:
         return
@@ -510,7 +521,7 @@ def steam_reassign(path, dirname, repl):
     head, tail = t[:i], t[i:]
     tail = re.sub(r'("(\d+)"\s*\{\s*"name"\s*)"([^"]*)"', fix, tail, count=0)
     shutil.copy2(p, p + ".caelestia-bak")
-    open(p, "w").write(head + tail)
+    write_atomic(p, head + tail)
 
 
 def steam_users(path, dirname):
@@ -544,7 +555,7 @@ def c_set_default(args):
         if sh("pgrep", "-x", "steam").strip():
             sys.exit("close Steam first (it rewrites its settings when it exits)")
         p = os.path.join(STEAM_ROOT, "config/config.vdf")
-        t = open(p, errors="replace").read()
+        t = open(p, errors="surrogateescape").read()
         i = t.find('"CompatToolMapping"')
         if i < 0:
             sys.exit("Steam hasn't set up its compatibility settings yet (choose one in Steam once)")
@@ -553,12 +564,12 @@ def c_set_default(args):
             sys.exit("Steam has no default compatibility tool set yet (choose one in Steam once)")
         t = t[:m.start()] + m.group(1) + f'"{name}"' + t[m.end():]
         shutil.copy2(p, p + ".caelestia-bak")
-        open(p, "w").write(t)
+        write_atomic(p, t)
     elif target == "faugus":
         p = os.path.join(HOME, ".config/faugus-launcher/config.json")
         d = json.load(open(p))
         d["default-runner"] = name
-        json.dump(d, open(p, "w"), indent=4)
+        write_atomic(p, json.dumps(d, indent=4))
     else:
         sys.exit("that launcher's default is chosen in the launcher")
     print(f"Default for {target}: {name}", flush=True)
@@ -737,6 +748,7 @@ def vdf_write(path, items):
     tmp = path + ".caelestia-tmp"
     with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as f:
         f.write(vdf_dump(items))
+    shutil.copymode(path, tmp)
     os.replace(tmp, path)
 
 
@@ -1383,11 +1395,16 @@ def faugus_choices():
     return ch
 
 
-def faugus_load():
+def faugus_load(strict=False):
+    """strict: before writing, so that an unreadable list isn't replaced by an empty one."""
     try:
         g = json.load(open(FAUGUS_GAMES))
         return g if isinstance(g, list) else []
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError):
+        if strict:
+            sys.exit("Faugus's game list can't be read: nothing was changed")
         return []
 
 
@@ -1439,7 +1456,7 @@ def faugus_set(gid, req):
     env_changes, proton, req_args, other_env, custom_wrappers = check_changes(req)
     if faugus_running():
         sys.exit("close Faugus first (it rewrites its game list from memory)")
-    games = faugus_load()
+    games = faugus_load(strict=True)
     g = next((x for x in games if isinstance(x, dict) and x.get("gameid") == gid), None)
     if not g:
         sys.exit("no such Faugus game")
@@ -1812,7 +1829,7 @@ def c_game_add(args):
     if launcher == "faugus":
         if faugus_running():
             sys.exit("close Faugus first (it rewrites its game list from memory)")
-        games = faugus_load()
+        games = faugus_load(strict=True)
         ids = {g.get("gameid") for g in games if isinstance(g, dict)}
         gid, n = slug, 2
         while gid in ids:
@@ -2183,7 +2200,7 @@ def c_game_remove(args):
     if launcher == "faugus":
         if faugus_running():
             sys.exit("close Faugus first (it rewrites its game list from memory)")
-        games = faugus_load()
+        games = faugus_load(strict=True)
         left = [g for g in games if not (isinstance(g, dict) and g.get("gameid") == gid)]
         if len(left) == len(games):
             sys.exit("no such Faugus game")

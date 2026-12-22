@@ -42,6 +42,7 @@ Singleton {
     property var queryLog: []
     property bool safeBrowsing: false
     property bool safeSearch: false
+    property bool safeSearchYoutube: true
     property bool parental: false
     property var blockedServices: []
     property var availableServices: []
@@ -166,6 +167,7 @@ Singleton {
         userRules = data.userRules ?? [];
         safeBrowsing = !!data.safeBrowsing;
         safeSearch = !!data.safeSearch;
+        safeSearchYoutube = data.safeSearchYoutube ?? true;
         parental = !!data.parental;
         blockedServices = data.blockedServices ?? [];
         if (data.availableServices && data.availableServices.length > 0)

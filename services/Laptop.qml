@@ -181,16 +181,30 @@ Singleton {
         const cur = !live(internal) ? "second" : !ext.some(live) ? "pc" : mirrored ? "duplicate" : "extend";
         const order = ["extend", "duplicate", "second", "pc"];
         const next = order[(order.indexOf(cur) + 1) % order.length];
-        // a monitor as it is now, or its preferred mode if it's off
-        const on = (m, extra) => `hl.monitor({ output = "${m.name}", ${live(m) && !(m.mirrorOf && m.mirrorOf !== "none") ? `mode = "${m.width}x${m.height}@${m.refreshRate.toFixed(3)}", position = "${m.x}x${m.y}"` : `mode = "preferred", position = "auto"`}, scale = ${m.scale || 1}${extra ?? ""} })`;
+        // a monitor as it is now, or its saved (else preferred) mode if it's off
+        const on = (m, mirror) => {
+            const known = HyprSettings.saved.monitors?.[m.name];
+            const changes = live(m) && !(m.mirrorOf && m.mirrorOf !== "none") ? {
+                mode: `${m.width}x${m.height}@${m.refreshRate.toFixed(3)}`,
+                position: `${m.x}x${m.y}`,
+                scale: m.scale || 1
+            } : known ? {} : {
+                mode: "preferred",
+                position: "auto"
+            };
+            return `hl.monitor(${HyprSettings.liveMonitorRule(m, Object.assign(changes, {
+                    disabled: undefined,
+                    mirror
+                }))})`;
+        };
         const off = m => `hl.monitor({ output = "${m.name}", disabled = true })`;
         let rules;
         if (next === "extend")
-            rules = [on(internal), ...ext.map(m => on(m, `, mirror = ""`))];
+            rules = [on(internal), ...ext.map(m => on(m, ""))];
         else if (next === "duplicate")
-            rules = [on(internal), ...ext.map(m => on(m, `, mirror = "${internal.name}"`))];
+            rules = [on(internal), ...ext.map(m => on(m, internal.name))];
         else if (next === "second")
-            rules = [...ext.map(m => on(m, `, mirror = ""`)), off(internal)];
+            rules = [...ext.map(m => on(m, "")), off(internal)];
         else
             rules = [on(internal), ...ext.map(off)];
         Hypr.dispatch(`function() ${rules.join("; ")} end`);
@@ -388,10 +402,20 @@ done
     onActiveChanged: if (active && !presenceAccess)
         probePresence()
 
+    // The helper ended by itself (the sensor leaves the USB bus for a moment after sleep): again
+    // a little later, less often while it keeps failing
+    Timer {
+        id: presencePause
+
+        interval: 2000
+    }
+
     Process {
         id: presenceProc
 
-        running: root.presenceWanted
+        property real startedAt
+
+        running: root.presenceWanted && !presencePause.running
         // stdin stays open: the helper stops the sensor when it closes
         stdinEnabled: true
         command: [`${Paths.libdir}/caelestia-presence`, "watch"]
@@ -412,6 +436,13 @@ done
                 root.attention = r.attention === true;
                 root.distance = r.distance ?? -1;
             }
+        }
+        onStarted: startedAt = Date.now()
+        onExited: {
+            if (!root.presenceWanted)
+                return;
+            presencePause.interval = Date.now() - startedAt > 60000 ? 2000 : Math.min(presencePause.interval * 2, 300000);
+            presencePause.restart();
         }
         onRunningChanged: if (!running) {
             root.present = false;
@@ -478,6 +509,8 @@ done
             try {
                 root.saved = JSON.parse(text()) ?? {};
             } catch (e) {
+                console.warn(`laptop.json can't be read (${e.message}): kept as laptop.json.broken`);
+                Quickshell.execDetached(["cp", settingsFile.path, `${settingsFile.path}.broken`]);
                 root.saved = {};
             }
             root.loaded = true;

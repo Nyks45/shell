@@ -148,7 +148,7 @@ Singleton {
             if (flatpakIds.length === 0)
                 return finish(true);
             updateStep = "flatpak";
-            Admin.exec(["flatpak", "update", "--system", "-y", "--noninteractive", ...flatpakIds], updateWhat, ok => finish(ok));
+            Admin.exec(["flatpak", "update", "-y", "--noninteractive", ...flatpakIds], updateWhat, ok => finish(ok));
         };
         const aurStep = () => {
             if (aurNames.length === 0)
@@ -171,8 +171,9 @@ Singleton {
     function notify(title: string, body: string): void {
         if (!GlobalConfig.services.updateNotify)
             return;
-        notifyProc.command = ["notify-send", "-a", "Updates", "-i", "system-software-update", "--action=default=Open", "--action=open=Open", title, body];
-        notifyProc.running = true;
+        notifyComp.createObject(root, {
+            command: ["notify-send", "-a", "Updates", "-i", "system-software-update", "--action=default=Open", "--action=open=Open", title, body]
+        }).running = true;
     }
 
     // Notified for this set of updates already (only a new one notifies again)
@@ -254,14 +255,20 @@ Singleton {
         }
     }
 
-    // notify-send waits for the action: "open" opens Settings › Apps › Updates
-    Process {
-        id: notifyProc
+    // notify-send waits for the action: "open" opens Settings › Apps › Updates (one each: a
+    // second notification can come while the first is still open)
+    Component {
+        id: notifyComp
 
-        stdout: StdioCollector {
-            // (a click on it, "default", or its Open button)
-            onStreamFinished: if (["open", "default"].includes(text.trim()))
-                Quickshell.execDetached(["caelestia", "shell", "nexus", "openPage", "updates", ""])
+        Process {
+            id: notifyProc
+
+            onExited: notifyProc.destroy()
+            stdout: StdioCollector {
+                // (a click on it, "default", or its Open button)
+                onStreamFinished: if (["open", "default"].includes(text.trim()))
+                    Quickshell.execDetached(["caelestia", "shell", "nexus", "openPage", "updates", ""])
+            }
         }
     }
 

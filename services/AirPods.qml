@@ -37,6 +37,8 @@ Singleton {
     property var devices: []
     // The AirPods in use: the connected ones (or the last known)
     readonly property var device: devices.find(d => d.connected) ?? null
+    // Not connected, but their open case (or the buds) can be heard nearby: battery only
+    readonly property var near: devices.find(d => !d.connected && d.nearby) ?? null
     readonly property bool running: sock.connected
 
     readonly property var models: ({
@@ -89,7 +91,8 @@ Singleton {
 
     function send(msg: var): void {
         // An unaddressed command lets the daemon choose another pair.
-        if (!sock.connected || !msg.address || !deviceFor(msg.address)?.connected)
+        // (whether to connect by itself is the laptop's own setting: it works without them)
+        if (!sock.connected || !msg.address || !(deviceFor(msg.address)?.connected || msg.cmd === "autoConnect"))
             return;
         sock.write(JSON.stringify(msg) + "\n");
         sock.flush();
@@ -116,6 +119,15 @@ Singleton {
             low,
             mid,
             high
+        });
+    }
+
+    // Connect to them by itself when their case opens nearby
+    function setAutoConnect(dev: var, on: bool): void {
+        send({
+            cmd: "autoConnect",
+            address: dev?.address,
+            on
         });
     }
 

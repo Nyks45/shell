@@ -75,7 +75,7 @@ PageBase {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.padding.small
             visible: !root.data
-            text: Tr.tr("Reading…")
+            text: proc.running ? Tr.tr("Reading…") : Tr.tr("The kernels can't be read right now")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.small
         }

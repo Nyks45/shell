@@ -14,6 +14,7 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use crate::config::DnsdConfig;
 use crate::filter::{FilterEngine, FilterReason, MatchOutcome};
+use crate::safety::{self, SafetyCache};
 use crate::stats::{QueryRecord, StatsStore};
 
 const MAX_CACHE_ENTRIES: usize = 2048;
@@ -28,6 +29,7 @@ pub struct DaemonState {
     pub engine: RwLock<FilterEngine>,
     pub stats: Mutex<StatsStore>,
     pub cache: Mutex<DnsCache>,
+    pub safety: Mutex<SafetyCache>,
     pub upstream: RwLock<Arc<UpstreamPool>>,
 }
 
@@ -238,6 +240,58 @@ pub fn build_blocked_response(req: &[u8], q: &DnsQuestion, mode: &str) -> Vec<u8
     out
 }
 
+/// A question for NAME, as a client would send it.
+pub fn build_query(name: &str, qtype: u16, txid: u16) -> Option<Vec<u8>> {
+    let mut pkt = Vec::with_capacity(64);
+    pkt.extend_from_slice(&txid.to_be_bytes());
+    pkt.extend_from_slice(&[0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    for label in name.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return None;
+        }
+        pkt.push(label.len() as u8);
+        pkt.extend_from_slice(label.as_bytes());
+    }
+    pkt.push(0);
+    pkt.extend_from_slice(&qtype.to_be_bytes());
+    pkt.extend_from_slice(&1u16.to_be_bytes()); // IN
+    Some(pkt)
+}
+
+/// The answer ADDRS (of the question's type) to REQ; none: "no such record".
+pub fn build_address_response(req: &[u8], q: &DnsQuestion, addrs: &[IpAddr], ttl: u32) -> Vec<u8> {
+    let mut out = build_servfail_response(req, q);
+    if out.len() < 12 {
+        return out;
+    }
+    out[3] = 0x80;
+    let mut count = 0u16;
+    for ip in addrs {
+        let data = match (q.qtype, ip) {
+            (1, IpAddr::V4(v4)) => v4.octets().to_vec(),
+            (28, IpAddr::V6(v6)) => v6.octets().to_vec(),
+            _ => continue,
+        };
+        out.extend_from_slice(&[0xC0, 0x0C]);
+        out.extend_from_slice(&q.qtype.to_be_bytes());
+        out.extend_from_slice(&q.qclass.to_be_bytes());
+        out.extend_from_slice(&ttl.to_be_bytes());
+        out.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        out.extend_from_slice(&data);
+        count += 1;
+    }
+    out[6..8].copy_from_slice(&count.to_be_bytes());
+    out
+}
+
+/// How long a UDP answer REQ's sender takes (its EDNS record, else 512 bytes).
+fn udp_limit(req: &[u8], q: &DnsQuestion) -> usize {
+    match req.get(q.end_offset..q.end_offset + 5) {
+        Some([0, 0, 41, hi, lo]) => usize::from(u16::from_be_bytes([*hi, *lo])).max(512),
+        _ => 512,
+    }
+}
+
 pub fn build_servfail_response(req: &[u8], q: &DnsQuestion) -> Vec<u8> {
     let mut out = Vec::with_capacity(q.end_offset);
     out.extend_from_slice(&req[..q.end_offset.min(req.len())]);
@@ -285,9 +339,8 @@ pub fn extract_response_info(resp: &[u8]) -> (u32, Vec<String>) {
         if rdata_start + rdlen > resp.len() {
             break;
         }
-        if ttl > 0 && ttl < min_ttl {
-            min_ttl = ttl;
-        }
+        // (0: not to be kept at all)
+        min_ttl = min_ttl.min(ttl);
         let rdata = &resp[rdata_start..rdata_start + rdlen];
         match (rtype, rdlen) {
             (1, 4) => answers.push(Ipv4Addr::new(rdata[0], rdata[1], rdata[2], rdata[3]).to_string()),
@@ -406,23 +459,6 @@ impl BootstrapResolver {
         }
     }
 
-    fn build_a_query(host: &str, txid: u16) -> Option<Vec<u8>> {
-        let mut pkt = Vec::with_capacity(64);
-        pkt.extend_from_slice(&txid.to_be_bytes());
-        pkt.extend_from_slice(&[0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
-        for label in host.trim_end_matches('.').split('.') {
-            if label.is_empty() || label.len() > 63 {
-                return None;
-            }
-            pkt.push(label.len() as u8);
-            pkt.extend_from_slice(label.as_bytes());
-        }
-        pkt.push(0);
-        pkt.extend_from_slice(&1u16.to_be_bytes()); // A
-        pkt.extend_from_slice(&1u16.to_be_bytes()); // IN
-        Some(pkt)
-    }
-
     fn resolve_via_bootstrap(&self, host: &str) -> Vec<IpAddr> {
         {
             let guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -435,7 +471,7 @@ impl BootstrapResolver {
         }
 
         let mut ips = Vec::new();
-        if let Some(query) = Self::build_a_query(host, 0xCA01) {
+        if let Some(query) = build_query(host, 1, 0xCA01) {
             for ns in &self.bootstraps {
                 let bind_addr = if ns.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
                 let Ok(sock) = UdpSocket::bind(bind_addr) else {
@@ -559,7 +595,7 @@ async fn udp_forward(addr: SocketAddr, query: &[u8]) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-async fn doh_forward(agent: Agent, url: String, query: Vec<u8>) -> Option<Vec<u8>> {
+pub async fn doh_forward(agent: Agent, url: String, query: Vec<u8>) -> Option<Vec<u8>> {
     tokio::task::spawn_blocking(move || {
         let resp = agent
             .post(&url)
@@ -593,16 +629,24 @@ async fn forward_upstream(pool: Arc<UpstreamPool>, domain: &str, query: &[u8]) -
         }
     }
 
-    for target in &pool.targets {
+    // A server that doesn't answer within a moment (a connection from before sleep, a blocked
+    // address) doesn't hold up the next; the last gets its full time
+    let last = pool.targets.len().saturating_sub(1);
+    for (i, target) in pool.targets.iter().enumerate() {
+        let patience = Duration::from_millis(if i == last { 6000 } else { 2000 });
         match target {
             UpstreamTarget::DoH(url) => {
-                if let Some(resp) = doh_forward(pool.agent.clone(), url.clone(), query.to_vec()).await
+                if let Ok(Some(resp)) = tokio::time::timeout(
+                    patience,
+                    doh_forward(pool.agent.clone(), url.clone(), query.to_vec()),
+                )
+                .await
                 {
                     return Some(resp);
                 }
             }
             UpstreamTarget::PlainUdp(addr) => {
-                if let Some(resp) = udp_forward(*addr, query).await {
+                if let Ok(Some(resp)) = tokio::time::timeout(patience, udp_forward(*addr, query)).await {
                     return Some(resp);
                 }
             }
@@ -640,10 +684,17 @@ pub async fn handle_dns_packet(state: SharedState, pkt: Vec<u8>) -> Vec<u8> {
         return Vec::new();
     };
 
-    let (prot_on, blocking_mode) = {
+    let (prot_on, blocking_mode, safe_host, malware, adult, dnssec) = {
         let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
         let (on, _) = cfg.effective_protection();
-        (on, cfg.blocking_mode.clone())
+        (
+            on,
+            cfg.blocking_mode.clone(),
+            safety::safe_search_host(&cfg.safe_search, &q.qname),
+            cfg.safe_browsing,
+            cfg.parental,
+            cfg.dnssec_enabled,
+        )
     };
 
     let outcome = if prot_on {
@@ -664,37 +715,100 @@ pub async fn handle_dns_packet(state: SharedState, pkt: Vec<u8>) -> Vec<u8> {
         return resp;
     }
 
-    if let Some((cached_wire, ans)) = state
-        .cache
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&q.qname, q.qtype, q.txid)
-    {
-        record_query(&state, &q, &outcome, start.elapsed().as_secs_f64() * 1000.0, ans);
-        return cached_wire;
-    }
-
     let pool = state
         .upstream
         .read()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    if let Some(mut resp) = forward_upstream(pool, &q.qname, &pkt).await {
-        rewrite_txid(&mut resp, q.txid);
-        let (ttl, ans) = extract_response_info(&resp);
-        let rcode = resp.get(3).map(|b| b & 0x0F).unwrap_or(2);
-        if rcode == 0 {
-            state
-                .cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(q.qname.clone(), q.qtype, resp.clone(), ans.clone(), ttl);
-        }
+    if prot_on
+        && let Some(host) = safe_host
+        && matches!(q.qtype, 1 | 28 | 65)
+        && let Some(resp) = safe_search_answer(&pool, &pkt, &q, host).await
+    {
+        let (_, ans) = extract_response_info(&resp);
+        let outcome = MatchOutcome {
+            reason: FilterReason::SafeSearch,
+            rule: host.to_string(),
+            filter_id: 0,
+        };
         record_query(&state, &q, &outcome, start.elapsed().as_secs_f64() * 1000.0, ans);
         return resp;
     }
+    // The lists are asked at the same time as the name itself, so they cost no extra wait
+    let checked = prot_on && outcome.reason != FilterReason::AllowedByUserRule && matches!(q.qtype, 1 | 28 | 65);
+    let (resp, unsafe_reason) = tokio::join!(
+        answer(&state, &pool, &pkt, &q, dnssec),
+        safety::check(&state, &pool, &q.qname, checked && malware, checked && adult)
+    );
+    if let Some(reason) = unsafe_reason {
+        let outcome = MatchOutcome {
+            reason,
+            rule: String::new(),
+            filter_id: 0,
+        };
+        let resp = build_blocked_response(&pkt, &q, &blocking_mode);
+        let (_, ans) = extract_response_info(&resp);
+        record_query(&state, &q, &outcome, start.elapsed().as_secs_f64() * 1000.0, ans);
+        return resp;
+    }
+    let Some((resp, ans)) = resp else {
+        return build_servfail_response(&pkt, &q);
+    };
+    record_query(&state, &q, &outcome, start.elapsed().as_secs_f64() * 1000.0, ans);
+    resp
+}
 
-    build_servfail_response(&pkt, &q)
+/// The engine's filtered address under the name that was asked for.
+async fn safe_search_answer(
+    pool: &Arc<UpstreamPool>,
+    pkt: &[u8],
+    q: &DnsQuestion,
+    host: &str,
+) -> Option<Vec<u8>> {
+    // (an HTTPS record could name the usual address: there is none then)
+    if q.qtype == 65 {
+        return Some(build_address_response(pkt, q, &[], 300));
+    }
+    let query = build_query(host, q.qtype, q.txid)?;
+    let resp = forward_upstream(pool.clone(), host, &query).await?;
+    let (ttl, answers) = extract_response_info(&resp);
+    let addrs: Vec<IpAddr> = answers.iter().filter_map(|a| a.parse().ok()).collect();
+    Some(build_address_response(pkt, q, &addrs, ttl.clamp(30, 3600)))
+}
+
+/// The answer to PKT with its addresses: remembered, else from the servers.
+async fn answer(
+    state: &SharedState,
+    pool: &Arc<UpstreamPool>,
+    pkt: &[u8],
+    q: &DnsQuestion,
+    dnssec: bool,
+) -> Option<(Vec<u8>, Vec<String>)> {
+    if let Some(cached) = state
+        .cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&q.qname, q.qtype, q.txid)
+    {
+        return Some(cached);
+    }
+    let mut query = pkt.to_vec();
+    if !dnssec {
+        query[3] |= 0x10; // CD: the servers don't check signatures
+    }
+    let mut resp = forward_upstream(pool.clone(), &q.qname, &query).await?;
+    rewrite_txid(&mut resp, q.txid);
+    let (ttl, ans) = extract_response_info(&resp);
+    let rcode = resp.get(3).map(|b| b & 0x0F).unwrap_or(2);
+    let cut_short = resp.get(2).is_some_and(|b| b & 0x02 != 0);
+    if rcode == 0 && !cut_short {
+        state
+            .cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(q.qname.clone(), q.qtype, resp.clone(), ans.clone(), ttl);
+    }
+    Some((resp, ans))
 }
 
 pub async fn run_dns_udp(sock: Arc<TokioUdpSocket>, state: SharedState) {
@@ -707,7 +821,16 @@ pub async fn run_dns_udp(sock: Arc<TokioUdpSocket>, state: SharedState) {
         let sock_c = sock.clone();
         let st = state.clone();
         tokio::spawn(async move {
-            let resp = handle_dns_packet(st, pkt).await;
+            let limit = parse_query(&pkt).map(|q| (udp_limit(&pkt, &q), q));
+            let mut resp = handle_dns_packet(st, pkt.clone()).await;
+            // Longer than the program takes: tell it to ask over TCP, not send half
+            if let Some((limit, q)) = limit
+                && resp.len() > limit
+            {
+                resp = build_servfail_response(&pkt, &q);
+                resp[2] |= 0x02;
+                resp[3] = 0x80;
+            }
             if !resp.is_empty() {
                 let _ = sock_c.send_to(&resp, peer).await;
             }
@@ -747,5 +870,36 @@ pub async fn run_dns_tcp(listener: TcpListener, state: SharedState) {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_under_the_asked_name() {
+        let req = build_query("www.google.com", 1, 7).unwrap();
+        let q = parse_query(&req).unwrap();
+        let resp = build_address_response(&req, &q, &["216.239.38.120".parse().unwrap()], 300);
+        assert_eq!(extract_response_info(&resp), (300, vec!["216.239.38.120".to_string()]));
+        assert_eq!(parse_query(&resp).unwrap().qname, "www.google.com");
+    }
+
+    #[test]
+    fn udp_limit_from_edns() {
+        let mut req = build_query("example.com", 1, 7).unwrap();
+        let q = parse_query(&req).unwrap();
+        assert_eq!(udp_limit(&req, &q), 512);
+        req.extend_from_slice(&[0, 0, 41, 0x10, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(udp_limit(&req, &q), 4096);
+    }
+
+    #[test]
+    fn zero_ttl_is_not_kept() {
+        let req = build_query("example.com", 1, 7).unwrap();
+        let q = parse_query(&req).unwrap();
+        let resp = build_address_response(&req, &q, &["1.2.3.4".parse().unwrap()], 0);
+        assert_eq!(extract_response_info(&resp).0, 0);
     }
 }

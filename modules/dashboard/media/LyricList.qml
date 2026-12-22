@@ -158,7 +158,7 @@ Item {
 
         anchors.centerIn: parent
         asynchronous: true
-        active: opacity > 0
+        active: opacity > 0 && root.visible
         opacity: 0
 
         sourceComponent: ColumnLayout {

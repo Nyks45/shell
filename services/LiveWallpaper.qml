@@ -477,7 +477,7 @@ Singleton {
         if (!coverSupported || covered === coverSent)
             return;
         coverSent = covered;
-        Quickshell.execDetached(["live-wallpaper", covered ? "cover" : "uncover"]);
+        runScript(covered ? "cover" : "uncover");
     }
 
     property bool coverChecked: false
@@ -1329,30 +1329,107 @@ Singleton {
         onTriggered: root.warmWorkshop()
     }
 
-    // The playback rules, checked every second while a live wallpaper is on and rules are active
+    // The playback rules, checked when something they look at changes (windows, workspaces, audio,
+    // power, the settings), not on a clock
+    readonly property bool rulesActive: automaticPlaybackActive && Object.keys(screens).length > 0 && (hasActiveRules || ruleAction !== "run" || coverSupported)
+    // Everything evaluateRules() reads, as one value
+    readonly property string ruleInputs: !rulesActive ? "" : JSON.stringify([
+        Hypr.toplevels.values.map(t => {
+            const o = t.lastIpcObject;
+            return o ? [o.address, t.workspace?.id, o.class, o.hidden, o.fullscreen, o.monitor, o.at, o.size, o.floating] : null;
+        }),
+        Hypr.monitors.values.map(m => [m.id, m.name, m.activeWorkspace?.id, m.width, m.height, m.scale]),
+        Hypr.activeToplevel?.address, audioRuleStreams, UPower.onBattery, wallpaperDisplaysAsleep, sleepingOutputs,
+        playbackRules, appRules, activeScreens, running, paused, coverSupported, profiles, setting("pauseOnlyActive", false), setting("pauseIgnore", []),
+        Audio.streams.map(s => isRendererStream(s) && s.audio?.muted)])
+
+    onRuleInputsChanged: if (rulesActive)
+        rulesTimer.restart()
+    onRulesActiveChanged: {
+        if (rulesActive) {
+            readRuleAudio();
+            readRuleDisplays();
+            rulesTimer.restart();
+            return;
+        }
+        ruleAction = "run";
+        ruleReason = "";
+        rulePausePending = false;
+        ruleSelection = null;
+    }
+    onReadsAudioRulesChanged: readRuleAudio()
+    onPlaybackRulesChanged: readRuleDisplays()
+
+    function readRuleAudio(): void {
+        if (rulesActive && readsAudioRules && Audio.streams.some(s => !isRendererStream(s)))
+            ruleAudioTimer.restart();
+        else
+            audioRuleStreams = [];
+    }
+
+    function readRuleDisplays(): void {
+        if (rulesActive && playbackRules.displayAsleep !== "run") {
+            ruleDisplaysProc.running = true;
+        } else {
+            wallpaperDisplaysAsleep = false;
+            sleepingOutputs = [];
+        }
+    }
+
+    // (window moves and workspace switches come in bursts)
     Timer {
-        running: root.automaticPlaybackActive && Object.keys(root.screens).length > 0 && (root.hasActiveRules || root.ruleAction !== "run" || root.coverSupported)
-        repeat: true
-        interval: 1000
-        onTriggered: {
-            if (root.readsAudioRules && Audio.streams.some(s => !root.isRendererStream(s)))
-                ruleAudioProc.running = true;
-            else
-                root.audioRuleStreams = [];
-            if (root.playbackRules.displayAsleep !== "run")
-                ruleDisplaysProc.running = true;
-            else {
-                root.wallpaperDisplaysAsleep = false;
-                root.sleepingOutputs = [];
+        id: rulesTimer
+
+        interval: 120
+        onTriggered: root.evaluateRules(false)
+    }
+
+    Timer {
+        id: ruleAudioTimer
+
+        interval: 200
+        onTriggered: ruleAudioProc.running = true
+    }
+
+    // Streams starting, pausing and ending, for the audio rules only
+    Process {
+        running: root.rulesActive && root.readsAudioRules && !audioEventsPause.running
+        command: ["pactl", "subscribe"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line.includes("sink-input"))
+                    root.readRuleAudio();
             }
-            root.evaluateRules(false);
         }
-        onRunningChanged: if (!running) {
-            root.ruleAction = "run";
-            root.ruleReason = "";
-            root.rulePausePending = false;
-            root.ruleSelection = null;
+        onExited: if (root.rulesActive && root.readsAudioRules)
+            audioEventsPause.restart()
+    }
+
+    Timer {
+        id: audioEventsPause
+
+        interval: 5000
+        onTriggered: root.readRuleAudio()
+    }
+
+    // Screens going off and on: Hyprland doesn't announce it. The shell's own changes at once,
+    // anything else's (a command, another program) within a few seconds
+    Connections {
+        function onDpmsOffChanged(): void {
+            displaysTimer.restart();
         }
+
+        target: ShellState
+    }
+
+    Timer {
+        id: displaysTimer
+
+        interval: 5000
+        repeat: true
+        triggeredOnStart: true
+        running: root.rulesActive && root.playbackRules.displayAsleep !== "run"
+        onTriggered: root.readRuleDisplays()
     }
 
     Process {
@@ -1544,7 +1621,7 @@ Singleton {
                 root.running = text.trim() === "ok";
                 if (root.running)
                     root.randomTries = 0;
-                if (root.running || !root.current)
+                if (root.running || !root.current || root.ruleAction === "stop") // (a rule stopped it: it isn't broken)
                     return;
                 const why = (text.trim().split("\n").pop() || "The renderer stopped").replace(/\.? Use \S*linux-wallpaperengine --help.*$/, "");
                 if (root.current.startsWith("playlist:")) {
@@ -1805,6 +1882,11 @@ Singleton {
             try {
                 root.config = JSON.parse(text());
             } catch (e) {
+                // Kept: the next change would write over it
+                if (root.ownsPlayback && text().trim()) {
+                    console.warn(`live-wallpaper.json can't be read (${e.message}): kept as live-wallpaper.json.broken`);
+                    Quickshell.execDetached(["cp", root.configPath, `${root.configPath}.broken`]);
+                }
                 root.config = {};
             }
             // Once per shell start: "when logging in" playlists

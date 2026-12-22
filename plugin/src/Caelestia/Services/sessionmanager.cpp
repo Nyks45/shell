@@ -122,6 +122,10 @@ void SessionManager::hibernate() {
     }
 }
 
+bool SessionManager::canHibernate() const {
+    return queryHibernateAvailable();
+}
+
 void SessionManager::poweroff() {
     callManager(u"PowerOff"_s);
 }

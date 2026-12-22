@@ -184,7 +184,8 @@ pub fn html_text(text: &str) -> String {
         if let Some(end) = after.find('>') {
             let tag = &after[1..end];
             let trimmed = tag.trim_start();
-            if trimmed.len() >= 2 && trimmed[..2].eq_ignore_ascii_case("br") {
+            // (get: a tag may start with a letter of several bytes)
+            if trimmed.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("br")) {
                 let after_br = trimmed[2..].trim_start();
                 if after_br.is_empty() || after_br == "/" {
                     no_br.push(' ');
@@ -836,7 +837,9 @@ pub fn scan_dir(folder: &Path, source: &str, seen: &mut HashSet<String>) -> Vec<
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
-        let Ok(project) = serde_json::from_str::<Value>(&text) else {
+        // Some editors start the file with a byte order mark
+        let text = text.trim_start_matches('\u{feff}');
+        let Ok(project) = serde_json::from_str::<Value>(text) else {
             continue;
         };
         seen.insert(name.clone());
@@ -908,7 +911,7 @@ pub fn scan_dir(folder: &Path, source: &str, seen: &mut HashSet<String>) -> Vec<
             "updated": updated,
             "added": added,
             "size": size,
-            "properties": parse_properties_ordered(&project, Some(&text)),
+            "properties": parse_properties_ordered(&project, Some(text)),
         }));
     }
     out
@@ -1028,9 +1031,8 @@ fn test_wallpapers(folders: &[String]) {
                 .collect();
             let unexpected_exit = exited
                 && status
-                    .and_then(|s| s.code())
-                    .map(|c| c != 0)
-                    .unwrap_or(false);
+                    // (no exit code at all: a crash)
+                    .is_some_and(|s| !s.success());
             let (grade, errors): (&str, Vec<String>) = if unexpected_exit {
                 let mut errs = vec!["Process exited unexpectedly".to_string()];
                 errs.extend(lines.iter().filter(|l| is_broken_line(l)).take(3).cloned());
@@ -1560,6 +1562,10 @@ fn workshop_item(ids: &[String]) {
             items.push(item);
         }
     }
+    // An answer without the details (Steam is busy) doesn't replace what is known
+    if items.is_empty() && !cached.is_empty() {
+        return;
+    }
     let fresh = json!({"items": items}).to_string();
     cache_write(&key, &fresh);
     if fresh != cached {
@@ -1892,6 +1898,11 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_in_other_scripts() {
+        assert_eq!(html_text("a<中文>b<é>c<BR >d"), "abc d");
+    }
 
     #[test]
     fn html_and_properties_match_python() {

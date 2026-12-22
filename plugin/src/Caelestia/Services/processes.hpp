@@ -15,6 +15,7 @@ struct ProcessInfo {
     int ppid = 0;
     uint uid = 0;
     QString name;    // comm (or the executable's file name when comm is cut short)
+    QString comm;    // comm itself: another one means it runs another program now
     QString command; // the full command line
     QString user;
     QString unit; // its systemd unit (a .service or .scope), from its cgroup

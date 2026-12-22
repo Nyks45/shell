@@ -397,37 +397,56 @@ Singleton {
         return out;
     }
 
+    // A monitor's rule (hl.monitor's table) from its saved settings
+    function monitorRule(name: string, m: var): var {
+        const rule = {
+            output: m.description ? `desc:${m.description}` : name,
+            mode: m.mode,
+            position: m.position,
+            scale: m.scale,
+            vrr: m.vrr,
+            transform: m.transform
+        };
+        if (m.hdr) {
+            rule.cm = "hdr";
+            rule.bitdepth = 10;
+            if (m.sdrbrightness && m.sdrbrightness !== 1)
+                rule.sdrbrightness = m.sdrbrightness;
+        } else {
+            // HDR off: tell Hyprland the monitor has none. For an HDR-capable monitor it
+            // otherwise "clears" the HDR metadata on its first frame (an all-zero block
+            // where there was none), which the NVIDIA driver takes as an HDR signalling
+            // change and re-initialises the output: the screen blinked when Hyprland took
+            // over from the boot animation (kernel: "Infoframe changed ... hdr=1").
+            rule.supports_hdr = -1;
+        }
+        if (m.disabled)
+            rule.disabled = true;
+        if (m.mirror)
+            rule.mirror = m.mirror;
+        if (m.icc)
+            rule.icc = m.icc;
+        return rule;
+    }
+
+    // A rule for a monitor as hyprctl reports it (MON), only CHANGES different from its saved
+    // settings: a rule replaces the whole earlier one, so HDR, VRR, colour depth and ICC go along
+    function liveMonitorRule(mon: var, changes: var): string {
+        const saved = root.saved.monitors?.[mon.name];
+        const rule = saved ? monitorRule(mon.name, saved) : {
+            output: mon.name,
+            scale: mon.scale || 1,
+            transform: mon.transform
+        };
+        if (!saved && mon.colorManagementPreset === "hdr") {
+            rule.cm = "hdr";
+            rule.bitdepth = 10;
+        }
+        return luaValue(Object.assign(rule, changes), "").replace(/\n\s*/g, " ");
+    }
+
     function toLua(s: var): string {
-        const monitors = Object.entries(s.monitors ?? {}).map(([name, m]) => {
-            const rule = {
-                output: m.description ? `desc:${m.description}` : name,
-                mode: m.mode,
-                position: m.position,
-                scale: m.scale,
-                vrr: m.vrr,
-                transform: m.transform
-            };
-            if (m.hdr) {
-                rule.cm = "hdr";
-                rule.bitdepth = 10;
-                if (m.sdrbrightness && m.sdrbrightness !== 1)
-                    rule.sdrbrightness = m.sdrbrightness;
-            } else {
-                // HDR off: tell Hyprland the monitor has none. For an HDR-capable monitor it
-                // otherwise "clears" the HDR metadata on its first frame (an all-zero block
-                // where there was none), which the NVIDIA driver takes as an HDR signalling
-                // change and re-initialises the output: the screen blinked when Hyprland took
-                // over from the boot animation (kernel: "Infoframe changed ... hdr=1").
-                rule.supports_hdr = -1;
-            }
-            if (m.disabled)
-                rule.disabled = true;
-            if (m.mirror)
-                rule.mirror = m.mirror;
-            if (m.icc)
-                rule.icc = m.icc;
-            return rule;
-        });
+        const monitors = Object.entries(s.monitors ?? {}).map(([name, m]) => monitorRule(name, m));
         const night = s.nightLight ?? {};
         const altTab = s.altTab ?? {};
         const altTabScope = altTab.scope ?? "all";
@@ -680,7 +699,14 @@ return S
                 const data = JSON.parse(text());
                 if (data && typeof data === "object")
                     root.saved = data;
-            } catch (e) {}
+            } catch (e) {
+                // Unreadable (a cut-off write, a slip while editing): the next change writes a new
+                // one, so keep this
+                console.warn(`hypr-settings.json can't be read (${e.message}): kept as hypr-settings.json.broken`);
+                Quickshell.execDetached(["cp", root.jsonPath, `${root.jsonPath}.broken`]);
+                root.loaded = true;
+                return;
+            }
             root.loaded = true;
             // Written by an older version of this file's generator: write the
             // Lua again (new hooks, the plugin guard, Print through the shell)

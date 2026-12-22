@@ -29,8 +29,9 @@ fn const_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn check_basic_auth(headers: &[httparse::Header<'_>], expected_creds: &str) -> bool {
+    // No token file: nobody gets in, rather than everybody on this computer
     if expected_creds.is_empty() {
-        return true;
+        return false;
     }
     let expected_header = format!("Basic {}", STANDARD.encode(expected_creds.as_bytes()));
     for h in headers {
@@ -91,23 +92,22 @@ async fn write_http_json(stream: &mut TcpStream, status: u16, reason: &str, body
 }
 
 fn rebuild_and_save(state: &SharedState) -> Result<(), String> {
-    let (mut cfg_clone, data_dir) = {
+    let (cfg_clone, data_dir) = {
         let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
         let _ = cfg.effective_protection();
         (cfg.clone(), state.data_dir.clone())
     };
     let (engine, counts) = FilterEngine::compile(&cfg_clone, &data_dir);
-    for f in &mut cfg_clone.filters {
-        if let Some(&c) = counts.get(&f.id) {
-            f.rules_count = c;
-        }
-    }
-    cfg_clone
-        .save(&state.cfg_path)
-        .map_err(|e| format!("failed saving config: {e}"))?;
     {
+        // Only the counts: a setting changed while this compiled stays
         let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
-        *cfg = cfg_clone;
+        for f in &mut cfg.filters {
+            if let Some(&c) = counts.get(&f.id) {
+                f.rules_count = c;
+            }
+        }
+        cfg.save(&state.cfg_path)
+            .map_err(|e| format!("failed saving config: {e}"))?;
     }
     {
         let mut eng = state.engine.write().unwrap_or_else(|e| e.into_inner());
@@ -117,15 +117,24 @@ fn rebuild_and_save(state: &SharedState) -> Result<(), String> {
     Ok(())
 }
 
-async fn download_filters(state: &SharedState, only_url: Option<&str>) -> Result<(), String> {
+/// Which lists to download.
+enum Fetch<'a> {
+    One(&'a str),
+    Enabled,
+    /// Those older than a day, or missing.
+    Stale,
+}
+
+async fn download_filters(state: &SharedState, which: Fetch<'_>) -> Result<(), String> {
     let (cfg_snapshot, targets, data_dir) = {
         let cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
         let list: Vec<(u32, String)> = cfg
             .filters
             .iter()
-            .filter(|f| match only_url {
-                Some(u) => f.url == u,
-                None => f.enabled,
+            .filter(|f| match which {
+                Fetch::One(u) => f.url == u,
+                Fetch::Enabled => f.enabled,
+                Fetch::Stale => f.enabled && is_stale(&state.data_dir, f.id),
             })
             .map(|f| (f.id, f.url.clone()))
             .collect();
@@ -154,6 +163,10 @@ async fn download_filters(state: &SharedState, only_url: Option<&str>) -> Result
                 .read_to_vec()
                 .map_err(|e| format!("read {url}: {e}"))?;
             let path = filter_file_path(&data_dir, id);
+            // A login or error page instead of the list: keep the list there is
+            if FilterEngine::count_rules(&bytes) == 0 {
+                return Err(format!("{url} has no rules in it"));
+            }
             atomic_write(&path, &bytes, 0o600)
                 .map_err(|e| format!("write {}: {e}", path.display()))?;
             Ok(FilterEngine::count_rules_in_file(&path))
@@ -342,19 +355,29 @@ async fn handle_api_request(state: &SharedState, method: &str, full_path: &str, 
             let Ok(req) = serde_json::from_slice::<SetUrlReq>(body) else {
                 return (400, "Bad Request", "{\"error\":\"invalid JSON\"}".to_string());
             };
-            let need_fetch = {
+            let (need_fetch, before) = {
                 let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(f) = cfg.filters.iter_mut().find(|f| f.url == req.url) else {
                     return (400, "Bad Request", "{\"error\":\"filter not found\"}".to_string());
                 };
+                let before = f.clone();
+                let moved = f.url != req.data.url;
                 f.url = req.data.url.clone();
                 f.name = req.data.name;
                 f.enabled = req.data.enabled;
-                f.enabled && !filter_file_path(&state.data_dir, f.id).is_file()
+                (
+                    moved || (f.enabled && !filter_file_path(&state.data_dir, f.id).is_file()),
+                    before,
+                )
             };
             if need_fetch
-                && let Err(e) = download_filters(state, Some(&req.data.url)).await
+                && let Err(e) = download_filters(state, Fetch::One(&req.data.url)).await
             {
+                // As it was: a list that can't be had isn't shown as changed or on
+                let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(f) = cfg.filters.iter_mut().find(|f| f.id == before.id) {
+                    *f = before;
+                }
                 return (502, "Bad Gateway", serde_json::json!({ "error": e }).to_string());
             }
             if let Err(e) = rebuild_and_save(state) {
@@ -370,9 +393,11 @@ async fn handle_api_request(state: &SharedState, method: &str, full_path: &str, 
             if !(url.starts_with("https://") || url.starts_with("http://")) {
                 return (400, "Bad Request", "{\"error\":\"invalid URL\"}".to_string());
             }
-            {
+            let added = {
                 let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
-                if !cfg.filters.iter().any(|f| f.url == url) {
+                if cfg.filters.iter().any(|f| f.url == url) {
+                    None
+                } else {
                     let id = cfg.next_filter_id();
                     cfg.filters.push(FilterEntry {
                         id,
@@ -386,9 +411,14 @@ async fn handle_api_request(state: &SharedState, method: &str, full_path: &str, 
                         enabled: true,
                         last_updated: String::new(),
                     });
+                    Some(id)
                 }
-            }
-            if let Err(e) = download_filters(state, Some(&url)).await {
+            };
+            if let Err(e) = download_filters(state, Fetch::One(&url)).await {
+                if let Some(id) = added {
+                    let mut cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
+                    cfg.filters.retain(|f| f.id != id);
+                }
                 return (502, "Bad Gateway", serde_json::json!({ "error": e }).to_string());
             }
             (200, "OK", "{}".to_string())
@@ -417,7 +447,7 @@ async fn handle_api_request(state: &SharedState, method: &str, full_path: &str, 
             (200, "OK", "{}".to_string())
         }
         ("POST", "/control/filtering/refresh") => {
-            if let Err(e) = download_filters(state, None).await {
+            if let Err(e) = download_filters(state, Fetch::Enabled).await {
                 return (502, "Bad Gateway", serde_json::json!({ "error": e }).to_string());
             }
             (200, "OK", "{}".to_string())
@@ -641,24 +671,18 @@ pub async fn run_api_server(listener: TcpListener, state: SharedState) {
 /// fired, and a fresh setup (no files yet) blocked nothing until it did.
 pub async fn run_periodic_filter_refresh(state: SharedState) {
     loop {
-        if filters_stale(&state) {
-            let _ = download_filters(&state, None).await;
+        if let Err(e) = download_filters(&state, Fetch::Stale).await {
+            eprintln!("caelestia-dnsd: list update: {e}");
         }
         tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
     }
 }
 
-fn filters_stale(state: &SharedState) -> bool {
+fn is_stale(data_dir: &std::path::Path, id: u32) -> bool {
     const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
-    let ids: Vec<u32> = {
-        let cfg = state.cfg.lock().unwrap_or_else(|e| e.into_inner());
-        cfg.filters.iter().filter(|f| f.enabled).map(|f| f.id).collect()
-    };
-    ids.iter().any(|&id| {
-        std::fs::metadata(crate::config::filter_file_path(&state.data_dir, id))
-            .and_then(|m| m.modified())
-            .map_or(true, |t| t.elapsed().map_or(false, |age| age > MAX_AGE))
-    })
+    std::fs::metadata(filter_file_path(data_dir, id))
+        .and_then(|m| m.modified())
+        .map_or(true, |t| t.elapsed().is_ok_and(|age| age > MAX_AGE))
 }
 
 pub fn ensure_initial_rules_counts(cfg: &mut DnsdConfig, data_dir: &std::path::Path) -> (FilterEngine, bool) {

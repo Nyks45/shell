@@ -117,6 +117,8 @@ Window {
     property point panOrigin
     property var exportOnly: null
     property bool exportPixelsOnly
+    property var exportQueue: []
+    property var savingDoc: null // the picture as it was when its save started
     property string toast
     readonly property Item dialogsRef: dialogs
     readonly property Item canvasRef: canvasInput
@@ -902,6 +904,11 @@ Window {
     // flipV, only (ids: just those objects on transparency), pixels (picture layer only)
     function renderRegion(r: var, opts: var, done: var): void {
         finishText();
+        // One at a time (a copy right before a save: both are done)
+        if (exportTimer.done) {
+            exportQueue.push([r, opts, done]);
+            return;
+        }
         opts = opts ?? {};
         exportOnly = opts.only ?? null;
         exportPixelsOnly = opts.pixels ?? false;
@@ -925,6 +932,25 @@ Window {
         exportTimer.restart();
     }
 
+    function exportDone(result: var): void {
+        const done = exportTimer.done;
+        exporter.visible = false;
+        exportOnly = null;
+        exportPixelsOnly = false;
+        exportTimer.done = null;
+        done(result ?? {
+            saveToFile: () => false
+        });
+        const next = exportQueue.shift();
+        if (next)
+            renderRegion(next[0], next[1], next[2]);
+    }
+
+    // For a file:// address: a name may have #, ? or % in it
+    function fileUrl(path: string): string {
+        return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+    }
+
     function fullRect(): var {
         return {
             x: 0,
@@ -938,6 +964,7 @@ Window {
     function writeImage(path: string, done: var): void {
         const ext = path.split(".").pop().toLowerCase();
         renderRegion(fullRect(), {}, result => {
+            savingDoc = doc;
             const tmp = `${sessionDir}/out-${Date.now()}.png`;
             if (!result.saveToFile(tmp)) {
                 done(false);
@@ -948,12 +975,15 @@ Window {
                 target: path,
                 done: done,
                 command: ["sh", "-c", `mkdir -p "$(dirname "$2")" || exit 1
+t=$(readlink -f "$2") || exit 1
+n="$(dirname "$t")/.paint-$$.$3"
+trap 'rm -f "$n"' EXIT
 case "$3" in
-  png) mv -f "$1" "$2" ;;
-  jpg|jpeg) command -v magick >/dev/null || exit 3; magick "$1" -background white -alpha remove -alpha off -quality "$4" "$2" && rm -f "$1" ;;
-  webp) command -v magick >/dev/null || exit 3; magick "$1" -quality "$4" "$2" && rm -f "$1" ;;
-  *) command -v magick >/dev/null || exit 3; magick "$1" "$2" && rm -f "$1" ;;
-esac`, "sh", tmp, path, ext, String(saveQuality)]
+  png) cp "$1" "$n" ;;
+  jpg|jpeg) command -v magick >/dev/null || exit 3; magick "$1" -background white -alpha remove -alpha off -quality "$4" "$n" ;;
+  webp) command -v magick >/dev/null || exit 3; magick "$1" -quality "$4" "$n" ;;
+  *) command -v magick >/dev/null || exit 3; magick "$1" "$n" ;;
+esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && rm -f "$1"`, "sh", tmp, path, ext, String(saveQuality)]
             });
             p.running = true;
         });
@@ -984,17 +1014,20 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
             return;
         }
         savePath = path;
-        dirty = false;
+        dirty = doc !== savingDoc; // (drawn on while it was saving)
+        savingDoc = null;
         writeSession();
         showToast(Tr.tr("Saved to %1").arg(Paths.shortenHome(path)));
-        if (closeAfterSave) {
+        if (closeAfterSave && dirty) {
+            closeAfterSave = false;
+        } else if (closeAfterSave) {
             forceClose = true;
             discardSession();
             win.close();
         }
     }
 
-    function copyToClipboard(r: var, opts: var): void {
+    function copyToClipboard(r: var, opts: var, then: var): void {
         renderRegion(r, opts, result => {
             const tmp = `${sessionDir}/copy-${Date.now()}.png`;
             if (!result.saveToFile(tmp)) {
@@ -1003,6 +1036,8 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
             }
             Quickshell.execDetached(["sh", "-c", `wl-copy --type image/png < "$1"; rm -f "$1"`, "sh", tmp]);
             showToast(Tr.tr("Copied"));
+            if (then)
+                then();
         });
     }
 
@@ -1019,16 +1054,23 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
 
     function cut(): void {
         if (area) {
-            copyToClipboard(area, {});
-            eraseArea();
+            // (erased once it's copied, not before)
+            const r = area;
+            copyToClipboard(r, {}, () => {
+                area = r;
+                eraseArea();
+            });
         } else if (selected.length && selBox) {
             const ids = selected.slice();
             renderRegion(selBox, {
                 only: ids
             }, result => {
                 const tmp = `${sessionDir}/copy-${Date.now()}.png`;
-                if (result.saveToFile(tmp))
-                    Quickshell.execDetached(["sh", "-c", `wl-copy --type image/png < "$1"; rm -f "$1"`, "sh", tmp]);
+                if (!result.saveToFile(tmp)) {
+                    showToast(Tr.tr("Couldn't copy"));
+                    return;
+                }
+                Quickshell.execDetached(["sh", "-c", `wl-copy --type image/png < "$1"; rm -f "$1"`, "sh", tmp]);
                 removeIds(ids);
                 showToast(Tr.tr("Cut"));
             });
@@ -1151,7 +1193,7 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
         baseProbe.path = path;
         baseProbe.source = "";
         baseProbe.sourceSize = path.toLowerCase().endsWith(".svg") ? Qt.size(2048, 2048) : Qt.size(-1, -1);
-        baseProbe.source = `file://${path}`;
+        baseProbe.source = fileUrl(path);
     }
 
     function openFile(path: string): void {
@@ -1235,7 +1277,7 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
             path: path,
             done: done
         });
-        p.source = `file://${path}`;
+        p.source = fileUrl(path);
     }
 
     function paste(): void {
@@ -1964,12 +2006,8 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
         interval: 50
         onTriggered: {
             exportSrc.scheduleUpdate();
-            exporter.grabToImage(result => {
-                exporter.visible = false;
-                win.exportOnly = null;
-                win.exportPixelsOnly = false;
-                exportTimer.done(result);
-            }, exportTimer.size);
+            if (!exporter.grabToImage(result => win.exportDone(result), exportTimer.size))
+                win.exportDone(null);
         }
     }
 
@@ -2224,7 +2262,7 @@ esac`, "sh", tmp, path, ext, String(saveQuality)]
                                 y: win.doc.base?.y ?? 0
                                 width: win.doc.base?.w ?? 0
                                 height: win.doc.base?.h ?? 0
-                                source: win.doc.base ? `file://${win.doc.base.src}` : ""
+                                source: win.doc.base ? win.fileUrl(win.doc.base.src) : ""
                                 sourceSize: win.doc.base && win.doc.base.src.toLowerCase().endsWith(".svg") ? Qt.size(2048, 2048) : Qt.size(-1, -1)
                                 cache: false
                                 smooth: win.zoom < 3

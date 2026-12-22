@@ -6,6 +6,7 @@ mod cli;
 mod config;
 mod dns;
 mod filter;
+mod safety;
 mod stats;
 
 use std::fs;
@@ -99,6 +100,7 @@ pub fn run_daemon(args: &[String]) -> i32 {
         engine: RwLock::new(engine),
         stats: Mutex::new(StatsStore::default()),
         cache: Mutex::new(DnsCache::default()),
+        safety: Mutex::new(safety::SafetyCache::default()),
         upstream: RwLock::new(upstream),
     });
 
@@ -188,6 +190,12 @@ mod tests {
     };
     use crate::filter::{FilterEngine, FilterReason};
     use std::net::{Ipv4Addr, SocketAddr};
+
+    #[test]
+    fn hosts_lines_can_name_several_sites() {
+        let list = b"0.0.0.0 localhost ads.example.com track.example.com # x.example.com\n0.0.0.0 one.example.com\n";
+        assert_eq!(FilterEngine::count_rules(list), 3);
+    }
 
     fn sample_dns_query(name: &str, qtype: u16, txid: u16) -> Vec<u8> {
         let mut pkt = Vec::new();

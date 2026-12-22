@@ -21,9 +21,23 @@ Scope {
         return UPower.onBattery ? "battery" : "pluggedIn";
     }
 
+    property string lastPowerMode
+    // The power mode in use before the battery's Power saver: -1 = not known
+    property int profileBefore: -1
+
     onAutomaticPowerModeChanged: {
-        if (automaticPowerMode !== "")
-            PowerProfiles.profile = automaticPowerMode === "battery" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
+        if (automaticPowerMode === "battery") {
+            if (PowerProfiles.profile !== PowerProfile.PowerSaver) {
+                profileBefore = PowerProfiles.profile;
+                PowerProfiles.profile = PowerProfile.PowerSaver;
+            }
+        } else if (lastPowerMode === "battery") {
+            // Only what this changed itself: not a mode chosen meanwhile, nor at the shell's start
+            if (PowerProfiles.profile === PowerProfile.PowerSaver)
+                PowerProfiles.profile = profileBefore >= 0 ? profileBefore : PowerProfile.Balanced;
+            profileBefore = -1;
+        }
+        lastPowerMode = automaticPowerMode;
     }
 
     readonly property string automaticWallpaperMode: {
@@ -73,7 +87,12 @@ Scope {
             hibernateTimer.stop();
             return;
         }
-        Toaster.toast(Tr.tr("Hibernating in 5 seconds"), Tr.tr("Hibernating to prevent data loss"), "battery_android_alert", Toast.Error);
+        // Without hibernation, sleep: it uses little and keeps everything open until the charger
+        // is in (at 2% UPower turns the PC off)
+        if (SessionManager.canHibernate())
+            Toaster.toast(Tr.tr("Hibernating in 5 seconds"), Tr.tr("Hibernating to prevent data loss"), "battery_android_alert", Toast.Error);
+        else
+            Toaster.toast(Tr.tr("Sleeping in 5 seconds"), Tr.tr("The battery is almost empty: plug in the charger and save your work"), "battery_android_alert", Toast.Error);
         hibernateTimer.start();
     }
 
@@ -141,8 +160,12 @@ Scope {
 
         interval: 5000
         onTriggered: {
-            if (root.criticalBattery)
+            if (!root.criticalBattery)
+                return;
+            if (SessionManager.canHibernate())
                 SessionManager.hibernate();
+            else
+                SessionManager.suspend();
         }
     }
 }

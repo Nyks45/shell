@@ -22,6 +22,7 @@ import pty
 import pwd
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -33,6 +34,35 @@ DRY = False
 
 class Refused(Exception):
     pass
+
+
+class Output:
+    """stdout or stderr that goes quiet when whoever reads it is gone (the shell restarted), so
+    a running update still ends properly instead of dying on its next line."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        try:
+            return self.stream.write(text)
+        except OSError:
+            self.lost()
+            return len(text)
+
+    def flush(self):
+        try:
+            self.stream.flush()
+        except OSError:
+            self.lost()
+
+    def lost(self):
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, self.stream.fileno())
+        os.close(null)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 def run(*cmd, input=None, check=True, ok_codes=(0,)):
@@ -54,12 +84,16 @@ def run_pacman_upgrade(*args):
     if DRY:
         return
 
+    # Never stopped halfway (pacman, in its own terminal, doesn't get these either)
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, lambda *_: None)
+
     master, slave = pty.openpty()
     try:
         # A fixed width keeps package names, transfer stats and percentages readable.
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 120, 0, 0))
         try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, start_new_session=True)
         finally:
             os.close(slave)
 
@@ -111,8 +145,19 @@ def write_file(path, text):
     tmp = path + ".caelestia-new"
     with open(tmp, "w") as f:
         f.write(text)
+        # On the disk before it takes the old one's place: a power cut on the FAT boot partition
+        # could leave an empty file otherwise
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+    folder = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    except OSError:
+        pass
+    finally:
+        os.close(folder)
 
 
 def caller():
@@ -156,12 +201,12 @@ def act_power_key(args):
 
 
 LID_SWITCH_KEYS = {"undocked": "HandleLidSwitch", "docked": "HandleLidSwitchDocked"}
-LID_SWITCH_ACTIONS = {"suspend", "lock", "ignore"}
+LID_SWITCH_ACTIONS = {"suspend", "lock", "ignore", "hibernate", "suspend-then-hibernate"}
 
 
 def act_lid_switch(args):
     """lid-switch CONDITION ACTION: what logind does when the laptop lid closes."""
-    need(args, 2, "lid-switch undocked|docked suspend|lock|ignore")
+    need(args, 2, "lid-switch undocked|docked suspend|suspend-then-hibernate|hibernate|lock|ignore")
     condition, action = args
     if condition not in LID_SWITCH_KEYS or action not in LID_SWITCH_ACTIONS:
         raise Refused("unknown lid switch condition or action")
@@ -189,6 +234,7 @@ def _battery_threshold_paths():
 
 BATTERY_RULE = "/etc/udev/rules.d/90-caelestia-battery-limit.rules"
 BATTERY_OVERRIDE = "/run/caelestia-battery-oneshot"
+BATTERY_RESTORE = "/usr/bin/systemd-run --no-block --collect --unit=caelestia-battery-restore /usr/lib/caelestia/caelestia-admin battery-oneshot-end"
 
 
 def _battery_rule(pct):
@@ -197,7 +243,20 @@ def _battery_rule(pct):
         # Only when it differs: the write (ASUS WMI, ~1 s in ACPI) makes the battery send a change
         # event, which matched again and wrote again, once a second for ever
         f'ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", TEST!="{BATTERY_OVERRIDE}", ATTR{{charge_control_end_threshold}}!="{pct}", ATTR{{charge_control_end_threshold}}="{pct}"\n'
+        # "Charge to 100% once": full now, back to the limit
+        f'ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", TEST=="{BATTERY_OVERRIDE}", ATTR{{status}}=="Full", RUN+="{BATTERY_RESTORE}"\n'
+        f'ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="BAT*", TEST=="{BATTERY_OVERRIDE}", ATTR{{capacity}}=="100", RUN+="{BATTERY_RESTORE}"\n'
     )
+
+
+def _saved_battery_limit():
+    """The limit our udev rule keeps, or None."""
+    try:
+        with open(BATTERY_RULE) as f:
+            m = re.search(r'ATTR\{charge_control_end_threshold\}="(\d+)"', f.read())
+    except OSError:
+        return None
+    return m.group(1) if m and m.group(1) in BATTERY_LIMITS else None
 
 
 def _clear_battery_override():
@@ -245,16 +304,11 @@ def act_battery_limit(args):
 def act_battery_oneshot(args):
     """battery-oneshot: allow a one-time 100% charge without changing the saved limit."""
     need(args, 0, "battery-oneshot")
-    # Upgrade our previous rule before the first write. Its change handler
-    # would immediately undo both asusctl and direct sysfs requests.
-    if os.path.isfile(BATTERY_RULE):
-        with open(BATTERY_RULE) as f:
-            saved = f.read()
-        for pct in BATTERY_LIMITS:
-            rule = _battery_rule(pct)
-            if saved == rule.replace(f'TEST!="{BATTERY_OVERRIDE}", ', ''):
-                write_file(BATTERY_RULE, rule)
-                break
+    # The rule this version writes, before the first write: an older one undoes the request at
+    # once, or never puts the limit back.
+    pct = _saved_battery_limit()
+    if pct:
+        write_file(BATTERY_RULE, _battery_rule(pct))
         run("udevadm", "control", "--reload")
 
     write_file(BATTERY_OVERRIDE, "100\n")
@@ -263,6 +317,18 @@ def act_battery_oneshot(args):
     except (OSError, Refused, SystemExit):
         _clear_battery_override()
         raise
+
+
+def act_battery_oneshot_end(args):
+    """battery-oneshot-end: the battery is full (udev): the saved limit applies again."""
+    need(args, 0, "battery-oneshot-end")
+    if not DRY and not os.path.exists(BATTERY_OVERRIDE):
+        return
+    pct = _saved_battery_limit()
+    if pct:
+        act_battery_limit([pct])
+    else:
+        _clear_battery_override()
 
 
 def _charge_once():
@@ -283,6 +349,121 @@ def _charge_once():
         if not DRY:
             with open(p, "w") as f:
                 f.write("100\n")
+
+
+# --- hibernation -------------------------------------------------------------
+
+SWAP_DIR = "/swap"
+SWAP_FILE = SWAP_DIR + "/swapfile"
+SWAP_SUBVOL = "@swap"
+SLEEP_CONF = "/etc/systemd/sleep.conf.d/90-caelestia-hibernation.conf"
+SWAP_MARK = "# hibernation (Caelestia Settings > Power & sleep)"
+
+
+def _fstab_swap(lines_to_add):
+    """fstab with our lines replaced by LINES_TO_ADD."""
+    with open("/etc/fstab") as f:
+        lines = f.read().rstrip("\n").split("\n")
+    out, skip = [], False
+    for l in lines:
+        if l.strip() == SWAP_MARK:
+            skip = True
+            continue
+        if skip and l.split()[:1] and l.split()[0] != "#" and (SWAP_DIR in l.split()[:2] or l.split()[0] == SWAP_FILE):
+            continue
+        skip = False
+        out.append(l)
+    while out and not out[-1].strip():
+        out.pop()
+    if lines_to_add:
+        out += ["", SWAP_MARK, *lines_to_add]
+    write_file("/etc/fstab", "\n".join(out) + "\n")
+
+
+def _btrfs_top():
+    """The root filesystem's top level, mounted in a private folder."""
+    uuid = subprocess.run(["findmnt", "-no", "UUID", "/"], text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
+    top = "/run/caelestia-btrfs-top"
+    if not DRY:
+        os.makedirs(top, mode=0o700, exist_ok=True)
+    run("mount", "-o", "subvolid=5", f"UUID={uuid}", top)
+    return top, uuid
+
+
+def act_hibernation(args):
+    """hibernation on|off: a swap file as big as the memory for hibernating (the memory's own
+    compressed swap stays first in line), and sleep that turns into hibernation after a while."""
+    need(args, 1, "hibernation on|off")
+    if args[0] not in ("on", "off"):
+        raise Refused("usage: hibernation on|off")
+    btrfs = subprocess.run(["findmnt", "-no", "FSTYPE", "/"], text=True, stdout=subprocess.PIPE).stdout.strip() == "btrfs"
+
+    if args[0] == "off":
+        if os.path.exists(SWAP_FILE):
+            run("swapoff", SWAP_FILE, check=False)
+            run("rm", "-f", SWAP_FILE)
+        _fstab_swap([])
+        if btrfs and os.path.ismount(SWAP_DIR):
+            run("umount", SWAP_DIR)
+            top = _btrfs_top()[0]
+            try:
+                run("btrfs", "subvolume", "delete", os.path.join(top, SWAP_SUBVOL), check=False)
+            finally:
+                run("umount", top)
+        if not DRY and os.path.exists(SLEEP_CONF):
+            os.unlink(SLEEP_CONF)
+        run("systemctl", "daemon-reload")
+        return
+
+    # What it needs: systemd in the initramfs finds the image by itself (the place is kept in the
+    # firmware's variables), and a kernel that isn't locked down
+    if not os.path.isdir("/sys/firmware/efi"):
+        raise Refused("hibernation needs UEFI here")
+    try:
+        with open("/sys/kernel/security/lockdown") as f:
+            if "[none]" not in f.read():
+                raise Refused("this kernel is locked down and refuses to hibernate")
+    except OSError:
+        pass
+    with open("/etc/mkinitcpio.conf") as f:
+        hooks = re.findall(r"^\s*HOOKS=\(([^)]*)\)", f.read(), re.M)
+    if not hooks or "systemd" not in hooks[-1].split():
+        raise Refused("the initramfs has no systemd hook, so nothing would resume")
+    with open("/proc/meminfo") as f:
+        gib = -(-int(re.search(r"MemTotal:\s+(\d+)", f.read()).group(1)) // 1048576) + 1
+    if not os.path.exists(SWAP_FILE):
+        free = shutil.disk_usage("/").free / 1024 ** 3
+        if free < gib + 10:
+            raise Refused(f"it needs {gib} GB for the memory and there are {free:.0f} GB free")
+        if btrfs:
+            # Its own subvolume: a swap file inside the system's would stop its snapshots
+            top, uuid = _btrfs_top()
+            try:
+                if not os.path.isdir(os.path.join(top, SWAP_SUBVOL)):
+                    run("btrfs", "subvolume", "create", os.path.join(top, SWAP_SUBVOL))
+            finally:
+                run("umount", top)
+            if not DRY:
+                os.makedirs(SWAP_DIR, exist_ok=True)
+            if not os.path.ismount(SWAP_DIR):
+                run("mount", "-o", f"noatime,subvol=/{SWAP_SUBVOL}", f"UUID={uuid}", SWAP_DIR)
+            run("btrfs", "filesystem", "mkswapfile", "--size", f"{gib}g", "--uuid", "clear", SWAP_FILE)
+        else:
+            if not DRY:
+                os.makedirs(SWAP_DIR, mode=0o700, exist_ok=True)
+            run("mkswap", "--size", f"{gib}G", "--file", SWAP_FILE)
+    entries = [f"{SWAP_FILE} none swap defaults,nofail,pri=1 0 0"]  # nofail: never in the way of booting
+    if btrfs:
+        uuid = subprocess.run(["findmnt", "-no", "UUID", "/"], text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
+        entries.insert(0, f"UUID={uuid} {SWAP_DIR} btrfs noatime,nofail,subvol=/{SWAP_SUBVOL} 0 0")
+    _fstab_swap(entries)
+    with open("/proc/swaps") as f:
+        active = SWAP_FILE in f.read()
+    if not active:
+        run("swapon", "--priority", "1", SWAP_FILE)
+    write_file(SLEEP_CONF, "# Managed by Caelestia Settings > Power & sleep\n[Sleep]\n# On battery, sleep turns into hibernation after\n"
+                           "# this long (sooner if the battery runs low)\nHibernateDelaySec=2h\nHibernateOnACPower=no\n")
+    run("systemctl", "daemon-reload")
 
 
 CAMERA_IDS = ("3277", "0059")  # the Zenbook S 14's webcam: camera, IR camera and presence sensor
@@ -1711,7 +1892,9 @@ def running_kernel():
 def act_kernel_install(args):
     """kernel-install NAME: a kernel with its headers (and NVIDIA modules), added to the boot menu."""
     need(args, 1, "kernel-install NAME")
-    if not KERNEL.match(args[0]) or args[0].endswith(("-headers", "-docs")):
+    # Every kernel comes with its headers package; linux-firmware and the like don't
+    if not KERNEL.match(args[0]) or args[0].endswith(("-headers", "-docs")) or subprocess.run(
+            ["pacman", "-Si", args[0] + "-headers"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
         raise Refused("not a kernel package name")
     run("pacman", "-S", "--needed", "--noconfirm", "--", *kernel_pkgs(args[0]))
     # Secure Boot with sbctl: sign the new kernel and remember it (sbctl's
@@ -1728,6 +1911,40 @@ def act_kernel_install(args):
     act_boot_kernels([])
 
 
+def _drop_kernel(lines, name, others):
+    """Take kernel NAME out of LINES: the main entry starts the first of OTHERS that has an
+    initramfs instead, and submenus loading NAME go. Whether anything changed."""
+    loads = re.compile(rf"^loader\s+(\S*/)?vmlinuz-{re.escape(name)}$")
+    changed = False
+    found = find_linux_entry(lines)
+    if found is None:
+        return False
+    _, entry, end = found
+    own = list(entry_own_lines(lines, entry, end))
+    if any(loads.match(lines[i].strip()) for i in own):
+        new = next((k for k in others if os.path.exists(f"/boot/initramfs-{k}.img")), None)
+        if new is None:
+            raise Refused("no other kernel with an initramfs to start instead")
+        for i in own:
+            bare = lines[i].strip()
+            if loads.match(bare):
+                lines[i] = f"    loader   /vmlinuz-{new}"
+            elif re.match(r"^initrd\s", bare):
+                lines[i] = f"    initrd   /initramfs-{new}.img"
+        print(f"The boot menu starts {new} by default now", flush=True)
+        changed = True
+    i = 0
+    while i < len(lines):
+        if re.match(r"^\s*submenuentry\b.*\{\s*$", lines[i]):
+            end = block_end(lines, i)
+            if end is not None and any(loads.match(l.strip()) for l in lines[i:end + 1]):
+                del lines[i:end + 1]
+                changed = True
+                continue
+        i += 1
+    return changed
+
+
 def act_kernel_remove(args):
     """kernel-remove NAME: never the running one or the last one."""
     need(args, 1, "kernel-remove NAME")
@@ -1737,8 +1954,15 @@ def act_kernel_remove(args):
     if name == running_kernel():
         raise Refused("that's the kernel running now")
     installed = [f[len("vmlinuz-"):] for f in os.listdir("/boot") if f.startswith("vmlinuz-")]
+    if name not in installed:
+        raise Refused("not an installed kernel")
     if len(installed) <= 1:
         raise Refused("it's the only kernel")
+    # The boot menu first: were it the one that starts by default, nothing would boot afterwards
+    if os.path.exists(REFIND_CONF):
+        lines = refind_lines()
+        if _drop_kernel(lines, name, [k for k in (running_kernel(), *sorted(installed)) if k in installed and k != name]):
+            refind_write(lines, backup=False)
     pkgs = [p for p in kernel_pkgs(name) if subprocess.run(["pacman", "-Qi", p], stdout=subprocess.DEVNULL,
                                                            stderr=subprocess.DEVNULL).returncode == 0]
     run("pacman", "-Rs", "--noconfirm", "--", *pkgs)
@@ -2423,6 +2647,8 @@ ACTIONS = {
     "battery-limit": act_battery_limit,
     "gpu-xe": act_gpu_xe,
     "battery-oneshot": act_battery_oneshot,
+    "battery-oneshot-end": act_battery_oneshot_end,
+    "hibernation": act_hibernation,
     "camera": act_camera,
     "face": act_face,
     "install": act_install,
@@ -2491,6 +2717,7 @@ def main(argv):
         return 2
     os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/bin"
     os.environ["LC_ALL"] = "C.UTF-8"
+    sys.stdout, sys.stderr = Output(sys.stdout), Output(sys.stderr)
     try:
         ACTIONS[argv[0]](argv[1:])
     except Refused as e:

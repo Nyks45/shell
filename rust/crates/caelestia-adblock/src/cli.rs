@@ -220,6 +220,7 @@ fn mock_status(data: &mut Value) -> Value {
         "userRules": data.get("userRules").cloned().unwrap_or_else(|| json!([])),
         "safeBrowsing": data.get("safeBrowsing").and_then(|v| v.as_bool()).unwrap_or(false),
         "safeSearch": data.get("safeSearch").and_then(|v| v.as_bool()).unwrap_or(false),
+        "safeSearchYoutube": data.get("safeSearchYoutube").and_then(|v| v.as_bool()).unwrap_or(true),
         "parental": data.get("parental").and_then(|v| v.as_bool()).unwrap_or(false),
         "blockedServices": data.get("blockedServices").cloned().unwrap_or_else(|| json!([])),
         "availableServices": data.get("availableServices").cloned().unwrap_or_else(curated_services_json),
@@ -460,6 +461,7 @@ fn collect_live_status() -> Result<Value, String> {
     }
     if let Ok(ss) = api_call("GET", "/control/safesearch/status", None, 10) {
         res["safeSearch"] = Value::Bool(ss.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false));
+        res["safeSearchYoutube"] = Value::Bool(ss.get("youtube").and_then(|v| v.as_bool()).unwrap_or(true));
     }
     if let Ok(pr) = api_call("GET", "/control/parental/status", None, 10) {
         res["parental"] = Value::Bool(pr.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false));
@@ -600,7 +602,7 @@ fn cmd_querylog(args: &[String]) -> Result<Value, String> {
                 .trim_end_matches('.');
             let qtype = q.and_then(|x| x.get("type")).and_then(|v| v.as_str()).unwrap_or("");
             let reason = entry.get("reason").and_then(|v| v.as_str()).unwrap_or("");
-            let blocked = reason.starts_with("Filtered");
+            let blocked = reason.starts_with("Filtered") && reason != "FilteredSafeSearch";
 
             let (rule_text, filter_id) = if let Some(first) = entry
                 .get("rules")
@@ -877,9 +879,16 @@ pub fn run(args: &[String]) -> i32 {
             if !matches!(st, "on" | "off") {
                 return Err(format!("invalid state: {st}"));
             }
+            if kind == "safesearch-youtube" && !is_mock() {
+                let mut cur = api_call("GET", "/control/safesearch/status", None, 10)?;
+                cur["youtube"] = Value::Bool(enabled);
+                api_call("PUT", "/control/safesearch/settings", Some(&cur), 10)?;
+                return collect_live_status();
+            }
             if is_mock() {
                 let mut d = load_mock();
                 let key = match kind {
+                    "safesearch-youtube" => "safeSearchYoutube",
                     "safebrowsing" => "safeBrowsing",
                     "parental" => "parental",
                     "safesearch" => "safeSearch",

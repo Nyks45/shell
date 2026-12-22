@@ -26,6 +26,9 @@ public:
     Q_INVOKABLE void poweroff();
     Q_INVOKABLE void reboot();
 
+    // Whether logind can hibernate now (swap on disk, a kernel that allows it)
+    Q_INVOKABLE [[nodiscard]] bool canHibernate() const;
+
     Q_INVOKABLE bool exec(const QStringList& command);
     Q_INVOKABLE bool setBrightness(const QString& subsystem, const QString& device, quint32 value);
 

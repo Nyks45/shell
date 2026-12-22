@@ -45,6 +45,8 @@ pub struct QueryLogEntry {
 pub struct StatsStore {
     num_queries: u64,
     num_blocked_filtering: u64,
+    num_malware: u64,
+    num_adult: u64,
     total_elapsed_ms: f64,
     current_hour_key: u64,
     dns_queries: [u64; 24],
@@ -129,7 +131,11 @@ impl StatsStore {
         trim_top_map(&mut self.top_queried);
 
         if blocked {
-            self.num_blocked_filtering += 1;
+            match rec.reason {
+                FilterReason::BlockedMalware => self.num_malware += 1,
+                FilterReason::BlockedAdult => self.num_adult += 1,
+                _ => self.num_blocked_filtering += 1,
+            }
             self.blocked_filtering[23] += 1;
             *self.top_blocked.entry(rec.domain.to_string()).or_insert(0) += 1;
             trim_top_map(&mut self.top_blocked);
@@ -178,8 +184,8 @@ impl StatsStore {
         serde_json::json!({
             "num_dns_queries": self.num_queries,
             "num_blocked_filtering": self.num_blocked_filtering,
-            "num_replaced_safebrowsing": 0,
-            "num_replaced_parental": 0,
+            "num_replaced_safebrowsing": self.num_malware,
+            "num_replaced_parental": self.num_adult,
             "avg_processing_time": avg_sec,
             "top_blocked_domains": top_pairs(&self.top_blocked, 12),
             "top_queried_domains": top_pairs(&self.top_queried, 12),
@@ -211,6 +217,8 @@ impl StatsStore {
     pub fn reset_stats(&mut self) {
         self.num_queries = 0;
         self.num_blocked_filtering = 0;
+        self.num_malware = 0;
+        self.num_adult = 0;
         self.total_elapsed_ms = 0.0;
         self.dns_queries = [0; 24];
         self.blocked_filtering = [0; 24];

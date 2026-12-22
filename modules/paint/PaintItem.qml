@@ -147,7 +147,7 @@ Item {
         height: root.d?.h ?? 0
 
         sourceComponent: Image {
-            source: root.d?.src ? (root.d.src.startsWith("/") ? `file://${root.d.src}` : root.d.src) : ""
+            source: root.d?.src ? (root.d.src.startsWith("/") ? `file://${root.d.src.split("/").map(encodeURIComponent).join("/")}` : root.d.src) : ""
             fillMode: Image.Stretch
             smooth: true
             mipmap: true

@@ -33,6 +33,8 @@ class GeneralIdleTimeout : public settings::ObjectNode {
     CONFIG_PROPERTY(bool, inhibitWhenAudio, false)
     CONFIG_PROPERTY(bool, inhibitWhenCharging, false)
     CONFIG_PROPERTY(bool, respectInhibitors, true)
+    // Only on "battery" or plugged in ("ac"); empty: both
+    CONFIG_PROPERTY(QString, power, u""_s)
 };
 CONFIG_LIST_TYPE(GeneralIdleTimeout, GeneralIdleTimeoutList)
 

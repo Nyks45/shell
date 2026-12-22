@@ -331,11 +331,15 @@ fn login() {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_secs_f64(interval));
-            let r = post_form(
+            let r = match post_form(
                 "IAuthenticationService/PollAuthSessionStatus/v1/",
                 &[("client_id", &client_id), ("request_id", &request_id)],
-            )
-            .map_err(|e| format!("{e:?}"))?;
+            ) {
+                Ok(r) => r,
+                // A hiccup of the network while the code is being scanned: ask again
+                Err(PostError::Other(_)) => continue,
+                Err(e) => return Err(format!("{e:?}")),
+            };
 
             let refresh = value_as_string(r.get("refresh_token"));
             if !refresh.is_empty() {

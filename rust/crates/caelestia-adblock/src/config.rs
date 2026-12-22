@@ -1,6 +1,7 @@
 //! Configuration, state persistence, and AdGuardHome.yaml migration.
 
 use std::fs;
+use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -315,8 +316,16 @@ pub fn atomic_write(path: &Path, content: &[u8], mode: u32) -> std::io::Result<(
         path.file_name().and_then(|s| s.to_str()).unwrap_or("dnsd"),
         std::process::id()
     ));
-    fs::write(&tmp, content)?;
-    fs::set_permissions(&tmp, fs::Permissions::from_mode(mode))?;
+    // (on the disk before it takes the old one's place: a power cut leaves one of the two)
+    let written = fs::File::create(&tmp).and_then(|mut f| {
+        f.set_permissions(fs::Permissions::from_mode(mode))?;
+        f.write_all(content)?;
+        f.sync_all()
+    });
+    if let Err(err) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
     if let Err(err) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(err);
@@ -326,10 +335,15 @@ pub fn atomic_write(path: &Path, content: &[u8], mode: u32) -> std::io::Result<(
 
 impl DnsdConfig {
     pub fn load_or_migrate(cfg_path: &Path, yaml_path: Option<&Path>) -> Self {
-        if let Ok(raw) = fs::read_to_string(cfg_path)
-            && let Ok(parsed) = serde_json::from_str::<Self>(&raw)
-        {
-            return parsed;
+        if let Ok(raw) = fs::read_to_string(cfg_path) {
+            match serde_json::from_str::<Self>(&raw) {
+                Ok(parsed) => return parsed,
+                Err(e) => {
+                    // Kept aside: the next save would write over the lists and rules in it
+                    eprintln!("caelestia-dnsd: {} is unreadable: {e}", cfg_path.display());
+                    let _ = fs::copy(cfg_path, cfg_path.with_extension("json.broken"));
+                }
+            }
         }
         if let Some(yp) = yaml_path
             && let Ok(yaml_raw) = fs::read_to_string(yp)

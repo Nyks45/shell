@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import qs.components.controls
 import qs.utils
 import qs.services
@@ -36,7 +37,26 @@ PageBase {
 
     // A command list for the sleep action. (A JS array would arrive as a
     // generic list, which the option's string-or-string-list type drops.)
-    readonly property list<string> suspendAction: ["suspend"]
+    readonly property list<string> suspendAction: hibernation ? ["suspend-then-hibernate"] : ["suspend"]
+
+    // Hibernation set up (a swap file on the disk; logind says it can)
+    property bool hibernation: SessionManager.canHibernate()
+    property bool hibernationPending
+
+    function setHibernation(on: bool): void {
+        if (hibernationPending)
+            return;
+        hibernationPending = true;
+        Admin.run("hibernation", [on ? "on" : "off"], on ? Tr.tr("Set up hibernation") : Tr.tr("Turn hibernation off"), () => {
+            hibernationPending = false;
+            hibernation = SessionManager.canHibernate();
+            // "Sleep after" goes along
+            const list = GlobalConfig.general.idle.timeouts;
+            for (let i = 0; i < list.count; i++)
+                if (kindOf(list.at(i).idleAction) === "sleep")
+                    list.at(i).idleAction = suspendAction;
+        });
+    }
 
     readonly property bool laptopBattery: UPower.displayDevice.ready && UPower.displayDevice.isLaptopBattery && UPower.displayDevice.isPresent
     property string lidUndocked
@@ -80,7 +100,8 @@ PageBase {
     // Minutes; 0 = never
     readonly property list<int> minutes: [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120]
 
-    property string powerProfile
+    // Live: Fn+F and the battery settings change it too
+    readonly property string powerProfile: PowerProfiles.profile === PowerProfile.PowerSaver ? "power-saver" : PowerProfiles.profile === PowerProfile.Performance ? "performance" : "balanced"
     property list<string> powerProfiles
     property bool powerProfilesChecked
     property var activeInhibitors: []
@@ -102,12 +123,14 @@ PageBase {
         return reasons.join(", ");
     }
 
-    // The idle timeout doing `kind` (lock, screen, sleep), or null
-    function timeoutFor(kind: string): var {
+    // The idle timeout doing `kind` (lock, screen, sleep) on `power` ("battery", "ac", or "" where
+    // there's no battery), or null
+    function timeoutFor(kind: string, power: string): var {
         const list = GlobalConfig.general.idle.timeouts;
         for (let i = 0; i < list.count; i++) {
-            if (kindOf(list.at(i).idleAction) === kind)
-                return list.at(i);
+            const t = list.at(i);
+            if (kindOf(t.idleAction) === kind && (!power || !t.power || t.power === power))
+                return t;
         }
         return null;
     }
@@ -124,39 +147,45 @@ PageBase {
         return "";
     }
 
-    function setTimeout(kind: string, mins: int): void {
+    function setTimeout(kind: string, power: string, mins: int): void {
         const list = GlobalConfig.general.idle.timeouts;
         for (let i = 0; i < list.count; i++) {
-            if (kindOf(list.at(i).idleAction) !== kind)
+            const t = list.at(i);
+            if (kindOf(t.idleAction) !== kind || (power && t.power && t.power !== power))
                 continue;
-            if (mins === 0)
+            if (power && !t.power) {
+                // One for both until now: it stays the other's
+                t.power = power === "battery" ? "ac" : "battery";
+                if (mins > 0)
+                    list.insert(newTimeout(kind, power, mins, t));
+            } else if (mins === 0) {
                 list.remove(i);
-            else {
-                list.at(i).timeout = mins * 60;
-                // Plain sleep: this setting is "Sleep after"
+            } else {
+                t.timeout = mins * 60;
                 if (kind === "sleep")
-                    list.at(i).idleAction = root.suspendAction;
+                    t.idleAction = root.suspendAction;
             }
             return;
         }
-        if (mins === 0)
-            return;
-        if (kind === "lock")
-            list.insert({
-                timeout: mins * 60,
-                idleAction: "lock"
-            });
-        else if (kind === "screen")
-            list.insert({
-                timeout: mins * 60,
-                idleAction: "dpms off",
-                returnAction: "dpms on"
-            });
-        else
-            list.insert({
-                timeout: mins * 60,
-                idleAction: root.suspendAction
-            });
+        if (mins > 0)
+            list.insert(newTimeout(kind, power, mins, null));
+    }
+
+    // LIKE: the timeout it splits off from, for its other settings
+    function newTimeout(kind: string, power: string, mins: int, like: var): var {
+        const t = {
+            timeout: mins * 60,
+            power: power,
+            idleAction: kind === "lock" ? "lock" : kind === "screen" ? "dpms off" : root.suspendAction
+        };
+        if (kind === "screen")
+            t.returnAction = "dpms on";
+        if (like) {
+            t.inhibitWhenAudio = like.inhibitWhenAudio;
+            t.inhibitWhenCharging = like.inhibitWhenCharging;
+            t.respectInhibitors = like.respectInhibitors;
+        }
+        return t;
     }
 
     function minutesLabel(m: int): string {
@@ -186,25 +215,69 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         SectionHeader {
-            text: Tr.tr("Screen & sleep")
+            text: root.laptopBattery ? Tr.tr("Screen & sleep on battery") : Tr.tr("Screen & sleep")
         }
 
         TimeoutRow {
             kind: "screen"
+            power: root.laptopBattery ? "battery" : ""
             label: Tr.tr("Turn off the screen after")
             subtext: Tr.tr("It comes back on when you move the mouse or press a key")
         }
 
         TimeoutRow {
             kind: "lock"
+            power: root.laptopBattery ? "battery" : ""
             label: Tr.tr("Lock the screen after")
             subtext: Tr.tr("Time without input before the lock screen shows")
         }
 
         TimeoutRow {
             kind: "sleep"
+            power: root.laptopBattery ? "battery" : ""
             label: Tr.tr("Sleep after")
-            subtext: Tr.tr("The PC goes to sleep; press a key or the power button to wake it")
+            subtext: root.hibernation && power !== "ac" ? Tr.tr("The PC goes to sleep, and hibernates after two hours of it on battery") : Tr.tr("The PC goes to sleep; press a key or the power button to wake it")
+        }
+
+        SectionHeader {
+            visible: root.laptopBattery
+            text: Tr.tr("Screen & sleep plugged in")
+        }
+
+        TimeoutRow {
+            visible: root.laptopBattery
+            kind: "screen"
+            power: "ac"
+            label: Tr.tr("Turn off the screen after")
+            subtext: Tr.tr("It comes back on when you move the mouse or press a key")
+        }
+
+        TimeoutRow {
+            visible: root.laptopBattery
+            kind: "lock"
+            power: "ac"
+            label: Tr.tr("Lock the screen after")
+            subtext: Tr.tr("Time without input before the lock screen shows")
+        }
+
+        TimeoutRow {
+            visible: root.laptopBattery
+            kind: "sleep"
+            power: "ac"
+            label: Tr.tr("Sleep after")
+            subtext: root.hibernation && power !== "ac" ? Tr.tr("The PC goes to sleep, and hibernates after two hours of it on battery") : Tr.tr("The PC goes to sleep; press a key or the power button to wake it")
+        }
+
+        SectionHeader {
+            text: Tr.tr("When it sleeps")
+        }
+
+        ToggleRow {
+            text: Tr.tr("Hibernation")
+            subtext: root.hibernationPending ? Tr.tr("Applying…") : Tr.tr("Keeps everything open on the disk with the power off: after a long sleep on battery, and before the battery runs out. Takes as much disk space as there is memory")
+            checked: root.hibernation
+            disabled: root.hibernationPending
+            onToggled: root.setHibernation(checked)
         }
 
         ToggleRow {
@@ -250,8 +323,7 @@ PageBase {
             menuItems: profileItems.instances
             active: profileItems.instances.find(i => i.value === root.powerProfile) ?? null
             onSelected: item => {
-                root.powerProfile = item.value;
-                Quickshell.execDetached(["powerprofilesctl", "set", item.value]);
+                PowerProfiles.profile = item.value === "power-saver" ? PowerProfile.PowerSaver : item.value === "performance" ? PowerProfile.Performance : PowerProfile.Balanced;
             }
 
             Variants {
@@ -303,6 +375,11 @@ PageBase {
                     value: "suspend"
                 },
                 MenuItem {
+                    text: Tr.tr("Hibernate")
+                    icon: "mode_standby"
+                    value: "hibernate"
+                },
+                MenuItem {
                     text: Tr.tr("Do nothing")
                     icon: "block"
                     value: "ignore"
@@ -320,7 +397,7 @@ PageBase {
         ToggleRow {
             visible: root.laptopBattery
             text: Tr.tr("Switch to Power saver on battery")
-            subtext: Tr.tr("Automatically use Power saver when unplugged and Balanced on AC")
+            subtext: Tr.tr("Power saver while unplugged, and the mode you had before when plugged in again")
             checked: GlobalConfig.general.battery.powerSaverOnBattery
             onToggled: GlobalConfig.general.battery.powerSaverOnBattery = checked
         }
@@ -343,6 +420,11 @@ PageBase {
                     text: Tr.tr("Sleep")
                     icon: "bedtime"
                     value: "suspend"
+                },
+                MenuItem {
+                    text: Tr.tr("Sleep, then hibernate")
+                    icon: "mode_standby"
+                    value: "suspend-then-hibernate"
                 },
                 MenuItem {
                     text: Tr.tr("Lock")
@@ -369,6 +451,11 @@ PageBase {
                     text: Tr.tr("Sleep")
                     icon: "bedtime"
                     value: "suspend"
+                },
+                MenuItem {
+                    text: Tr.tr("Sleep, then hibernate")
+                    icon: "mode_standby"
+                    value: "suspend-then-hibernate"
                 },
                 MenuItem {
                     text: Tr.tr("Lock")
@@ -421,7 +508,7 @@ PageBase {
             visible: root.hasChargeLimit && root.chargeLimit > 0 && root.chargeLimit < 100
             icon: "bolt"
             text: Tr.tr("Charge to 100% once")
-            subtext: Tr.tr("Temporarily lift the charge cap for travel; your saved limit returns on next reboot")
+            subtext: Tr.tr("For travel: your saved limit comes back once the battery is full")
             disabled: root.chargeLimitPending
             onClicked: root.requestOneShotCharge()
         }
@@ -496,14 +583,6 @@ PageBase {
         }
 
         Process {
-            running: true
-            command: ["powerprofilesctl", "get"]
-            stdout: StdioCollector {
-                onStreamFinished: root.powerProfile = text.trim()
-            }
-        }
-
-        Process {
             id: inhibitProc
 
             running: true
@@ -536,11 +615,12 @@ PageBase {
     // as the row's text.
     component TimeoutRow: SelectRow {
         required property string kind
-        readonly property int current: Math.round((root.timeoutFor(kind)?.timeout ?? 0) / 60)
+        required property string power
+        readonly property int current: Math.round((root.timeoutFor(kind, power)?.timeout ?? 0) / 60)
 
         menuItems: minuteItems.instances
         active: minuteItems.instances.find(i => i.value === current) ?? null
         fallbackText: root.minutesLabel(current)
-        onSelected: item => root.setTimeout(kind, item.value)
+        onSelected: item => root.setTimeout(kind, power, item.value)
     }
 }

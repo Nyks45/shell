@@ -529,8 +529,9 @@ void Processes::tick() {
 
         const auto prev = m_procs.constFind(pid);
         const bool known = prev != m_procs.constEnd() && prev->started == p.started;
-        // The command line doesn't change: read once
-        if (known) {
+        p.comm = p.name;
+        // The command line doesn't change until it runs another program: read once
+        if (known && prev->comm == p.comm) {
             p.command = prev->command;
             p.name = prev->name; // (the full name worked out the first time)
             p.unit = prev->unit;

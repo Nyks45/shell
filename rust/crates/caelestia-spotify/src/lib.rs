@@ -26,6 +26,7 @@ const REDIRECT_URI: &str = "http://127.0.0.1:47811/callback";
 const SCOPES: &str = "playlist-read-private playlist-read-collaborative user-library-read user-read-recently-played user-read-private";
 const KEYRING_ARGS: [&str; 4] = ["service", "caelestia-spotify", "kind", "refresh-token"];
 
+const EXPIRED: &str = "The Spotify login expired: log in again";
 const USAGE: &str = "Spotify for the shell's media page: log in (PKCE, no client secret), then read the library.
 
   caelestia-spotify login             open the browser to log in; waits for the redirect
@@ -291,7 +292,12 @@ fn access_token() -> Result<String, SpotifyErr> {
         ("grant_type", "refresh_token"),
         ("refresh_token", &refresh),
         ("client_id", &cid),
-    ])?;
+    ])
+    .map_err(|e| match e {
+        // The login was withdrawn or ran out
+        SpotifyErr::HttpStatus(400 | 401, _) => SpotifyErr::Fatal(EXPIRED.into()),
+        other => other,
+    })?;
 
     if let Some(new_rt) = t.get("refresh_token").and_then(|v| v.as_str())
         && !new_rt.is_empty()
@@ -526,7 +532,13 @@ fn cmd_status() -> Result<(), SpotifyErr> {
         println!("{}", serde_json::json!({ "loggedIn": false }));
         return Ok(());
     }
-    let me = api("/me")?;
+    let me = match api("/me") {
+        Err(SpotifyErr::Fatal(m)) if m == EXPIRED => {
+            println!("{}", serde_json::json!({ "loggedIn": false }));
+            return Ok(());
+        }
+        r => r?,
+    };
     let user = me
         .get("display_name")
         .and_then(|v| v.as_str())

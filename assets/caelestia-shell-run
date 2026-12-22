@@ -35,7 +35,8 @@ while :; do
     # Boot lockscreen only applies to the initial cold-boot launch.
     unset CAELESTIA_BOOT_LOCK CAELESTIA_MANAGED_LOCK CAELESTIA_PLYMOUTH_HANDOFF
 
-    # Rate-limit crash loops: stop if > 5 crashes happen within 60 seconds.
+    # Rate-limit crash loops: after more than 5 crashes within 60 seconds wait a minute, then
+    # try again (stopping for good would leave no bars and no lock screen until the next login).
     now=$(date +%s)
     kept=""
     count=0
@@ -48,8 +49,9 @@ while :; do
     crashes="$kept $now"
     count=$((count + 1))
     if [ "$count" -gt 5 ]; then
-        printf 'caelestia-shell-run: too many crashes (%s in 60s, last rc=%s), stopping\n' "$count" "$rc" >&2
-        exit 1
+        printf 'caelestia-shell-run: too many crashes (%s in 60s, last rc=%s), trying again in a minute\n' "$count" "$rc" >&2
+        sleep 60
+        crashes=""
     fi
 
     sleep 1
