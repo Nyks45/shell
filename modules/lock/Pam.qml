@@ -43,9 +43,8 @@ Scope {
             return;
 
         // Abort howdy on pwd input
-        howdy.pendingStart = false;
-        if (howdy.active)
-            howdy.abort();
+        // (also between two of its tries)
+        howdy.abort();
 
         if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
             passwd.start();
@@ -140,7 +139,9 @@ Scope {
 
         config: "howdy"
         availCommand: ["sh", "-c", "command -v howdy >/dev/null"]
-        retryOnError: false
+        // (right after waking up the camera may not be there yet)
+        retryOnFail: true
+        rounds: true
         enabled: GlobalConfig.lock.enableHowdy && (!Laptop.cameraPresent || Laptop.cameraEnabled)
         maxTries: GlobalConfig.lock.maxHowdyTries
     }
@@ -198,6 +199,10 @@ Scope {
         property alias availCommand: availProc.command
         property bool retryOnFail
         property bool retryOnError: true
+        // maxTries in one go, quietly, and every wake (or Enter, or a tap) is a new go: nobody
+        // in front of the camera and a wrong face look the same here, so a bumped laptop would
+        // use the tries up
+        property bool rounds
         property bool pendingStart: false
 
         property bool available
@@ -223,6 +228,8 @@ Scope {
         function requestStart(): void {
             if (canAttempt && !active) {
                 pendingStart = false;
+                if (rounds)
+                    tries = errorTries = 0;
                 start();
             } else if (availProc.running && enabled && root.lock.secure && tries < maxTries) {
                 pendingStart = true;
@@ -262,14 +269,22 @@ Scope {
                 root.clearTransientState();
 
                 if (res === PamResult.Error) {
-                    ctx.state = Pam.Error;
                     ctx.errorTries++;
                     abort();
-                    if (ctx.retryOnError && ctx.errorTries < 5)
+                    if (ctx.retryOnError && ctx.errorTries < 5) {
                         errorRetry.restart();
+                        if (ctx.rounds)
+                            return;
+                    }
+                    ctx.state = Pam.Error;
                 } else if (res === PamResult.MaxTries || res === PamResult.Failed) {
                     ctx.tries++;
-                    if (ctx.tries < ctx.maxTries) {
+                    if (ctx.rounds) {
+                        if (ctx.tries < ctx.maxTries)
+                            return start();
+                        ctx.tries = 0;
+                        ctx.state = Pam.Failed;
+                    } else if (ctx.tries < ctx.maxTries) {
                         ctx.state = Pam.Failed;
                         if (ctx.retryOnFail)
                             start();

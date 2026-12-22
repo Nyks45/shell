@@ -815,6 +815,9 @@ FocusScope {
         z: -1
         onPressed: {
             root.forceActiveFocus();
+            // (awake already: a tap looks for your face again)
+            if (root.active && !root.closing && root.pam.buffer.length === 0 && !root.pam.passwd.active)
+                root.pam.howdy.requestStart();
             root.wake();
         }
     }

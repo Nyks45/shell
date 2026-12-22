@@ -19,6 +19,13 @@ PageBase {
     property var faces: []
     property bool facesLoaded
     property string faceBusy  // "", "add", "remove"
+    readonly property string scanWhat: Tr.tr("Scan your face for face unlock")
+    // [what to do, pictures so far, pictures wanted], from "SCAN straight 2 7"
+    readonly property var scan: {
+        const line = faceBusy === "add" ? Admin.latestLineOf(scanWhat) : "";
+        const p = line.startsWith("SCAN ") ? line.split(" ") : [];
+        return p.length === 4 ? [p[1], Number(p[2]), Number(p[3])] : [];
+    }
     property string faceError
     property string newFaceLabel
 
@@ -38,14 +45,14 @@ PageBase {
         const label = (newFaceLabel.trim() || (faces.length ? Tr.tr("Face %1").arg(faces.length + 1) : Tr.tr("My face"))).slice(0, 24);
         faceBusy = "add";
         faceError = "";
-        Admin.run("face", ["add", label], Tr.tr("Add a face for face unlock"), (ok, output, cancelled) => {
+        Admin.run("face", ["scan", label], scanWhat, (ok, output, cancelled) => {
             root.faceBusy = "";
             if (ok) {
                 root.newFaceLabel = "";
                 // Like Windows Hello: a face set up is a face that unlocks
                 GlobalConfig.lock.enableHowdy = true;
             } else if (!cancelled) {
-                const lines = (output ?? "").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("$"));
+                const lines = (output ?? "").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("$") && !l.startsWith("SCAN "));
                 root.faceError = lines.length ? lines[lines.length - 1] : Tr.tr("It didn't work");
             }
             root.loadFaces();
@@ -171,6 +178,13 @@ PageBase {
             text: Tr.tr("Your faces")
         }
 
+        FaceScanRow {
+            visible: root.scan.length > 0
+            pose: root.scan[0] ?? ""
+            have: root.scan[1] ?? 0
+            want: root.scan[2] ?? 1
+        }
+
         RequirementRow {
             visible: root.hasHowdy && !Laptop.cameraEnabled
             icon: "videocam_off"
@@ -197,7 +211,7 @@ PageBase {
             visible: root.hasHowdy && root.facesLoaded && root.faces.length === 0
             icon: "person_off"
             label: Tr.tr("No face added yet")
-            subtext: Tr.tr("Add one, then more (with glasses, another light) for a quicker match")
+            subtext: Tr.tr("A scan takes about 20 seconds and sees you from a few angles. With and without glasses: one scan each")
         }
 
         TextFieldRow {
@@ -212,8 +226,8 @@ PageBase {
         RowButton {
             visible: root.hasHowdy
             icon: "add_reaction"
-            text: root.faceBusy === "add" ? Tr.tr("Look straight at the camera…") : root.faces.length ? Tr.tr("Add another face") : Tr.tr("Add my face")
-            subtext: root.faceError !== "" ? root.faceError : Tr.tr("After your password: look at the camera for a few seconds, at your usual distance")
+            text: root.faceBusy === "add" ? Tr.tr("Scanning your face…") : root.faces.length ? Tr.tr("Scan again or add another face") : Tr.tr("Scan my face")
+            subtext: root.faceError !== "" ? root.faceError : Tr.tr("After your password: about 20 seconds, follow what it says. Sit as you usually do")
             showProgress: root.faceBusy === "add"
             disabled: root.faceBusy !== "" || !Laptop.cameraEnabled
             onClicked: root.addFace()

@@ -30,7 +30,7 @@ Item {
         if (pam.howdy.state === Pam.Error)
             return "Face unlock unavailable";
         if (pam.howdy.state === Pam.Failed)
-            return "Face not recognised — Enter to retry";
+            return "Face not recognised — tap or Enter to retry";
         return "";
     }
     readonly property string promptText: {

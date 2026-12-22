@@ -16,6 +16,7 @@ import codecs
 import errno
 import fcntl
 import glob
+import importlib.util
 import json
 import os
 import pty
@@ -522,13 +523,128 @@ def ir_camera_path():
     return None
 
 
+FACE_MODELS = "/usr/share/howdy/models/"
+FACE_STORE = "/etc/howdy/models/"
+# Howdy's stock values and what suits this camera. Not how sure it must be that it's you
+# (sface_threshold): only what it looks at. A face before a dark room is over 75 % black.
+FACE_TUNE = {"max_height": ("320", "400"), "yunet_score_threshold": ("0.8845", "0.7"),
+             "dark_threshold": ("75", "95"), "timeout": ("4", "5")}
+
+
+def tune_howdy():
+    """Set the values above where Howdy still has its stock ones."""
+    cfg = open(HOWDY_CONFIG).read()
+    for key, (stock, better) in FACE_TUNE.items():
+        m = re.search(rf"^{key}\s*=\s*(\S+)", cfg, re.M)
+        try:
+            if m and float(m.group(1)) == float(stock):
+                run(HOWDY, "set", key, better)
+        except ValueError:
+            pass
+
+
+def scan_face(user, label, device):
+    """Several good pictures of one face from different angles, as one Howdy model (howdy add
+    keeps the very first picture only). Says what to do on stdout: SCAN POSE HAVE WANT."""
+    import cv2
+    import numpy as np
+    store = FACE_STORE + user + ".dat"
+    det = cv2.FaceDetectorYN.create(FACE_MODELS + "face_detection_yunet_2026may.onnx", "", (640, 400), 0.8, 0.3, 50)
+    rec = cv2.FaceRecognizerSF.create(FACE_MODELS + "face_recognition_sface_2021dec_int8.onnx", "")
+    clahe = cv2.createCLAHE(1.25, (8, 8))  # as Howdy's clahe_ settings
+    cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
+    if not cap.isOpened():
+        raise Refused("the camera is in use or switched off")
+
+    def cos(a, b):
+        return float(np.dot(a, b) / np.linalg.norm(a) / np.linalg.norm(b))
+
+    # (what to do, pictures, seconds before it goes on without them)
+    poses = [("straight", 7, 20), ("side", 5, 14), ("otherside", 5, 14), ("up", 4, 12), ("down", 4, 12), ("back", 4, 12)]
+    taken, first, marks, base, side = [], [], [], None, 0
+    try:
+        for pose, want, limit in poses:
+            have, last, start = 0, 0.0, time.monotonic()
+            print(f"SCAN {pose} 0 {want}", flush=True)
+            while have < want and time.monotonic() - start < limit:
+                ok, frame = cap.read()
+                now = time.monotonic()
+                if not ok:
+                    time.sleep(0.02)
+                    continue
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+                # (every other picture is without the infrared lamp)
+                if gray.mean() < 4 or now - last < 0.22:
+                    continue
+                h, w = gray.shape
+                img = cv2.cvtColor(clahe.apply(gray), cv2.COLOR_GRAY2BGR)
+                det.setInputSize((w, h))
+                _, faces = det.detect(img)
+                if faces is None or len(faces) != 1:
+                    continue
+                f = faces[0]
+                x, y, bw, bh = (int(v) for v in f[:4])
+                light = float(gray[max(0, y):y + bh, max(0, x):x + bw].mean())
+                if not 30 < light < 200:  # still finding its exposure
+                    continue
+                lm = f[4:14].reshape(5, 2)
+                eyes, span = (lm[0] + lm[1]) / 2, max(1.0, abs(float(lm[1][0] - lm[0][0])))
+                yaw, pitch = float((lm[2][0] - eyes[0]) / span), float((lm[2][1] - eyes[1]) / span)
+                if base:
+                    dy, dp, size = yaw - base[0], pitch - base[1], bw / base[2]
+                    fits = {"side": 0.16 < abs(dy) < 0.8, "otherside": 0.16 < -side * dy < 0.8,
+                            "up": dp < -0.08, "down": dp > 0.08, "back": size < 0.85}[pose]
+                    if pose in ("up", "down", "back"):
+                        fits = fits and abs(dy) < 0.3
+                    if not fits:
+                        continue
+                code = rec.feature(rec.alignCrop(img, f)).flatten()
+                # The same person all along, turning bit by bit (a poor picture would let others in)
+                if taken and (max(cos(code, c) for c in taken) < 0.6 or max(cos(code, c) for c in first) < 0.45):
+                    continue
+                if pose == "side":
+                    side = side or (1 if dy > 0 else -1)
+                    if side * dy < 0:
+                        continue
+                last = now
+                have += 1
+                taken.append(code)
+                if pose == "straight":
+                    first.append(code)
+                    marks.append((yaw, pitch, bw))
+                print(f"SCAN {pose} {have} {want}", flush=True)
+            if pose == "straight":
+                if have < want:
+                    raise Refused("your face wasn't clear enough: sit straight in front of the camera, about an arm's length away")
+                base = [float(np.median([m[i] for m in marks])) for i in range(3)]
+    finally:
+        cap.release()
+
+    lock = os.open(FACE_STORE + ".howdy-writers.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        models = json.load(open(store)) if os.path.exists(store) else []
+        models.append({"time": int(time.time()), "label": label, "id": max((m["id"] for m in models), default=-1) + 1,
+                       "data": [[float(v) for v in c] for c in taken], "backend": "opencv_dnn_sface", "metric": "cosine",
+                       "model": "face_recognition_sface_2021dec_int8.onnx"})
+        fd = os.open(store + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(models, out, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(store + ".new", store)
+    finally:
+        os.close(lock)
+    print(f"SCAN done {len(taken)} {len(taken)}", flush=True)
+
+
 def act_face(args):
-    """face list|add LABEL|remove ID|clear: the caller's face unlock models
+    """face list|scan LABEL|add LABEL|remove ID|clear: the caller's face unlock models
     (Howdy, on the IR camera). list needs no password (org.caelestia.shell.facelist,
     through caelestia-face-list): it shows labels and dates, no face data. Adding
     asks for the password, so nobody can add their face to an unlocked session."""
-    if not args or args[0] not in ("list", "add", "remove", "clear"):
-        raise Refused("list, add LABEL, remove ID or clear")
+    if not args or args[0] not in ("list", "scan", "add", "remove", "clear"):
+        raise Refused("list, scan LABEL, add LABEL, remove ID or clear")
     if not os.path.exists(HOWDY):
         raise Refused("Howdy isn't installed")
     user = caller()
@@ -545,11 +661,17 @@ def act_face(args):
                 faces.append({"id": int(parts[0]), "time": parts[1].strip(), "label": label})
         print("FACES " + json.dumps(faces), flush=True)
         return
-    if args[0] == "add":
-        need(args, 2, "face add LABEL")
+    if args[0] in ("scan", "add"):
+        need(args, 2, "face scan LABEL")
         label = args[1].strip()
         if not re.fullmatch(r"[\w .'-]{1,24}", label, re.UNICODE) or len(label.encode()) > 24:
             raise Refused("a label of up to 24 letters, digits, spaces or . ' -")
+        if DRY:  # only the words, no camera
+            for pose, want in (("straight", 7), ("side", 5), ("otherside", 5), ("up", 4), ("down", 4), ("back", 4)):
+                for have in range(want + 1):
+                    print(f"SCAN {pose} {have} {want}", flush=True)
+                    time.sleep(0.25)
+            return
         # The IR camera, if Howdy has none yet (or an old one that's gone)
         cfg = open(HOWDY_CONFIG).read()
         m = re.search(r"^device_path\s*=\s*(.*)$", cfg, re.M)
@@ -559,8 +681,15 @@ def act_face(args):
             if not ir:
                 raise Refused("no IR camera found (is the camera switched off? F10)")
             run(HOWDY, "set", "device_path", ir)
+            current = ir
         if not glob.glob("/usr/share/howdy/models/*.onnx"):
             run(HOWDY, "download-models")
+        tune_howdy()
+        # (without OpenCV for Python, or with other models: Howdy's own single picture)
+        if args[0] == "scan" and importlib.util.find_spec("cv2") and os.path.exists(FACE_MODELS + "face_detection_yunet_2026may.onnx") \
+                and os.path.exists(FACE_MODELS + "face_recognition_sface_2021dec_int8.onnx"):
+            scan_face(user, label, current)
+            return
         run(HOWDY, "-U", user, "-y", "--plain", "add", label)
         return
     if args[0] == "remove":
