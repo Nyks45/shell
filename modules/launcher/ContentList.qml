@@ -7,6 +7,7 @@ import qs.components
 import qs.components.controls
 import qs.services
 import qs.utils
+import qs.modules.launcher.services
 
 Item {
     id: root
@@ -113,7 +114,7 @@ Item {
     Row {
         id: empty
 
-        opacity: root.currentList?.count === 0 ? 1 : 0
+        opacity: root.currentList?.count === 0 && Answers.list.length === 0 ? 1 : 0
         scale: root.currentList?.count === 0 ? 1 : 0.5
 
         spacing: Tokens.spacing.medium

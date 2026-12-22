@@ -54,6 +54,59 @@ void Qalculator::evalAsync(const QString& expr) {
     });
 }
 
+QString Qalculator::plainAnswer(const QString& expr) {
+    const QMutexLocker locker(&s_calculatorMutex);
+
+    EvaluationOptions eo;
+    eo.mixed_units_conversion = MIXED_UNITS_CONVERSION_NONE; // 6.2 mi, not 6 mi + 376 yd
+    PrintOptions po;
+    po.interval_display = INTERVAL_DISPLAY_SIGNIFICANT_DIGITS;
+    po.use_max_decimals = true;
+    po.max_decimals = 4;
+    po.use_unicode_signs = true;
+
+    const auto text = CALCULATOR->unlocalizeExpression(expr.toStdString(), eo.parse_options);
+    const std::string result = CALCULATOR->calculateAndPrint(text, 150, eo, po);
+    bool bad = false;
+    while (CALCULATOR->message()) {
+        bad = bad || CALCULATOR->message()->type() != MESSAGE_INFORMATION;
+        CALCULATOR->nextMessage();
+    }
+    return bad ? QString() : QString::fromStdString(result);
+}
+
+void Qalculator::answerAsync(const QString& expr) {
+    QtConcurrent::run([expr] {
+        return plainAnswer(expr);
+    }).then(this, [this, expr](const QString& answer) {
+        emit answered(expr, answer);
+    });
+}
+
+void Qalculator::refreshRates() {
+    const auto now = QDateTime::currentDateTime();
+    if (m_ratesTried.isValid() && m_ratesTried.secsTo(now) < 3600)
+        return;
+    m_ratesTried = now;
+    QtConcurrent::run([] {
+        // (the download runs outside the lock: sums go on meanwhile)
+        {
+            const QMutexLocker locker(&s_calculatorMutex);
+            if (CALCULATOR->checkExchangeRatesDate(1, false, false))
+                return false;
+        }
+        CALCULATOR->fetchExchangeRates(8);
+        const QMutexLocker locker(&s_calculatorMutex);
+        CALCULATOR->loadExchangeRates();
+        while (CALCULATOR->message())
+            CALCULATOR->nextMessage();
+        return true;
+    }).then(this, [this](bool changed) {
+        if (changed)
+            emit ratesRefreshed();
+    });
+}
+
 QString Qalculator::result() const {
     return m_result;
 }

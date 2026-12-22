@@ -115,7 +115,9 @@ Item {
         property bool warm: false
         property bool byFinger
 
-        asynchronous: byFinger
+        // Built ahead of its first opening, in small steps while nothing else goes on, and kept:
+        // making it at the moment it opens held up the first frames of its animation
+        asynchronous: byFinger || !root.shouldBeActive
 
         // (the island reveals it from the bottom: the search bar first; the grid zooms with its
         // island, from the middle; the book opens from its left, the wallpaper)
@@ -134,11 +136,9 @@ Item {
         sourceComponent: root.centred ? centreContentComponent : listContentComponent
 
         Timer {
-            id: idleUnloadTimer
-
-            interval: 60000
-            running: content.warm && !root.shouldBeActive && !root.visible
-            onTriggered: content.warm = false
+            interval: 6000
+            running: true
+            onTriggered: content.warm = true
         }
     }
 

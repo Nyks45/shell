@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qdatetime.h>
 #include <qmutex.h>
 #include <qobject.h>
 #include <qpair.h>
@@ -21,18 +22,26 @@ public:
 
     [[nodiscard]] Q_INVOKABLE static QString eval(const QString& expr, bool printExpr = true);
     Q_INVOKABLE void evalAsync(const QString& expr);
+    // One plain answer for the launcher (one unit, few decimals); empty when it makes no sense
+    Q_INVOKABLE void answerAsync(const QString& expr);
+    // Today's exchange rates, fetched if the ones kept are older than a day
+    Q_INVOKABLE void refreshRates();
 
     [[nodiscard]] QString result() const;
     [[nodiscard]] QString rawResult() const;
     [[nodiscard]] bool busy() const;
 
 signals:
+    void answered(const QString& expr, const QString& answer);
+    void ratesRefreshed();
     void resultChanged();
     void rawResultChanged();
     void busyChanged();
 
 private:
     static QMutex s_calculatorMutex;
+    static QString plainAnswer(const QString& expr);
+    QDateTime m_ratesTried;
 
     [[nodiscard]] static QPair<QString, QString> evaluate(const QString& expr);
 

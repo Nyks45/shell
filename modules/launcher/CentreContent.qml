@@ -27,6 +27,7 @@ Item {
     readonly property string style: Config.launcher.style
     readonly property bool withWallpaper: style === "wallpaper"
     // The grid for apps; anything after the action prefix in the list
+    readonly property bool appsShown: !search.text.toLowerCase().startsWith(GlobalConfig.launcher.actionPrefix.toLowerCase())
     readonly property bool gridShown: style === "grid" && !search.text.toLowerCase().startsWith(GlobalConfig.launcher.actionPrefix.toLowerCase())
 
     readonly property int padding: Tokens.padding.large
@@ -220,9 +221,15 @@ Item {
             bottomPadding: Tokens.padding.medium
             bg.color: Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.5)
 
-            placeholderText: root.gridShown || root.withWallpaper ? Tr.tr("Search apps, or \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix) : Tr.tr("Type \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix)
+            placeholderText: root.gridShown || root.withWallpaper ? Tr.tr("Search or calculate, \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix) : Tr.tr("Type \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix)
+
+            onTextChanged: Answers.ask(root.appsShown ? text : "")
 
             onAccepted: {
+                if (answers.current >= 0) {
+                    answers.run(answers.current);
+                    return;
+                }
                 if (root.gridShown) {
                     (gridLoader.item as AppGrid)?.launchCurrent();
                     return;
@@ -246,8 +253,17 @@ Item {
                 }
             }
 
-            Keys.onUpPressed: root.gridShown ? (gridLoader.item as AppGrid)?.moveCurrentIndexUp() : list.currentList?.decrementCurrentIndex()
-            Keys.onDownPressed: root.gridShown ? (gridLoader.item as AppGrid)?.moveCurrentIndexDown() : list.currentList?.incrementCurrentIndex()
+            Keys.onUpPressed: {
+                const apps = root.gridShown ? gridLoader.item as AppGrid : list.currentList;
+                if ((answers.current >= 0 || (apps?.currentIndex ?? 0) < (root.gridShown ? 6 : 1)) && answers.up())
+                    return;
+                root.gridShown ? apps?.moveCurrentIndexUp() : apps?.decrementCurrentIndex();
+            }
+            Keys.onDownPressed: {
+                if (answers.down())
+                    return;
+                root.gridShown ? (gridLoader.item as AppGrid)?.moveCurrentIndexDown() : list.currentList?.incrementCurrentIndex();
+            }
             Keys.onEscapePressed: root.screenState.launcher = false
 
             // (in the grid, left/right move between apps while the cursor is at the text's end)
@@ -304,15 +320,26 @@ Item {
             }
         }
 
+        AnswerList {
+            id: answers
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: search.bottom
+            anchors.topMargin: Tokens.spacing.small
+            screenState: root.screenState
+            noApps: (root.gridShown ? (gridLoader.item as AppGrid)?.count : list.currentList?.count) === 0
+        }
+
         // The apps as a grid
         Loader {
             id: gridLoader
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: search.bottom
+            anchors.top: answers.visible ? answers.bottom : search.bottom
             anchors.bottom: parent.bottom
-            anchors.topMargin: Tokens.spacing.medium
+            anchors.topMargin: answers.visible ? Tokens.spacing.small : Tokens.spacing.medium
 
             active: root.style === "grid"
             visible: root.gridShown
@@ -330,9 +357,9 @@ Item {
 
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: search.bottom
+            anchors.top: answers.visible ? answers.bottom : search.bottom
             anchors.bottom: parent.bottom
-            anchors.topMargin: Tokens.spacing.medium
+            anchors.topMargin: answers.visible ? Tokens.spacing.small : Tokens.spacing.medium
             visible: !root.gridShown
 
             ContentList {
@@ -357,7 +384,7 @@ Item {
 
         StyledText {
             anchors.centerIn: gridLoader
-            visible: root.gridShown && ((gridLoader.item as AppGrid)?.count ?? 0) === 0
+            visible: root.gridShown && !answers.visible && ((gridLoader.item as AppGrid)?.count ?? 0) === 0
             text: Tr.tr("No apps found")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
