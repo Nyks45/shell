@@ -41,6 +41,11 @@ PageBase {
         });
     }
 
+    function lastLine(output: string): string {
+        const lines = (output ?? "").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("$") && !l.startsWith("SCAN "));
+        return lines.length ? lines[lines.length - 1] : Tr.tr("It didn't work");
+    }
+
     function addFace(): void {
         const label = (newFaceLabel.trim() || (faces.length ? Tr.tr("Face %1").arg(faces.length + 1) : Tr.tr("My face"))).slice(0, 24);
         faceBusy = "add";
@@ -52,8 +57,7 @@ PageBase {
                 // Like Windows Hello: a face set up is a face that unlocks
                 GlobalConfig.lock.enableHowdy = true;
             } else if (!cancelled) {
-                const lines = (output ?? "").split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("$") && !l.startsWith("SCAN "));
-                root.faceError = lines.length ? lines[lines.length - 1] : Tr.tr("It didn't work");
+                root.faceError = root.lastLine(output);
             }
             root.loadFaces();
         });
@@ -62,8 +66,10 @@ PageBase {
     function removeFace(id: int): void {
         faceBusy = "remove";
         faceError = "";
-        Admin.run("face", ["remove", String(id)], Tr.tr("Remove a face from face unlock"), () => {
+        Admin.run("face", ["remove", String(id)], Tr.tr("Remove a face from face unlock"), (ok, output, cancelled) => {
             root.faceBusy = "";
+            if (!ok && !cancelled)
+                root.faceError = root.lastLine(output);
             root.loadFaces();
         });
     }

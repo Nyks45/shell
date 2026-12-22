@@ -696,10 +696,10 @@ def act_face(args):
         need(args, 2, "face remove ID")
         if not args[1].isdigit():
             raise Refused("a model number")
-        run(HOWDY, "-U", user, "-y", "--plain", "remove", args[1])
+        run(HOWDY, "-U", user, "-y", "remove", args[1])  # (no --plain here: it refuses it)
         return
     need(args, 1, "face clear")
-    run(HOWDY, "-U", user, "-y", "--plain", "clear")
+    run(HOWDY, "-U", user, "-y", "clear")
 
 
 def act_camera(args):
