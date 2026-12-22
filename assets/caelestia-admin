@@ -556,6 +556,7 @@ def scan_face(user, label, device):
     cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
     if not cap.isOpened():
         raise Refused("the camera is in use or switched off")
+    opened = time.monotonic()
 
     def cos(a, b):
         return float(np.dot(a, b) / np.linalg.norm(a) / np.linalg.norm(b))
@@ -563,7 +564,7 @@ def scan_face(user, label, device):
     # (what to do, pictures, seconds before it goes on without them)
     poses = [("straight", 7, 20), ("side", 5, 14), ("otherside", 5, 14), ("up", 4, 12), ("down", 4, 12), ("back", 4, 12)]
     taken, first, marks, base, side = [], [], [], None, 0
-    seen = []  # per pose, for the log: numbers only
+    seen, again = [], 0  # per pose, for the log: numbers only
     try:
         for pose, want, limit in poses:
             have, last, start = 0, 0.0, time.monotonic()
@@ -577,6 +578,13 @@ def scan_face(user, label, device):
                     time.sleep(0.02)
                     continue
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+                # After some 4 seconds the camera sends one even grey picture for ever: opened again
+                if gray.std() < 0.5 and gray.mean() > 4:
+                    if now - opened > 1:
+                        cap.release()
+                        cap.open(device, cv2.CAP_V4L2)
+                        opened, again = time.monotonic(), again + 1
+                    continue
                 # (every other picture is without the infrared lamp)
                 if gray.mean() < 4 or now - last < 0.22:
                     continue
@@ -643,7 +651,7 @@ def scan_face(user, label, device):
                 base = [float(np.median([m[i] for m in marks])) for i in range(3)]
     finally:
         cap.release()
-        for line in seen:
+        for line in [*seen, f"camera opened again {again} times"]:
             syslog.syslog("face scan: " + line)
 
     lock = os.open(FACE_STORE + ".howdy-writers.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
