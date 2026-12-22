@@ -126,8 +126,9 @@ Item {
                 visible: root.pane === 1 && root.notifs.length > 0
                 type: IconButton.Text
                 icon: "clear_all"
-                // The cards in view slide out one after another (to the right), the rest
-                // with them at once
+                // The cards in view slide out one after another (to the right), then all of
+                // them, seen or not, are closed at once. The service does that: this page may
+                // be gone by then, and a card closing itself rebuilt the list under the others
                 onClicked: {
                     const shown = [];
                     for (let i = 0; i < list.count; i++) {
@@ -135,26 +136,8 @@ Item {
                         if (c)
                             shown.push(c);
                     }
-                    // Every notification is closed in one pass once the cards are out: closing
-                    // the rest first rebuilt the list, and the waiting cards lost their timers,
-                    // so only a few went each press
-                    shown.forEach((c, i) => c.dismissAfter(i * 70));
-                    clearAllTimer.pending = root.notifs.slice();
-                    clearAllTimer.interval = shown.length * 70 + 900;
-                    clearAllTimer.restart();
-                }
-            }
-
-            Timer {
-                id: clearAllTimer
-
-                property var pending: []
-
-                onTriggered: {
-                    for (const n of pending)
-                        if (!n.closed)
-                            n.close();
-                    pending = [];
+                    shown.forEach((c, i) => c.slideAfter(i * 70));
+                    Notifs.clearAfter(Math.max(0, shown.length - 1) * 70 + Tokens.anim.durations.normal + 40);
                 }
             }
         }
@@ -804,19 +787,29 @@ Item {
 
                             // Away: slides out that way (dir -1 left, 1 right) fading, its space
                             // closes, then it's gone
-                            function dismissAfter(ms: int): void {
-                                if (ms <= 0) {
-                                    dismiss(1);
+                            // Only out of sight (clear all closes it)
+                            function slideAfter(ms: int): void {
+                                if (leaving)
                                     return;
-                                }
-                                stagger.interval = ms;
+                                leaving = true;
+                                stagger.interval = Math.max(1, ms);
                                 stagger.start();
                             }
 
                             Timer {
                                 id: stagger
 
-                                onTriggered: card.dismiss(1)
+                                onTriggered: away.start()
+                            }
+
+                            Anim {
+                                id: away
+
+                                target: card
+                                property: "dx"
+                                to: card.width + Tokens.padding.large
+                                duration: Tokens.anim.durations.normal
+                                easing: Tokens.anim.emphasizedAccel
                             }
 
                             function dismiss(dir: int): void {

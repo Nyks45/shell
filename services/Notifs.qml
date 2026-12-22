@@ -81,6 +81,27 @@ Singleton {
             TaskbarApps.hyprflow("activate", t);
     }
 
+    // Closes all there are now, seen or not, after the time their cards take to slide out
+    // (what comes in meanwhile stays)
+    function clearAfter(ms: int): void {
+        clearTimer.pending = root.list.slice();
+        clearTimer.interval = Math.max(1, ms);
+        clearTimer.restart();
+    }
+
+    Timer {
+        id: clearTimer
+
+        property var pending: []
+
+        onTriggered: {
+            // (from the list as it is now: one dismissed by hand meanwhile no longer exists)
+            for (const n of root.list.filter(n => pending.includes(n)))
+                n.close();
+            pending = [];
+        }
+    }
+
     function hasFullscreen(): bool {
         for (const monitor of Hypr.monitors.values) {
             if (monitor?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1))
