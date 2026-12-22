@@ -166,7 +166,7 @@ install(PROGRAMS assets/caelestia-studio-effects DESTINATION "${INSTALL_LIBDIR}"
         install(PROGRAMS assets/caelestia-session assets/live-wallpaper DESTINATION "${INSTALL_QSCONFDIR}/assets")
         install(PROGRAMS assets/caelestia-adblock assets/caelestia-bt-agent assets/caelestia-vpn-split assets/caelestia-disks assets/caelestia-spotify assets/caelestia-devices assets/caelestia-packages assets/caelestia-system assets/caelestia-session assets/caelestia-shell-style DESTINATION "${INSTALL_LIBDIR}")
     endif()
-    install(FILES assets/systemd-user/caelestia-devices.service assets/systemd-user/caelestia-touchpad-edges.service assets/systemd-user/caelestia-gamelogs.path assets/systemd-user/caelestia-gamelogs.service assets/systemd-user/caelestia-clipboard.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
+    install(FILES assets/systemd-user/caelestia-devices.service assets/systemd-user/caelestia-touchpad-edges.service assets/systemd-user/caelestia-battery-use.service assets/systemd-user/caelestia-gamelogs.path assets/systemd-user/caelestia-gamelogs.service assets/systemd-user/caelestia-clipboard.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
     install(FILES assets/systemd/caelestia-login.service assets/systemd/caelestia-plymouth-handoff.socket assets/systemd/caelestia-plymouth-handoff.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system")
     install(FILES assets/pam.d/caelestia-login DESTINATION "${CMAKE_INSTALL_SYSCONFDIR}/pam.d")
     install(FILES assets/org.caelestia.shell.admin.policy DESTINATION "${CMAKE_INSTALL_DATADIR}/polkit-1/actions")

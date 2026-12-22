@@ -106,6 +106,23 @@ PageBase {
             onToggled: HyprSettings.setHyprflow("snap_groups", checked)
         }
 
+        ColourRow {
+            visible: root.hyprflowLoaded
+            picker: colourPicker
+            label: Tr.tr("Snap preview colour")
+            subtext: Tr.tr("Where a dragged window will go")
+            raw: HyprSettings.value("plugin:hyprflow:snap_color", 0)
+            custom: HyprSettings.saved.hyprflow?.snap_color !== undefined
+            onPicked: hex => HyprSettings.setHyprflow("snap_color", parseInt(`ff${hex}`, 16))
+            onReset: HyprSettings.unsetHyprflow("snap_color")
+        }
+
+        ColourPickerDialog {
+            id: colourPicker
+
+            hostFlickable: root.flickable
+        }
+
         SectionHeader {
             visible: root.hyprflowLoaded
             text: Tr.tr("Windows")

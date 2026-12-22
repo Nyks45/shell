@@ -45,11 +45,11 @@ Singleton {
     // Options pages show (read on start and after every reload)
     readonly property list<string> watched: [
         // Windows
-        "general:gaps_in", "general:gaps_out", "general:border_size", "decoration:rounding", "decoration:dim_inactive", "decoration:dim_strength", "decoration:blur:enabled", "decoration:blur:size", "decoration:blur:passes", "decoration:shadow:enabled", "decoration:shadow:range", "animations:enabled",
+        "general:gaps_in", "general:gaps_out", "general:border_size", "decoration:rounding", "decoration:dim_inactive", "decoration:dim_strength", "decoration:blur:enabled", "decoration:blur:size", "decoration:blur:passes", "decoration:shadow:enabled", "decoration:shadow:range", "animations:enabled", "general:resize_on_border", "general:extend_border_grab_area", "general:snap:enabled", "general:snap:window_gap", "general:col.active_border", "general:col.inactive_border", "decoration:shadow:color", "decoration:glow:enabled", "decoration:glow:range", "decoration:glow:color", "decoration:blur:vibrancy", "decoration:blur:noise", "decoration:blur:xray", "decoration:blur:popups", "misc:enable_anr_dialog", "misc:enable_swallow", "misc:close_special_on_empty",
         // Keyboard & mouse
-        "input:kb_layout", "input:kb_variant", "input:kb_options", "input:repeat_rate", "input:repeat_delay", "input:numlock_by_default", "input:sensitivity", "input:accel_profile", "input:natural_scroll", "input:scroll_factor", "input:left_handed", "input:touchpad:natural_scroll", "input:touchpad:disable_while_typing", "input:touchpad:tap-to-click", "cursor:inactive_timeout",
+        "input:kb_layout", "input:kb_variant", "input:kb_options", "input:repeat_rate", "input:repeat_delay", "input:numlock_by_default", "input:sensitivity", "input:accel_profile", "input:natural_scroll", "input:scroll_factor", "input:left_handed", "input:touchpad:natural_scroll", "input:touchpad:disable_while_typing", "input:touchpad:tap-to-click", "cursor:inactive_timeout", "misc:middle_click_paste", "cursor:hide_on_key_press", "cursor:hide_on_touch", "binds:disable_keybind_grabbing", "misc:mouse_move_enables_dpms", "misc:key_press_enables_dpms",
         // Desktop mode
-        "plugin:hyprflow:bar_enabled", "plugin:hyprflow:bar_autohide", "plugin:hyprflow:bar_height", "plugin:hyprflow:bar_text_align", "plugin:hyprflow:bar_buttons_align", "plugin:hyprflow:bar_button_icons_on_hover", "plugin:hyprflow:bar_icon", "plugin:hyprflow:bar_double_click", "plugin:hyprflow:bar_middle_click", "plugin:hyprflow:hot_corners", "plugin:hyprflow:bar_font", "plugin:hyprflow:bar_text_size", "plugin:hyprflow:keep_alive", "plugin:hyprflow:snap_enabled", "plugin:hyprflow:snap_assist", "plugin:hyprflow:snap_layouts", "plugin:hyprflow:snap_groups", "plugin:hyprflow:minimize_animation", "plugin:hyprflow:bar_buttons", "plugin:hyprflow:bar_menu", "plugin:hyprflow:bar_color_from_window", "plugin:hyprflow:bar_blur", "plugin:hyprflow:bar_csd", "plugin:hyprflow:bar_autohide_position", "plugin:hyprflow:bar_autohide_delay_ms", "plugin:hyprflow:bar_button_size", "plugin:hyprflow:bar_icon_size", "plugin:hyprflow:bar_text_weight",
+        "plugin:hyprflow:bar_enabled", "plugin:hyprflow:bar_autohide", "plugin:hyprflow:bar_height", "plugin:hyprflow:bar_text_align", "plugin:hyprflow:bar_buttons_align", "plugin:hyprflow:bar_button_icons_on_hover", "plugin:hyprflow:bar_icon", "plugin:hyprflow:bar_double_click", "plugin:hyprflow:bar_middle_click", "plugin:hyprflow:hot_corners", "plugin:hyprflow:bar_font", "plugin:hyprflow:bar_text_size", "plugin:hyprflow:keep_alive", "plugin:hyprflow:snap_enabled", "plugin:hyprflow:snap_assist", "plugin:hyprflow:snap_layouts", "plugin:hyprflow:snap_groups", "plugin:hyprflow:minimize_animation", "plugin:hyprflow:bar_buttons", "plugin:hyprflow:bar_menu", "plugin:hyprflow:bar_color_from_window", "plugin:hyprflow:bar_blur", "plugin:hyprflow:bar_csd", "plugin:hyprflow:bar_autohide_position", "plugin:hyprflow:bar_autohide_delay_ms", "plugin:hyprflow:bar_button_size", "plugin:hyprflow:bar_icon_size", "plugin:hyprflow:bar_text_weight", "plugin:hyprflow:bar_color", "plugin:hyprflow:bar_color_inactive", "plugin:hyprflow:bar_text_color", "plugin:hyprflow:bar_padding", "plugin:hyprflow:bar_button_spacing", "plugin:hyprflow:bar_autohide_zone", "plugin:hyprflow:snap_color",
         // Touch (hyprflow)
         "plugin:hyprflow:touch_mode", "plugin:hyprflow:touch_bars", "plugin:hyprflow:touch_edges", "plugin:hyprflow:touch_gestures", "plugin:hyprflow:touch_window_edges", "plugin:hyprflow:touch_show_bars", "plugin:hyprflow:touch_edit_menu", "plugin:hyprflow:touch_top_width", "plugin:hyprflow:touch_disable_gestures", "plugin:hyprflow:touch_emulate", "plugin:hyprflow:touch_terminals", "plugin:hyprflow:touch_palm_reject_ms", "plugin:hyprflow:touch_four_pinch",
         // Workspaces & focus
@@ -57,7 +57,7 @@ Singleton {
         // Scrolling layout (hyprscroller)
         "plugin:hyprscrolling:column_width", "plugin:hyprscrolling:new_window_placement", "plugin:hyprscrolling:stack_after_columns", "plugin:hyprscrolling:focus_fit_method", "plugin:hyprscrolling:center_active_column", "plugin:hyprscrolling:follow_hover", "plugin:hyprscrolling:hover_delay_ms", "plugin:hyprscrolling:peek_width", "plugin:hyprscrolling:stretch_to_fill", "plugin:hyprscrolling:fullscreen_on_one_column", "plugin:hyprscrolling:column_scroll", "plugin:hyprscrolling:focus_wrap", "plugin:hyprscrolling:explicit_column_widths", "plugin:hyprscrolling:column_widths", "plugin:hyprscrolling:overview_zoom", "plugin:hyprscrolling:overview_titles", "plugin:hyprscrolling:overview_animate", "plugin:hyprscrolling:fullscreen_screen_sized",
         // Gaming, accessibility
-        "general:allow_tearing", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader",
+        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader",
         // Privacy
         "ecosystem:enforce_permissions"]
 
@@ -77,10 +77,23 @@ Singleton {
         });
     }
 
+    // Back to what the config files say for an option
+    function unsetOption(name: string): void {
+        const config = Object.assign({}, saved.config ?? {});
+        delete config[name];
+        update({
+            config
+        });
+    }
+
     // A Caelestia variable (variables.lua), e.g. browser, cursorSize.
     function setVar(name: string, val: var): void {
         const vars = Object.assign({}, saved.vars ?? {});
-        vars[name] = val;
+        // (undefined: back to variables.lua's)
+        if (val === undefined)
+            delete vars[name];
+        else
+            vars[name] = val;
         update({
             vars
         });
@@ -166,6 +179,14 @@ Singleton {
         });
         const hyprflow = Object.assign({}, saved.hyprflow ?? {});
         hyprflow[name] = val;
+        update({
+            hyprflow
+        });
+    }
+
+    function unsetHyprflow(name: string): void {
+        const hyprflow = Object.assign({}, saved.hyprflow ?? {});
+        delete hyprflow[name];
         update({
             hyprflow
         });
@@ -384,17 +405,24 @@ Singleton {
         return "nil";
     }
 
-    // "a:b:c" options -> { a = { b = { c = v } } }, as hl.config takes them
+    // "a:b:c" options (and "general:col.active_border") -> { a = { b = { c = v } } }, as
+    // hl.config takes them
     function nest(options: var): var {
         const out = {};
         for (const [name, val] of Object.entries(options ?? {})) {
-            const parts = name.split(":");
+            const parts = name.split(/[:.]/);
             let node = out;
             for (const p of parts.slice(0, -1))
                 node = node[p] = node[p] ?? {};
             node[parts[parts.length - 1]] = val;
         }
         return out;
+    }
+
+    // The monitor another one mirrors, "" for none (hyprctl gives its id, a rule wants its name)
+    function mirrorSource(mon: var, all: var): string {
+        const v = String(mon?.mirrorOf ?? "none");
+        return v === "none" || v === "" ? "" : (all.find(m => String(m.id) === v || m.name === v)?.name ?? "");
     }
 
     // A monitor's rule (hl.monitor's table) from its saved settings

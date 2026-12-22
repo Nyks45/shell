@@ -103,6 +103,17 @@ PageBase {
             onMoved: v => HyprSettings.setHyprflow("bar_autohide_delay_ms", v)
         }
 
+        StepperRow {
+            visible: root.hyprflowLoaded && HyprSettings.value("plugin:hyprflow:bar_autohide", false)
+            label: Tr.tr("Hover area inside the window")
+            subtext: Tr.tr("Pixels at a window's top that also bring the bar; 0 leaves them to the app")
+            value: HyprSettings.value("plugin:hyprflow:bar_autohide_zone", 0)
+            from: 0
+            to: 30
+            stepSize: 1
+            onMoved: v => HyprSettings.setHyprflow("bar_autohide_zone", v)
+        }
+
         ToggleRow {
             visible: root.hyprflowLoaded
             text: Tr.tr("Add title bars to apps that draw their own")
@@ -162,6 +173,37 @@ PageBase {
             subtext: Tr.tr("Frosted glass behind title bars, at windows' strength")
             checked: HyprSettings.value("plugin:hyprflow:bar_blur", true)
             onToggled: HyprSettings.setHyprflow("bar_blur", checked)
+        }
+
+        ColourRow {
+            visible: root.hyprflowLoaded && !HyprSettings.value("plugin:hyprflow:bar_color_from_window", true)
+            picker: colourPicker
+            label: Tr.tr("Title bar colour")
+            subtext: Tr.tr("The window in use")
+            raw: HyprSettings.value("plugin:hyprflow:bar_color", 0)
+            custom: HyprSettings.saved.hyprflow?.bar_color !== undefined
+            onPicked: hex => HyprSettings.setHyprflow("bar_color", parseInt(`ff${hex}`, 16))
+            onReset: HyprSettings.unsetHyprflow("bar_color")
+        }
+
+        ColourRow {
+            visible: root.hyprflowLoaded && !HyprSettings.value("plugin:hyprflow:bar_color_from_window", true)
+            picker: colourPicker
+            label: Tr.tr("Title bar colour of other windows")
+            raw: HyprSettings.value("plugin:hyprflow:bar_color_inactive", 0)
+            custom: HyprSettings.saved.hyprflow?.bar_color_inactive !== undefined
+            onPicked: hex => HyprSettings.setHyprflow("bar_color_inactive", parseInt(`ff${hex}`, 16))
+            onReset: HyprSettings.unsetHyprflow("bar_color_inactive")
+        }
+
+        ColourRow {
+            visible: root.hyprflowLoaded && !HyprSettings.value("plugin:hyprflow:bar_color_from_window", true)
+            picker: colourPicker
+            label: Tr.tr("Title colour")
+            raw: HyprSettings.value("plugin:hyprflow:bar_text_color", 0)
+            custom: HyprSettings.saved.hyprflow?.bar_text_color !== undefined
+            onPicked: hex => HyprSettings.setHyprflow("bar_text_color", parseInt(`ff${hex}`, 16))
+            onReset: HyprSettings.unsetHyprflow("bar_text_color")
         }
 
         FontRow {
@@ -277,6 +319,28 @@ PageBase {
             onMoved: v => HyprSettings.setHyprflow("bar_button_size", v)
         }
 
+        StepperRow {
+            visible: root.hyprflowLoaded
+            label: Tr.tr("Space between buttons")
+            subtext: Tr.tr("In pixels")
+            value: HyprSettings.value("plugin:hyprflow:bar_button_spacing", 8)
+            from: 2
+            to: 24
+            stepSize: 1
+            onMoved: v => HyprSettings.setHyprflow("bar_button_spacing", v)
+        }
+
+        StepperRow {
+            visible: root.hyprflowLoaded
+            label: Tr.tr("Space at the ends")
+            subtext: Tr.tr("In pixels")
+            value: HyprSettings.value("plugin:hyprflow:bar_padding", 10)
+            from: 0
+            to: 40
+            stepSize: 1
+            onMoved: v => HyprSettings.setHyprflow("bar_padding", v)
+        }
+
         ToggleRow {
             visible: root.hyprflowLoaded
             text: Tr.tr("App icon")
@@ -322,6 +386,12 @@ PageBase {
             subtext: Tr.tr("Maximize, float, pin, close and more, from the title bar")
             checked: HyprSettings.value("plugin:hyprflow:bar_menu", "x") !== ""
             onToggled: HyprSettings.setHyprflow("bar_menu", checked ? (root.savedMenu || "fullscreen, maximize, float, pin, -, close") : "")
+        }
+
+        ColourPickerDialog {
+            id: colourPicker
+
+            hostFlickable: root.flickable
         }
     }
 

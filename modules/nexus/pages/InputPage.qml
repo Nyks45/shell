@@ -238,6 +238,13 @@ PageBase {
             onToggled: HyprSettings.setOption("input:numlock_by_default", checked)
         }
 
+        ToggleRow {
+            text: Tr.tr("Apps may take over shortcuts")
+            subtext: Tr.tr("Remote desktops and virtual machines get Super, Alt + Tab and the rest while you're in them")
+            checked: !HyprSettings.value("binds:disable_keybind_grabbing", false)
+            onToggled: HyprSettings.setOption("binds:disable_keybind_grabbing", !checked)
+        }
+
         // Mouse
         SectionHeader {
             text: Tr.tr("Mouse")
@@ -282,6 +289,17 @@ PageBase {
             subtext: Tr.tr("For using the mouse with the left hand")
             checked: HyprSettings.value("input:left_handed", false)
             onToggled: HyprSettings.setOption("input:left_handed", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Paste with the middle button")
+            subtext: Tr.tr("Pastes the text you last selected")
+            checked: HyprSettings.value("misc:middle_click_paste", true)
+            onToggled: {
+                HyprSettings.setOption("misc:middle_click_paste", checked);
+                // GTK apps paste by themselves
+                Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "gtk-enable-primary-paste", String(checked)]);
+            }
         }
 
         // A Logitech gaming mouse's own settings (DPI, report rate, battery)
@@ -373,6 +391,19 @@ PageBase {
             ]
             active: menuItems.find(i => i.value === Math.round(HyprSettings.value("cursor:inactive_timeout", 0))) ?? null
             onSelected: item => HyprSettings.setOption("cursor:inactive_timeout", item.value)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Hide the cursor while typing")
+            subtext: Tr.tr("Until the mouse or touchpad moves")
+            checked: HyprSettings.value("cursor:hide_on_key_press", false)
+            onToggled: HyprSettings.setOption("cursor:hide_on_key_press", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Hide the cursor while touching the screen")
+            checked: HyprSettings.value("cursor:hide_on_touch", true)
+            onToggled: HyprSettings.setOption("cursor:hide_on_touch", checked)
         }
 
         // Non-visual helpers (the page takes one item: they live in its column)

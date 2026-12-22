@@ -187,6 +187,43 @@ PageBase {
             onPassesMoved: v => GlobalConfig.appearance.blur.widgetsPasses = v
         }
 
+        SliderRow {
+            visible: root.blurOn && root.showAdvancedBlur
+            icon: "palette"
+            label: Tr.tr("Colour behind the glass")
+            subtext: Tr.tr("How strongly colours come through the blur")
+            valueLabel: `${Math.round(HyprSettings.value("decoration:blur:vibrancy", 0.17) * 100)}%`
+            value: HyprSettings.value("decoration:blur:vibrancy", 0.17)
+            onMoved: v => HyprSettings.setOption("decoration:blur:vibrancy", Math.round(v * 20) / 20)
+        }
+
+        SliderRow {
+            visible: root.blurOn && root.showAdvancedBlur
+            icon: "grain"
+            label: Tr.tr("Grain")
+            subtext: Tr.tr("A little keeps smooth colours from showing bands")
+            valueLabel: `${(HyprSettings.value("decoration:blur:noise", 0.0117) * 100).toFixed(1)}%`
+            // 0 .. 10%
+            value: HyprSettings.value("decoration:blur:noise", 0.0117) * 10
+            onMoved: v => HyprSettings.setOption("decoration:blur:noise", Math.round(v * 100) / 1000)
+        }
+
+        ToggleRow {
+            visible: root.blurOn && root.showAdvancedBlur
+            text: Tr.tr("See straight to the wallpaper")
+            subtext: Tr.tr("Floating windows show the wallpaper behind them, not the windows in between; uses less power")
+            checked: HyprSettings.value("decoration:blur:xray", false)
+            onToggled: HyprSettings.setOption("decoration:blur:xray", checked)
+        }
+
+        ToggleRow {
+            visible: root.blurOn && root.showAdvancedBlur
+            text: Tr.tr("Blur apps' menus")
+            subtext: Tr.tr("Right-click menus and drop-downs that are see-through")
+            checked: HyprSettings.value("decoration:blur:popups", true)
+            onToggled: HyprSettings.setOption("decoration:blur:popups", checked)
+        }
+
         ToggleRow {
             visible: root.blurOn && Config.background.visualiser.enabled
             text: Tr.tr("Audio visualiser")

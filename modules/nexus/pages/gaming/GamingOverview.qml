@@ -63,6 +63,30 @@ PageBase {
             onToggled: HyprSettings.setOption("plugin:hyprscrolling:fullscreen_screen_sized", checked ? 1 : 0)
         }
 
+        ToggleRow {
+            text: Tr.tr("Fullscreen straight to the screen")
+            subtext: Tr.tr("A fullscreen game or video skips the desktop's drawing: less delay and power. Turn off if fullscreen flickers")
+            checked: HyprSettings.value("render:direct_scanout", 0) > 0
+            onToggled: HyprSettings.setOption("render:direct_scanout", checked ? 1 : 0)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Cursor drawn by the screen hardware")
+            subtext: Tr.tr("Moves without redrawing the desktop. Turn off if the cursor flickers or disappears in a game")
+            checked: HyprSettings.value("cursor:no_hardware_cursors", 2) !== 1
+            onToggled: HyprSettings.setOption("cursor:no_hardware_cursors", checked ? 2 : 1)
+        }
+
+        StepperRow {
+            label: Tr.tr("Frame rate out of view")
+            subtext: Tr.tr("For apps with \"keep drawing\" set that are on another workspace; lower saves power")
+            value: HyprSettings.value("misc:render_unfocused_fps", 15)
+            from: 1
+            to: 60
+            stepSize: 1
+            onMoved: v => HyprSettings.setOption("misc:render_unfocused_fps", v)
+        }
+
         NavRow {
             icon: "visibility"
             text: Tr.tr("Keep the screen awake in fullscreen")

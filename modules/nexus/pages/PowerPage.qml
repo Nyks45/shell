@@ -473,8 +473,16 @@ PageBase {
         }
 
         SectionHeader {
-            visible: root.hasChargeLimit
+            visible: root.hasChargeLimit || root.laptopBattery
             text: Tr.tr("Battery care")
+        }
+
+        NavRow {
+            visible: root.laptopBattery
+            icon: "battery_unknown"
+            text: Tr.tr("Battery use")
+            subtext: Tr.tr("Which apps used the battery, today and this week")
+            onClicked: root.nState.openSubPage(1)
         }
 
         SelectRow {

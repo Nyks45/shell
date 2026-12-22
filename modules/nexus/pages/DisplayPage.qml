@@ -62,22 +62,53 @@ PageBase {
     property bool sunsetInstalled
     // A laptop-style backlight (brightnessctl); external monitors go over DDC
     property bool hasBacklight
+    readonly property bool internal: isInternal(monitor)
+    // The ones showing a picture of their own (a mirror has no place of its own)
+    readonly property var inUse: monitors.filter(m => !m.disabled)
     property bool hasDdcutil: true
     property bool hasI2cDev: true
 
-    // This monitor's settings now, as hypr-settings keeps them
-    function currentSettings(): var {
-        const m = monitor;
+    function isInternal(m: var): bool {
+        return /^(eDP|LVDS|DSI)/.test(m?.name ?? "");
+    }
+
+    function monitorTitle(m: var): string {
+        if (!m)
+            return "";
+        if (isInternal(m))
+            return Tr.tr("Built-in screen");
+        const name = m.model || m.make;
+        return name ? `${name} (${m.name})` : m.name;
+    }
+
+    function select(name: string): void {
+        if (name === selectedName)
+            return;
+        if (sdrDebounce.running) {
+            sdrDebounce.stop();
+            applySdr();
+        }
+        pendingSdr = -1;
+        selectedName = name;
+        rebind();
+    }
+
+    // A monitor's settings now, as hypr-settings keeps them
+    function currentSettings(m = monitor): var {
+        const known = HyprSettings.saved.monitors?.[m.name];
+        // Turned off it has no mode or place, as a mirror no place: the saved ones, else its own
+        const off = !!m.disabled || !(m.width > 0);
+        const placed = !off && !HyprSettings.mirrorSource(m, monitors);
         return {
             description: m.description,
-            mode: `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}`,
-            position: `${m.x}x${m.y}`,
-            scale: m.scale,
+            mode: off ? known?.mode ?? "preferred" : `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}`,
+            position: placed ? `${m.x}x${m.y}` : known?.position ?? "auto",
+            scale: off ? known?.scale ?? "auto" : m.scale,
             vrr: HyprSettings.saved.monitors?.[m.name]?.vrr ?? (m.vrr ? 1 : 0),
             transform: m.transform,
             hdr: m.colorManagementPreset === "hdr",
             disabled: !!m.disabled,
-            mirror: m.mirrorOf && m.mirrorOf !== "none" ? m.mirrorOf : "",
+            mirror: HyprSettings.mirrorSource(m, monitors),
             icc: HyprSettings.saved.monitors?.[m.name]?.icc ?? "",
             sdrbrightness: m.sdrBrightness ?? 1
         };
@@ -88,6 +119,20 @@ PageBase {
             return;
         const running = currentSettings();
         HyprSettings.changeMonitorWithRevert(monitor.name, Object.assign({}, running, changes), running);
+        refreshTimer.restart();
+    }
+
+    // Several monitors' new places at once: { name: { x, y } }, kept or undone together
+    function place(places: var): void {
+        for (const [name, p] of Object.entries(places)) {
+            const m = monitors.find(x => x.name === name);
+            if (!m || (m.x === p.x && m.y === p.y))
+                continue;
+            const running = currentSettings(m);
+            HyprSettings.changeMonitorWithRevert(name, Object.assign({}, running, {
+                position: `${p.x}x${p.y}`
+            }), running);
+        }
         refreshTimer.restart();
     }
 
@@ -117,6 +162,12 @@ PageBase {
         orientationRow.active = Qt.binding(() => orientationRow.menuItems.find(i => i.value === (root.monitor?.transform ?? 0)) ?? null);
         vrrRow.active = Qt.binding(() => vrrRow.menuItems.find(i => i.value === (HyprSettings.saved.monitors?.[root.monitor?.name]?.vrr ?? (root.monitor?.vrr ? 1 : 0))) ?? null);
         hdrRow.checked = Qt.binding(() => root.monitor?.colorManagementPreset === "hdr");
+        monitorRow.active = Qt.binding(() => monitorItems.instances.find(i => i.value === root.monitor?.name) ?? null);
+        useRow.checked = Qt.binding(() => !root.monitor?.disabled);
+        mirrorRow.active = Qt.binding(() => {
+            const source = HyprSettings.mirrorSource(root.monitor, root.monitors);
+            return source ? mirrorItems.instances.find(i => i.value === source) ?? null : noMirror;
+        });
     }
 
     function refresh(): void {
@@ -256,18 +307,105 @@ PageBase {
             }
         }
 
+        // Several monitors: where they are to each other, which one the rest of the page is
+        // about, on/off, mirroring
+        SectionHeader {
+            visible: root.monitors.length > 1
+            text: Tr.tr("Monitors")
+        }
+
+        ArrangementView {
+            visible: root.monitors.length > 1
+        }
+
+        SelectRow {
+            id: monitorRow
+
+            visible: root.monitors.length > 1
+            label: Tr.tr("Settings for")
+            subtext: Tr.tr("Everything below is about this monitor. Super + P switches between extending, duplicating and one screen only")
+            segmentedAllowed: false
+            menuItems: monitorItems.instances
+            active: monitorItems.instances.find(i => i.value === root.monitor?.name) ?? null
+            onSelected: item => root.select(item.value)
+
+            Variants {
+                id: monitorItems
+
+                model: root.monitors
+
+                MenuItem {
+                    required property var modelData
+
+                    text: root.monitorTitle(modelData)
+                    value: modelData.name
+                }
+            }
+        }
+
+        ToggleRow {
+            id: useRow
+
+            readonly property bool last: root.inUse.length <= 1 && !root.monitor?.disabled
+
+            visible: root.monitors.length > 1
+            text: Tr.tr("Use this monitor")
+            subtext: last ? Tr.tr("The last monitor in use can't be turned off") : ""
+            disabled: last
+            checked: !root.monitor?.disabled
+            onToggled: root.change({
+                disabled: !checked
+            })
+        }
+
+        SelectRow {
+            id: mirrorRow
+
+            visible: root.monitors.length > 1 && !root.monitor?.disabled
+            label: Tr.tr("Mirror")
+            subtext: Tr.tr("Show the same picture as another monitor")
+            segmentedAllowed: false
+            menuItems: [noMirror, ...mirrorItems.instances]
+            active: {
+                const source = HyprSettings.mirrorSource(root.monitor, root.monitors);
+                return source ? mirrorItems.instances.find(i => i.value === source) ?? null : noMirror;
+            }
+            onSelected: item => root.change({
+                    mirror: item.value
+                })
+
+            MenuItem {
+                id: noMirror
+
+                text: Tr.tr("Don't mirror")
+                value: ""
+            }
+
+            Variants {
+                id: mirrorItems
+
+                // (not one that's off or is a mirror itself)
+                model: root.inUse.filter(m => m.name !== root.monitor?.name && !HyprSettings.mirrorSource(m, root.monitors))
+
+                MenuItem {
+                    required property var modelData
+
+                    text: root.monitorTitle(modelData)
+                    value: modelData.name
+                }
+            }
+        }
+
         SectionHeader {
             text: Tr.tr("Brightness & colour")
         }
 
-        // (Several monitors: picker, arrangement, on/off and mirroring are
-        // shelved for now; see git history, commit "Shelve multi-monitor UI")
         // Brightness: the screen's backlight, or over DDC/CI for external
         // monitors (ddcutil; slow, so the service sends at most two a second)
         SliderRow {
             readonly property var bm: root.monitor ? Brightness.getMonitor(root.monitor.name) : null
 
-            visible: !!bm && (bm.isDdc || bm.isAppleDisplay || root.hasBacklight)
+            visible: !!bm && (bm.isDdc || bm.isAppleDisplay || (root.internal && root.hasBacklight))
             icon: "brightness_6"
             label: Tr.tr("Brightness")
             valueLabel: `${Math.round((bm?.brightness ?? 0) * 100)}%`
@@ -405,7 +543,7 @@ PageBase {
             property bool installing
             property bool installed
 
-            visible: !!root.monitor && !root.hasBacklight && !(bm?.isDdc || bm?.isAppleDisplay)
+            visible: !!root.monitor && !root.monitor.disabled && !(root.internal && root.hasBacklight) && !(bm?.isDdc || bm?.isAppleDisplay)
             neutral: root.hasDdcutil && root.hasI2cDev
             icon: "brightness_6"
             text: !root.hasDdcutil ? Tr.tr("Brightness of external monitors needs ddcutil") : !root.hasI2cDev ? Tr.tr("Brightness: i2c-dev kernel module isn't loaded") : Tr.tr("Brightness: this monitor doesn't answer over DDC/CI")
@@ -781,6 +919,137 @@ PageBase {
             id: confirmDialog
 
             hostFlickable: root.flickable
+        }
+    }
+
+    // The monitors as boxes, to scale; drag one to move it. When dropped it snaps against the
+    // nearest free side of another, so there are no gaps and no overlaps.
+    component ArrangementView: ConnectedRect {
+        id: arrangement
+
+        readonly property var boxes: root.inUse.filter(m => m.width > 0 && !HyprSettings.mirrorSource(m, root.monitors)).map(m => {
+            const rotated = m.transform % 2 === 1;
+            return {
+                name: m.name,
+                title: root.monitorTitle(m),
+                x: m.x,
+                y: m.y,
+                w: Math.round((rotated ? m.height : m.width) / m.scale),
+                h: Math.round((rotated ? m.width : m.height) / m.scale)
+            };
+        })
+        readonly property real minX: Math.min(...boxes.map(b => b.x))
+        readonly property real minY: Math.min(...boxes.map(b => b.y))
+        readonly property real spanW: Math.max(...boxes.map(b => b.x + b.w)) - minX
+        readonly property real spanH: Math.max(...boxes.map(b => b.y + b.h)) - minY
+        readonly property real k: boxes.length ? Math.min((width - 48) / spanW, (height - 48) / spanH, 0.09) : 1
+        readonly property real originX: (width - spanW * k) / 2
+        readonly property real originY: (height - spanH * k) / 2
+
+        // The free place closest to (x, y) beside another monitor
+        function snap(me: var, x: real, y: real): var {
+            const others = boxes.filter(b => b.name !== me.name);
+            const near = (v, a, b) => Math.max(a, Math.min(v, b));
+            let best = null;
+            for (const o of others) {
+                // Each side of the other monitor: edges or middles lined up, or where it was let go
+                const ys = [o.y, o.y + o.h - me.h, o.y + (o.h - me.h) / 2, near(y, o.y - me.h + 1, o.y + o.h - 1)];
+                const xs = [o.x, o.x + o.w - me.w, o.x + (o.w - me.w) / 2, near(x, o.x - me.w + 1, o.x + o.w - 1)];
+                const cands = [];
+                ys.forEach((yy, i) => cands.push([o.x - me.w, yy, i], [o.x + o.w, yy, i]));
+                xs.forEach((xx, i) => cands.push([xx, o.y - me.h, i], [xx, o.y + o.h, i]));
+                for (const [cx, cy, i] of cands) {
+                    if (others.some(b => cx < b.x + b.w && cx + me.w > b.x && cy < b.y + b.h && cy + me.h > b.y))
+                        continue;
+                    // (lined up wins unless it's clearly further away)
+                    const d = Math.hypot(cx - x, cy - y) + (i === 3 ? 12 / k : 0);
+                    if (!best || d < best.d)
+                        best = {
+                            x: Math.round(cx),
+                            y: Math.round(cy),
+                            d
+                        };
+                }
+            }
+            return best;
+        }
+
+        // Where everything goes with ME at p; nothing left of or above 0 (X11 apps get lost there)
+        function placesWith(me: var, p: var): var {
+            const all = boxes.map(b => b.name === me.name ? {
+                name: b.name,
+                x: p.x,
+                y: p.y
+            } : b);
+            const dx = Math.min(...all.map(b => b.x)), dy = Math.min(...all.map(b => b.y));
+            const out = {};
+            for (const b of all)
+                out[b.name] = {
+                    x: b.x - dx,
+                    y: b.y - dy
+                };
+            return out;
+        }
+
+        Layout.fillWidth: true
+        implicitHeight: 220
+
+        Repeater {
+            model: arrangement.boxes
+
+            StyledRect {
+                id: box
+
+                required property var modelData
+                readonly property bool selected: modelData.name === root.monitor?.name
+
+                x: arrangement.originX + (modelData.x - arrangement.minX) * arrangement.k
+                y: arrangement.originY + (modelData.y - arrangement.minY) * arrangement.k
+                width: modelData.w * arrangement.k - 2
+                height: modelData.h * arrangement.k - 2
+                radius: Tokens.rounding.small
+                color: selected ? Colours.palette.m3primaryContainer : Colours.tPalette.m3surfaceContainerHighest
+                border.width: selected ? 2 : 1
+                border.color: selected ? Colours.palette.m3primary : Colours.palette.m3outlineVariant
+                z: drag.active ? 2 : selected ? 1 : 0
+
+                StyledText {
+                    anchors.centerIn: parent
+                    width: parent.width - Tokens.padding.small * 2
+                    horizontalAlignment: Text.AlignHCenter
+                    text: box.modelData.title
+                    color: box.selected ? Colours.palette.m3onPrimaryContainer : Colours.palette.m3onSurface
+                    font: Tokens.font.label.medium
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+
+                DragHandler {
+                    id: drag
+
+                    enabled: arrangement.boxes.length > 1
+                    // (the page doesn't scroll instead)
+                    grabPermissions: PointerHandler.TakeOverForbidden
+                    onActiveChanged: {
+                        if (active) {
+                            root.select(box.modelData.name);
+                            return;
+                        }
+                        const p = arrangement.snap(box.modelData, (box.x - arrangement.originX) / arrangement.k + arrangement.minX, (box.y - arrangement.originY) / arrangement.k + arrangement.minY);
+                        if (!p)
+                            return;
+                        // It stays there until the monitors are read again, which makes the boxes anew
+                        box.x = arrangement.originX + (p.x - arrangement.minX) * arrangement.k;
+                        box.y = arrangement.originY + (p.y - arrangement.minY) * arrangement.k;
+                        root.place(arrangement.placesWith(box.modelData, p));
+                    }
+                }
+
+                TapHandler {
+                    onTapped: root.select(box.modelData.name)
+                }
+            }
         }
     }
 }

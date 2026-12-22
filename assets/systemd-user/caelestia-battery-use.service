@@ -1,0 +1,12 @@
+[Unit]
+Description=Caelestia settings: which apps use the battery (looks once a minute)
+ConditionPathExistsGlob=/sys/class/power_supply/BAT*
+
+[Service]
+ExecStart=/usr/lib/caelestia/caelestia-devices battery-record
+Restart=on-failure
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=default.target

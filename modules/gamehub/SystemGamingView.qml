@@ -24,6 +24,7 @@ VerticalFadeFlickable {
     required property GameHubState hubState
 
     property var focusedMonitor: null
+    property var allMonitors: []
     property var scx: null
     readonly property string scxWhat: Tr.tr("Change the CPU scheduler")
     readonly property bool scxBusy: Admin.jobs.some(j => j.what === root.scxWhat)
@@ -60,7 +61,7 @@ VerticalFadeFlickable {
             transform: saved.transform ?? m.transform,
             hdr: saved.hdr ?? (m.colorManagementPreset === "hdr"),
             disabled: !!m.disabled,
-            mirror: saved.mirror ?? (m.mirrorOf && m.mirrorOf !== "none" ? m.mirrorOf : ""),
+            mirror: saved.mirror ?? HyprSettings.mirrorSource(m, allMonitors),
             icc: saved.icc ?? "",
             sdrbrightness: saved.sdrbrightness ?? (m.sdrBrightness ?? 1.0)
         });
@@ -102,6 +103,7 @@ VerticalFadeFlickable {
             onStreamFinished: {
                 try {
                     const list = JSON.parse(text);
+                    root.allMonitors = list;
                     root.focusedMonitor = list.find(m => m.focused) ?? list[0] ?? null;
                 } catch (e) {}
             }

@@ -3,6 +3,7 @@
 //! The Zenbook S 14 branch keeps only the mouse: lighting (OpenRGB, MSI) and the
 //! desktop board's fans were removed with that hardware.
 
+mod battery;
 mod edges;
 mod mouse;
 
@@ -20,7 +21,10 @@ const USAGE: &str = "Caelestia settings: a Logitech mouse (runs as the user; JSO
     caelestia-devices mouse                the Logitech mouse (Solaar): DPI, report rate, onboard profile, battery
     caelestia-devices mouse-set KEY VALUE  profile on|off, dpi N, rate 1ms|... (saved; applied again on reconnect)
     caelestia-devices keep                 stay running: apply the mouse's saved settings when it connects
-    caelestia-devices touchpad-edges       stay running: slide along the touchpad's left edge for volume, right for brightness
+    caelestia-devices touchpad-edges       stay running: slide along the touchpad's left edge for volume, right for brightness;
+                                           two fingers in from the right edge open the notifications
+    caelestia-devices battery-record       stay running: on battery, note what each app uses (hourly, for a week)
+    caelestia-devices battery-use [HOURS]  what used the battery over the last HOURS (24)
 ";
 
 
@@ -243,6 +247,8 @@ pub fn run(args: &[String]) -> i32 {
         "mouse-set" => mouse::cmd_mouse_set(&args[1..]),
         "keep" => Ok(cmd_keep()),
         "touchpad-edges" => Ok(edges::cmd_touchpad_edges()),
+        "battery-record" => Ok(battery::cmd_record()),
+        "battery-use" => battery::cmd_show(args.get(1).map_or("24", String::as_str)),
         _ => {
             eprintln!("{USAGE}");
             return 2;

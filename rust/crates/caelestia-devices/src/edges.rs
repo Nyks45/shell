@@ -1,5 +1,6 @@
 //! Touchpad edge slides, like ASUS Smart Gesture on Windows: slide a finger up or down along the
-//! touchpad's left edge for volume, the right edge for brightness.
+//! touchpad's left edge for volume, the right edge for brightness. And like on a Mac: two fingers
+//! coming in from the right edge open the notifications.
 //!
 //! Reads the touchpad's evdev node without grabbing it, so libinput and the compositor see every
 //! event as before. The strips used here sit inside libinput's edge palm zone (min(8 mm, 8% of the
@@ -35,6 +36,14 @@ const STEP_MM: f64 = 2.5;
 const STEP_PCT: i32 = 2;
 /// A slide must begin within this long after the finger lands.
 const START_WITHIN: Duration = Duration::from_millis(700);
+
+/// Two fingers from the right edge: how far in the outer one may land, how soon after each other
+/// they land, and how far they travel left before the notifications open.
+const PAIR_EDGE_MM: f64 = 12.0;
+const PAIR_WITHIN: Duration = Duration::from_millis(150);
+const PAIR_TRAVEL_MM: f64 = 14.0;
+/// Up or down this far first (or more than sideways): a scroll, let through.
+const PAIR_SCROLL_MM: f64 = 2.5;
 
 #[repr(C)]
 #[derive(Default)]
@@ -109,6 +118,57 @@ impl Slide {
         self.y_anchor -= steps * step;
         Some(steps)
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum PairStep {
+    /// Still coming in: keep the scroll from the app
+    Hold,
+    /// Far enough: open the notifications
+    Fire,
+    /// A scroll or something else
+    Cancel,
+}
+
+/// Two fingers that landed together, the outer one at the right edge.
+struct Pair {
+    slots: [usize; 2],
+    ids: [i32; 2],
+    from: [(i32, i32); 2],
+}
+
+impl Pair {
+    /// Lengths in device units, `mm` = (x, y) units per millimetre.
+    fn advance(&self, ids: &[i32], xs: &[i32], ys: &[i32], mm: (f64, f64)) -> PairStep {
+        let mut left = f64::MAX;
+        let mut drift: f64 = 0.0;
+        for (n, &slot) in self.slots.iter().enumerate() {
+            if ids[slot] != self.ids[n] {
+                return PairStep::Cancel;
+            }
+            left = left.min((self.from[n].0 - xs[slot]) as f64 / mm.0);
+            drift = drift.max((ys[slot] - self.from[n].1).abs() as f64 / mm.1);
+        }
+        if (drift > PAIR_SCROLL_MM && drift > left) || left < -PAIR_SCROLL_MM {
+            PairStep::Cancel
+        } else if left >= PAIR_TRAVEL_MM {
+            PairStep::Fire
+        } else {
+            PairStep::Hold
+        }
+    }
+}
+
+fn open_notifications() {
+    // (waited for on a thread of its own: no zombie, and the touchpad isn't held up)
+    thread::spawn(|| {
+        let _ = Command::new("qs")
+            .args(["-c", "caelestia", "ipc", "call", "drawers", "toggle", "sidebar"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
 }
 
 /// Runs one level command at a time; steps that arrive meanwhile are added up and sent next.
@@ -233,6 +293,10 @@ fn run_device(path: &PathBuf) {
     let mut was_lifted = true; // no finger in the last report
     let mut cancelled = false;
     let mut slide: Option<Slide> = None;
+    let mut pair: Option<Pair> = None;
+    let mut pair_tried = false; // one chance per touch
+    let mut landed_at = Instant::now();
+    let pair_edge = ax.maximum - (PAIR_EDGE_MM * res_x) as i32;
     let mut applier = Applier { child: None, volume: 0, brightness: 0 };
     let mut hold = PointerHold { on: false, sent: None };
     let mut buf = [0u8; 24 * 64];
@@ -275,11 +339,45 @@ fn run_device(path: &PathBuf) {
                         let down: Vec<usize> = (0..SLOTS).filter(|&i| ids[i] >= 0).collect();
                         if down.is_empty() {
                             slide = None;
+                            pair = None;
+                            pair_tried = false;
                             cancelled = false;
                             was_lifted = true;
                             break 'report;
                         }
                         let landed = std::mem::replace(&mut was_lifted, false);
+                        if landed {
+                            landed_at = Instant::now();
+                        }
+                        if let Some(p) = &pair {
+                            let step = if down.len() == 2 && !cancelled {
+                                p.advance(&ids, &xs, &ys, (res_x, res_y))
+                            } else {
+                                PairStep::Cancel
+                            };
+                            if step != PairStep::Hold {
+                                pair = None;
+                                cancelled = true;
+                            }
+                            if step == PairStep::Fire {
+                                open_notifications();
+                            }
+                            break 'report;
+                        }
+                        // The second finger of two that come in from the right edge together
+                        if down.len() == 2
+                            && !pair_tried
+                            && landed_at.elapsed() <= PAIR_WITHIN
+                            && slide.as_ref().is_none_or(|s| !s.active)
+                            && down.iter().any(|&i| xs[i] >= pair_edge)
+                        {
+                            let two = [down[0], down[1]];
+                            pair = Some(Pair { slots: two, ids: two.map(|i| ids[i]), from: two.map(|i| (xs[i], ys[i])) });
+                            pair_tried = true;
+                            slide = None;
+                            cancelled = false;
+                            break 'report;
+                        }
                         if down.len() > 1 || cancelled {
                             // Two fingers (scrolling) or a click: not a slide, until every finger lifts
                             slide = None;
@@ -339,8 +437,9 @@ fn run_device(path: &PathBuf) {
                             }
                         }
                                     }
-                    // While a finger is in an edge strip, hyprflow drops the touchpad's pointer motion
-                    hold.set(slide.is_some());
+                    // While a finger is in an edge strip (or two come in from it), hyprflow drops the
+                    // touchpad's pointer motion and scrolling
+                    hold.set(slide.is_some() || pair.is_some());
                 }
                 _ => {}
             }
@@ -373,6 +472,21 @@ mod tests {
             y_anchor: 500,
             active: false,
         }
+    }
+
+    #[test]
+    fn two_fingers_from_the_right_edge() {
+        let p = Pair { slots: [0, 1], ids: [7, 8], from: [(1000, 300), (800, 320)] };
+        let mm = (10.0, 10.0);
+        let at = |dx: i32, dy: i32| p.advance(&[7, 8], &[1000 + dx, 800 + dx], &[300 + dy, 320 + dy], mm);
+        assert_eq!(at(0, 0), PairStep::Hold);
+        assert_eq!(at(-80, 10), PairStep::Hold);
+        assert_eq!(at(-140, 20), PairStep::Fire);
+        // Scrolling up or down, moving right, another finger in its place, one finger staying
+        assert_eq!(at(-5, 30), PairStep::Cancel);
+        assert_eq!(at(30, 0), PairStep::Cancel);
+        assert_eq!(p.advance(&[7, 9], &[850, 650], &[300, 320], mm), PairStep::Cancel);
+        assert_eq!(p.advance(&[7, 8], &[800, 800], &[300, 320], mm), PairStep::Hold);
     }
 
     #[test]

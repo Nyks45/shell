@@ -56,9 +56,10 @@ QtObject {
         [
             ["services/NotificationsPage.qml", { isSubPage: false }]
         ],
-        // 3: Power & sleep
+        // 3: Power & sleep (0), Battery use per app (1)
         [
-            "PowerPage.qml"
+            "PowerPage.qml",
+            "BatteryUsePage.qml"
         ],
         // 4: Storage: drives, clean up, snapshots (0), one partition (1), a drive's health (2), one snapshot (3)
         [
