@@ -80,6 +80,8 @@ Scope {
         readonly property bool warm: AppWarm.active
         readonly property var layouts: WindowLayouts.list
         readonly property var notes: Notes.list
+        readonly property bool call: CallMode.active
+        readonly property bool phone: PhoneLock.near
         readonly property bool day: DayUse.loaded
         readonly property var dims: AppControls.dims
     }

@@ -267,6 +267,13 @@ PageBase {
         }
 
         ToggleRow {
+            text: Tr.tr("Call mode")
+            subtext: CallMode.active ? Tr.tr("On now: %1 is in a call").arg(CallMode.app || Tr.tr("an app")) : Tr.tr("During a call (an app using the microphone and playing sound) music pauses, popups wait and the laptop stays awake. Then all is as before")
+            checked: CallMode.enabled
+            onToggled: Laptop.set("callMode", checked)
+        }
+
+        ToggleRow {
             text: Tr.tr("Allow critical notifications")
             subtext: Tr.tr("Urgent alerts such as low battery or system errors still pop up during Do not disturb")
             checked: NotifRules.dndAllowCritical

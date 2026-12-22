@@ -23,7 +23,7 @@ Singleton {
 
     property bool loaded
     property bool scheduledDndActive: false
-    readonly property bool effectiveDnd: PersistentState.doNotDisturb || scheduledDndActive || FocusTimer.quiet || (NotifRules.dndWhenGaming && RuntimeState.gameMode)
+    readonly property bool effectiveDnd: PersistentState.doNotDisturb || scheduledDndActive || FocusTimer.quiet || CallMode.active || (NotifRules.dndWhenGaming && RuntimeState.gameMode)
 
     function _toMinutes(hhmm: string): int {
         const m = String(hhmm ?? "").match(/^(\d{1,2}):(\d{2})$/);
@@ -97,8 +97,8 @@ Singleton {
         if (GlobalConfig.notifs.fullscreen === NotifsFullscreen.Off && hasFullscreen())
             return false;
         if (effectiveDnd)
-            // (a focus session alone never hides an urgent one, like an empty battery)
-            return (NotifRules.dndAllowCritical || (FocusTimer.quiet && !PersistentState.doNotDisturb && !scheduledDndActive)) && notif?.urgency === NotificationUrgency.Critical;
+            // (a focus session or a call alone never hides an urgent one, like an empty battery)
+            return (NotifRules.dndAllowCritical || ((FocusTimer.quiet || CallMode.active) && !PersistentState.doNotDisturb && !scheduledDndActive)) && notif?.urgency === NotificationUrgency.Critical;
         return true;
     }
 

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.I18n
@@ -32,6 +33,39 @@ PageBase {
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        SectionHeader {
+            text: Tr.tr("Lock when it leaves")
+        }
+
+        SelectRow {
+            label: Tr.tr("Lock when this goes out of reach")
+            subtext: PhoneLock.address === "" ? Tr.tr("A phone or watch connected over Bluetooth. Half a minute after it's gone the screen locks, unless you're using the laptop") : PhoneLock.near ? Tr.tr("Connected now. Locks half a minute after it's gone, unless you're using the laptop") : Tr.tr("Not connected now, so nothing locks. Connect it under Devices")
+            menuItems: [off, ...devices.instances]
+            active: menuItems.find(i => i.value === PhoneLock.address) ?? off
+            fallbackText: Tr.tr("Off")
+            onSelected: item => PhoneLock.choose(item.value)
+
+            MenuItem {
+                id: off
+
+                text: Tr.tr("Off")
+                value: ""
+            }
+
+            Variants {
+                id: devices
+
+                model: PhoneLock.choices
+
+                MenuItem {
+                    required property var modelData
+
+                    text: modelData.name
+                    value: modelData.address
+                }
+            }
+        }
 
         SectionHeader {
             text: Tr.tr("Phone link")

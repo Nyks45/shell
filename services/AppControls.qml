@@ -16,8 +16,9 @@ Singleton {
     // class -> 0..0.8 darker
     property var dims: ({})
 
-    function norm(text: string): string {
-        return (text ?? "").toLowerCase().replace(/\.exe$/, "").replace(/-?(bin|browser|stable|wrapped)$/, "").replace(/[^a-z0-9]/g, "");
+    // (var, not string: a missing name would arrive as the word "undefined" and match all the others)
+    function norm(text: var): string {
+        return String(text ?? "").toLowerCase().replace(/\.exe$/, "").replace(/-?(bin|browser|stable|wrapped)$/, "").replace(/[^a-z0-9]/g, "");
     }
 
     // The app's streams: by its windows' process, else by name (a browser plays from a child)
