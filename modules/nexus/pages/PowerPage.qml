@@ -101,6 +101,9 @@ PageBase {
     readonly property list<int> minutes: [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120]
 
     // Live: Fn+F and the battery settings change it too
+    readonly property bool mouseWakes: HyprSettings.value("misc:mouse_move_enables_dpms", true)
+    readonly property bool keysWake: HyprSettings.value("misc:key_press_enables_dpms", true)
+    readonly property string wakeNote: mouseWakes && keysWake ? Tr.tr("It comes back on when you move the mouse or press a key") : mouseWakes ? Tr.tr("It comes back on when you move the mouse") : Tr.tr("It comes back on when you press a key")
     readonly property string powerProfile: PowerProfiles.profile === PowerProfile.PowerSaver ? "power-saver" : PowerProfiles.profile === PowerProfile.Performance ? "performance" : "balanced"
     property list<string> powerProfiles
     property bool powerProfilesChecked
@@ -222,7 +225,7 @@ PageBase {
             kind: "screen"
             power: root.laptopBattery ? "battery" : ""
             label: Tr.tr("Turn off the screen after")
-            subtext: Tr.tr("It comes back on when you move the mouse or press a key")
+            subtext: root.wakeNote
         }
 
         TimeoutRow {
@@ -249,7 +252,7 @@ PageBase {
             kind: "screen"
             power: "ac"
             label: Tr.tr("Turn off the screen after")
-            subtext: Tr.tr("It comes back on when you move the mouse or press a key")
+            subtext: root.wakeNote
         }
 
         TimeoutRow {
@@ -266,6 +269,26 @@ PageBase {
             power: "ac"
             label: Tr.tr("Sleep after")
             subtext: root.hibernation && power !== "ac" ? Tr.tr("The PC goes to sleep, and hibernates after two hours of it on battery") : Tr.tr("The PC goes to sleep; press a key or the power button to wake it")
+        }
+
+        SectionHeader {
+            text: Tr.tr("Waking the screen")
+        }
+
+        // One of the two always stays on: a dark screen must have a way back
+        ToggleRow {
+            text: Tr.tr("Moving the mouse turns it on")
+            subtext: Tr.tr("Also a touch on the touchpad. Off, a knock on the desk leaves it dark")
+            checked: root.mouseWakes
+            disabled: root.mouseWakes && !root.keysWake
+            onToggled: HyprSettings.setOption("misc:mouse_move_enables_dpms", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Pressing a key turns it on")
+            checked: root.keysWake
+            disabled: root.keysWake && !root.mouseWakes
+            onToggled: HyprSettings.setOption("misc:key_press_enables_dpms", checked)
         }
 
         SectionHeader {

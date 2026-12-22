@@ -204,6 +204,20 @@ PageBase {
             onMoved: v => GlobalConfig.appearance.rounding.scale = Math.round(v * 40) / 20
         }
 
+        SliderRow {
+            icon: "density_medium"
+            label: Tr.tr("Shell density")
+            subtext: Tr.tr("Room around and between things in panels and menus: less fits more on the screen, more is easier to touch")
+            valueLabel: `${Math.round(Config.appearance.padding.scale * 100)}%`
+            // 70% .. 130%
+            value: Math.max(0, Math.min(1, (Config.appearance.padding.scale - 0.7) / 0.6))
+            onMoved: v => {
+                const scale = Math.round((0.7 + v * 0.6) * 20) / 20;
+                GlobalConfig.appearance.padding.scale = scale;
+                GlobalConfig.appearance.spacing.scale = scale;
+            }
+        }
+
         SectionHeader {
             text: Tr.tr("Effects")
         }
