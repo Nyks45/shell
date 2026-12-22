@@ -193,11 +193,14 @@ Singleton {
                 position: "auto"
             };
             return `hl.monitor(${HyprSettings.liveMonitorRule(m, Object.assign(changes, {
-                    disabled: undefined,
+                    disabled: false,
                     mirror
                 }))})`;
         };
-        const off = m => `hl.monitor({ output = "${m.name}", disabled = true })`;
+        // (the same output as in "on": by name and by description are two rules)
+        const off = m => `hl.monitor(${HyprSettings.liveMonitorRule(m, {
+                disabled: true
+            })})`;
         let rules;
         if (next === "extend")
             rules = [on(internal), ...ext.map(m => on(m, ""))];

@@ -75,7 +75,7 @@ ConnectedRect {
 
             StyledText {
                 Layout.fillWidth: true
-                text: (root.subtext ? `${root.subtext} · ` : "") + (root.custom ? `#${root.hex}` : Tr.tr("follows the theme"))
+                text: (root.subtext ? `${root.subtext} · ` : "") + (root.custom ? `#${root.hex}` : root.subtext ? Tr.tr("follows the theme") : Tr.tr("Follows the theme"))
                 color: Colours.palette.m3outline
                 font: Tokens.font.label.small
                 wrapMode: Text.WordWrap

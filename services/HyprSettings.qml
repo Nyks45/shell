@@ -31,7 +31,7 @@ Singleton {
     property var _pendingUndoFromDisk: null
 
     // Bumped when the generated Lua changes in a way old files need rewriting for
-    readonly property int generator: 3
+    readonly property int generator: 4
     readonly property string jsonPath: `${Paths.config}/hypr-settings.json`
     readonly property string luaPath: `${Paths.config}/hypr-settings.lua`
     readonly property string displayUndoPath: `${Paths.state}/display-undo.json`
@@ -194,6 +194,11 @@ Singleton {
 
     function setMonitor(name: string, settings: var): void {
         const monitors = Object.assign({}, saved.monitors ?? {});
+        // From mirroring one monitor straight to another: end the first one now, before the
+        // reload. Hyprland 0.57 otherwise keeps it listed there and crashes once both are gone
+        const before = monitors[name]?.mirror;
+        if (before && settings.mirror && settings.mirror !== before)
+            Hypr.dispatch(`function() hl.monitor({ output = ${luaValue(monitorRule(name, monitors[name]).output, "")}, mirror = "" }) end`);
         monitors[name] = settings;
         update({
             monitors
@@ -433,7 +438,11 @@ Singleton {
             position: m.position,
             scale: m.scale,
             vrr: m.vrr,
-            transform: m.transform
+            transform: m.transform,
+            // Always said: Hyprland keeps what an earlier rule for this output set and a later one
+            // leaves out, so a monitor turned off or mirroring would stay that way
+            disabled: !!m.disabled,
+            mirror: m.mirror || ""
         };
         if (m.hdr) {
             rule.cm = "hdr";
@@ -448,17 +457,13 @@ Singleton {
             // over from the boot animation (kernel: "Infoframe changed ... hdr=1").
             rule.supports_hdr = -1;
         }
-        if (m.disabled)
-            rule.disabled = true;
-        if (m.mirror)
-            rule.mirror = m.mirror;
         if (m.icc)
             rule.icc = m.icc;
         return rule;
     }
 
     // A rule for a monitor as hyprctl reports it (MON), only CHANGES different from its saved
-    // settings: a rule replaces the whole earlier one, so HDR, VRR, colour depth and ICC go along
+    // settings
     function liveMonitorRule(mon: var, changes: var): string {
         const saved = root.saved.monitors?.[mon.name];
         const rule = saved ? monitorRule(mon.name, saved) : {
@@ -475,6 +480,9 @@ Singleton {
 
     function toLua(s: var): string {
         const monitors = Object.entries(s.monitors ?? {}).map(([name, m]) => monitorRule(name, m));
+        // The built-in screen's rule, by the output it's saved under
+        const builtIn = Object.keys(s.monitors ?? {}).find(name => /^(eDP|LVDS|DSI)/.test(name));
+        const builtInOutput = builtIn ? luaValue(monitorRule(builtIn, s.monitors[builtIn]).output, "") : "nil";
         const night = s.nightLight ?? {};
         const altTab = s.altTab ?? {};
         const altTabScope = altTab.scope ?? "all";
@@ -596,7 +604,33 @@ function S.apply()
     local modeConfig = known(desktop and ${luaValue(nest(s.desktopConfig), "    ")} or ${luaValue(nest(s.tilingConfig), "    ")})
     if next(modeConfig) then hl.config(modeConfig) end
 
+    -- Never without a picture: the built-in screen comes back on when it's the only one left
+    -- (turned off here or with Super + P, then the other one was unplugged)
+    local builtInOutput = ${builtInOutput}
+    local function builtIn(m) return m.name:match("^eDP") or m.name:match("^LVDS") or m.name:match("^DSI") end
+    local function another()
+        for _, m in ipairs(hl.get_monitors()) do
+            if m.enabled and not builtIn(m) and not m.name:match("^HEADLESS") and m.name ~= "FALLBACK" then return true end
+        end
+    end
+    local function keepOne()
+        if another() then return end
+        for _, m in ipairs(hl.get_monitors({ all = true })) do
+            if builtIn(m) and (not m.enabled or m.is_mirror) then
+                hl.monitor({ output = builtInOutput or m.name, disabled = false, mirror = "" })
+            end
+        end
+    end
+    local function keepOneSoon() hl.timer(keepOne, { timeout = 500, type = "oneshot" }) end
+    hl.on("monitor.removed", keepOneSoon)
+    hl.on("hyprland.start", keepOneSoon)
+
     for _, m in ipairs(${luaValue(monitors, "    ")}) do
+        -- (a config reload while it's the only one; at the first read no monitor is known yet)
+        if m.output == builtInOutput and #hl.get_monitors() > 0 and not another() then
+            m.disabled = false
+            m.mirror = ""
+        end
         hl.monitor(m)
     end
 

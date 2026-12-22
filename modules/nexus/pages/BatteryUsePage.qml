@@ -21,7 +21,18 @@ PageBase {
     property var use: null
     property int hours: 24
     property bool recording: true
-    readonly property var apps: use?.apps ?? []
+    // One row per name (the desktop, the shell and sound are several programs each)
+    readonly property var apps: {
+        const rows = {};
+        for (const a of use?.apps ?? []) {
+            const info = describe(a.name);
+            const row = rows[info.title] ?? (rows[info.title] = Object.assign({
+                wh: 0
+            }, info));
+            row.wh += a.wh;
+        }
+        return Object.values(rows).sort((a, b) => b.wh - a.wh);
+    }
     readonly property var shown: apps.filter(a => share(a.wh) >= 0.5).slice(0, 20)
 
     function share(wh: real): real {
@@ -30,7 +41,7 @@ PageBase {
 
     function percent(wh: real): string {
         const p = share(wh);
-        return p < 1 ? Tr.tr("under 1%") : `${Math.round(p)}%`;
+        return p < 1 ? "< 1%" : `${Math.round(p)}%`;
     }
 
     function duration(s: real): string {
@@ -42,14 +53,20 @@ PageBase {
 
     // A program's name, icon and what it is: its launcher entry, else the program itself
     function describe(name: string): var {
+        const desktop = [Tr.tr("Desktop and windows"), "desktop_windows"];
+        const sound = [Tr.tr("Sound"), "volume_up"];
         const own = {
             qs: [Tr.tr("Caelestia shell"), "dashboard"],
             quickshell: [Tr.tr("Caelestia shell"), "dashboard"],
-            Hyprland: [Tr.tr("Desktop and windows"), "desktop_windows"],
+            Hyprland: desktop,
+            Xwayland: desktop,
+            pipewire: sound,
+            "pipewire-pulse": sound,
+            wireplumber: sound,
             system: [Tr.tr("System"), "settings"],
             other: [Tr.tr("Other apps"), "more_horiz"],
             claude: ["Claude Code", "terminal"]
-        }[name];
+        }[name.startsWith("caelestia-") ? "qs" : name];
         if (own)
             return {
                 title: own[0],
@@ -57,7 +74,8 @@ PageBase {
                 icon: ""
             };
         const plain = name.replace(/^\.|-wrapped$|-bin$/g, "");
-        const e = DesktopEntries.heuristicLookup(plain);
+        // (by the id's last part first: "remmina" is org.remmina.Remmina)
+        const e = DesktopEntries.applications.values.find(a => a.id?.split(".").pop().toLowerCase() === plain.toLowerCase()) ?? DesktopEntries.heuristicLookup(plain);
         const exec = (e?.command ?? [])[0]?.split("/").pop() ?? "";
         const sure = e && (exec === name || exec === plain || e.id?.toLowerCase().includes(plain.toLowerCase()));
         return {
@@ -121,17 +139,17 @@ PageBase {
 
             UseRow {
                 required property var modelData
-                readonly property var info: root.describe(modelData.name)
 
-                title: info.title
-                symbol: info.symbol
-                iconSource: info.icon
+                title: modelData.title
+                symbol: modelData.symbol
+                iconSource: modelData.icon
                 wh: modelData.wh
             }
         }
 
         SectionHeader {
             visible: root.use?.wh > 0
+            icon: "laptop_windows"
             text: Tr.tr("The laptop itself")
         }
 

@@ -52,6 +52,7 @@ PageBase {
         }
 
         SectionHeader {
+            icon: "open_with"
             text: Tr.tr("Moving & resizing")
         }
 
@@ -288,6 +289,7 @@ PageBase {
         }
 
         SectionHeader {
+            icon: "web_asset"
             text: Tr.tr("Behaviour")
         }
 
