@@ -18,6 +18,12 @@ PersistentProperties {
     // The power menu is the bar's popout on this screen (it has a power button)
     property bool sessionAtBar
     property bool launcher
+    // The launcher opened at its clipboard page
+    property bool launcherClips
+    onLauncherChanged: {
+        if (!launcher)
+            launcherClips = false;
+    }
     property bool dashboard
     property bool utilities
     property bool sidebar

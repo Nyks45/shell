@@ -87,6 +87,24 @@ Scope {
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
+        name: "clipboard"
+        description: "Clipboard history"
+        onPressed: {
+            // (no panels over a fullscreen app: the plain list there)
+            if (root.hasFullscreen) {
+                Quickshell.execDetached(["sh", "-c", "pkill fuzzel || (caelestia clipboard && sleep 0.15 && wtype -M ctrl -k v -m ctrl)"]);
+                return;
+            }
+            const s = ShellState.forActive();
+            const open = !(s.launcher && s.launcherClips);
+            s.launcherClips = open;
+            s.launcher = open;
+        }
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
         name: "launcherInterrupt"
         description: "Interrupt launcher keybind"
         onPressed: root.launcherInterrupted = true

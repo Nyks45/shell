@@ -41,9 +41,19 @@ Item {
 
     // (the search is hidden while picking a wallpaper: Escape still closes it)
     onPickingChanged: {
-        if (picking)
+        if (picking) {
+            screenState.launcherClips = false;
             forceActiveFocus();
-        else
+        } else if (!clips) {
+            search.forceActiveFocus();
+        }
+    }
+    // The clipboard's history in place of the search and list
+    readonly property bool clips: screenState.launcherClips
+    onClipsChanged: {
+        if (clips)
+            picking = false;
+        else if (screenState.launcher && !picking)
             search.forceActiveFocus();
     }
     Keys.onEscapePressed: {
@@ -98,6 +108,32 @@ Item {
                     position: 1
                     color: Qt.alpha("black", 0.55)
                 }
+            }
+        }
+
+        // The clipboard's history on the right; again: back
+        StyledRect {
+            id: clipsButton
+
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.margins: Tokens.padding.medium
+            implicitWidth: change.implicitHeight
+            implicitHeight: change.implicitHeight
+            radius: height / 2
+            color: root.clips ? Colours.palette.m3primary : Qt.alpha("black", 0.45)
+
+            StateLayer {
+                radius: clipsButton.height / 2
+                color: root.clips ? Colours.palette.m3onPrimary : "white"
+                onClicked: root.screenState.launcherClips = !root.screenState.launcherClips
+            }
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "content_paste"
+                color: root.clips ? Colours.palette.m3onPrimary : "white"
+                fontStyle: Tokens.font.icon.small
             }
         }
 
@@ -169,7 +205,7 @@ Item {
         width: root.bodyWidth
         height: root.bodyHeight
         opacity: root.bodyIn
-        visible: !root.picking
+        visible: !root.picking && !root.clips
 
         SearchBar {
             id: search
@@ -245,13 +281,15 @@ Item {
             }
 
             Component.onCompleted: {
-                if (root.screenState.launcher)
+                if (root.screenState.launcher && !root.clips)
                     forceActiveFocus();
             }
 
             Connections {
                 function onLauncherChanged(): void {
-                    if (root.screenState.launcher)
+                    if (root.screenState.launcher && root.clips)
+                        clipsLoader.item?.takeFocus();
+                    else if (root.screenState.launcher)
                         search.forceActiveFocus();
                     else
                         search.text = "";
@@ -340,6 +378,29 @@ Item {
         }
 
         Behavior on opacity {
+            Anim {
+                type: Anim.DefaultEffects
+            }
+        }
+    }
+
+    Loader {
+        id: clipsLoader
+
+        x: body.x
+        y: body.y
+        width: body.width
+        height: body.height
+        active: root.clips
+        opacity: root.clips ? root.bodyIn : 0
+
+        sourceComponent: ClipboardPage {
+            screenState: root.screenState
+        }
+
+        Behavior on opacity {
+            enabled: root.open === 1
+
             Anim {
                 type: Anim.DefaultEffects
             }
