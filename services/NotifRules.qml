@@ -25,6 +25,17 @@ Singleton {
     // Off unless chosen: do not disturb used to hold back every popup
     property bool dndAllowCritical: false
 
+    // Focus sessions (FocusTimer): how long, and a sound when one ends
+    property int focusMinutes: 25
+    property bool focusSound: true
+
+    function setFocus(minutes: int, withSound: bool): void {
+        ensureLoaded();
+        focusMinutes = minutes;
+        focusSound = withSound;
+        save();
+    }
+
     function setSound(on: bool, file: string): void {
         sound = on;
         if (file)
@@ -81,6 +92,9 @@ Singleton {
             dndWhenGaming = !!data.dndWhenGaming;
             if ("dndAllowCritical" in data)
                 dndAllowCritical = !!data.dndAllowCritical;
+            if (data.focusMinutes > 0)
+                focusMinutes = data.focusMinutes;
+            focusSound = data.focusSound ?? true;
         } catch (e) {}
     }
 
@@ -125,7 +139,9 @@ Singleton {
                 dndScheduleFrom,
                 dndScheduleTo,
                 dndWhenGaming,
-                dndAllowCritical
+                dndAllowCritical,
+                focusMinutes,
+                focusSound
             }, null, 4) + "\n");
     }
 

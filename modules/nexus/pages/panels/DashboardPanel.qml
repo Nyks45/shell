@@ -22,7 +22,9 @@ PageBase {
             vpn: Tr.tr("VPN"),
             wallpaperPlaying: Tr.tr("Live wallpaper playback"),
             keepAwake: Tr.tr("Keep awake"),
-            recorder: Tr.tr("Screen recorder")
+            recorder: Tr.tr("Screen recorder"),
+            batterySaver: Tr.tr("Battery saver"),
+            focus: Tr.tr("Focus timer")
         })
     // The pill's own toggles (utilities.pillQuickToggles; the full style's
     // quickToggles stay as they are): known ids once each, missing ones shown

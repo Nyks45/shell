@@ -3,7 +3,9 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.services
 import qs.utils
 
@@ -67,6 +69,52 @@ Singleton {
             });
     }
 
+    // The text in a captured image (the picker's text mode), copied. Read on this computer
+    // (tesseract), nothing is sent or kept.
+    function readText(path: string): void {
+        textProc.createObject(root, {
+            path
+        });
+    }
+
+    Component {
+        id: textProc
+
+        Process {
+            id: reader
+
+            required property string path
+
+            running: true
+            // Twice the size reads small screen text far better. English comes last: put first, it
+            // takes the letters other languages add (ğ, ş, ı) for plain ones.
+            command: ["sh", "-c", `
+                trap 'rm -f "$1" "$1.pgm"' EXIT
+                command -v tesseract >/dev/null || exit 3
+                langs=$(tesseract --list-langs 2>/dev/null | tail -n +2 | grep -vxE 'osd|equ|eng' | paste -sd+)
+                tesseract --list-langs 2>/dev/null | grep -qx eng && langs="\${langs:+$langs+}eng"
+                [ -n "$langs" ] || exit 3
+                ffmpeg -loglevel error -y -i "$1" -vf scale=iw*2:-1:flags=lanczos,format=gray "$1.pgm" || exit 1
+                t=$(OMP_THREAD_LIMIT=2 tesseract "$1.pgm" - -l "$langs" 2>/dev/null | sed -e 's/\\f//g' -e 's/[[:space:]]*$//' | sed -e '/./,$!d')
+                [ -n "$t" ] || exit 4
+                printf %s "$t" | wl-copy
+                printf %s "$t"`, "sh", path]
+            stdout: StdioCollector {
+                id: found
+            }
+            onExited: code => {
+                const text = found.text.trim();
+                if (code === 0)
+                    Toaster.toast(Tr.tr("Text copied"), text.length > 200 ? text.slice(0, 200) + "…" : text, "text_fields");
+                else if (code === 3)
+                    Toaster.toast(Tr.tr("Can't read text yet"), Tr.tr("Install text recognition in Settings › Screenshots & recording"), "text_fields");
+                else
+                    Toaster.toast(Tr.tr("No text found"), Tr.tr("Select an area with text in it"), "text_fields");
+                destroy();
+            }
+        }
+    }
+
     // The whole focused screen
     function captureScreen(): void {
         const mon = Hypr.focusedMonitor?.name ?? "";
@@ -98,7 +146,7 @@ Singleton {
             required property bool copied
 
             running: true
-            command: ["notify-send", "-a", "Screenshot", "-i", path, "-h", `string:image-path:${path}`, "--action=default=Edit", ...(saved ? ["--action=open=Open", "--action=folder=Show in folder"] : []), saved ? (copied ? "Screenshot saved and copied" : "Screenshot saved") : "Screenshot copied", saved ? Paths.shortenHome(path) : "In the clipboard, ready to paste"]
+            command: ["setpriv", "--pdeathsig", "KILL", "notify-send", "-a", "Screenshot", "-i", path, "-h", `string:image-path:${path}`, "--action=default=Edit", ...(saved ? ["--action=open=Open", "--action=folder=Show in folder"] : []), saved ? (copied ? "Screenshot saved and copied" : "Screenshot saved") : "Screenshot copied", saved ? Paths.shortenHome(path) : "In the clipboard, ready to paste"]
             stdout: StdioCollector {
                 onStreamFinished: {
                     const action = text.trim();

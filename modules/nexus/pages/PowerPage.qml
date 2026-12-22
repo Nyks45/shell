@@ -414,6 +414,53 @@ PageBase {
 
         SectionHeader {
             visible: root.laptopBattery
+            text: Tr.tr("Battery saver")
+        }
+
+        ToggleRow {
+            visible: root.laptopBattery
+            text: Tr.tr("Battery saver")
+            subtext: Tr.tr("A slightly dimmer screen, Power saver mode, the live wallpaper and the presence sensor off, checks in the background wait. Smoothness and looks stay the same. Also in the quick settings; off again when you charge")
+            checked: BatterySaver.active
+            onToggled: BatterySaver.toggle()
+        }
+
+        SelectRow {
+            visible: root.laptopBattery
+            label: Tr.tr("Turn it on by itself")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Never")
+                    value: 0
+                },
+                MenuItem {
+                    text: Tr.tr("At %1%").arg(10)
+                    value: 10
+                },
+                MenuItem {
+                    text: Tr.tr("At %1%").arg(20)
+                    value: 20
+                },
+                MenuItem {
+                    text: Tr.tr("At %1%").arg(30)
+                    value: 30
+                },
+                MenuItem {
+                    text: Tr.tr("At %1%").arg(50)
+                    value: 50
+                }
+            ]
+            active: menuItems.find(i => i.value === (Laptop.batterySaverAuto ? Laptop.batterySaverLevel : 0)) ?? null
+            fallbackText: Tr.tr("At %1%").arg(Laptop.batterySaverLevel)
+            onSelected: item => {
+                Laptop.set("batterySaverAuto", item.value > 0);
+                if (item.value > 0)
+                    Laptop.set("batterySaverLevel", item.value);
+            }
+        }
+
+        SectionHeader {
+            visible: root.laptopBattery
             text: Tr.tr("Laptop & OLED power")
         }
 

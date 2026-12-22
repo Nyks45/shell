@@ -184,6 +184,13 @@ QtObject {
             icon: "earbuds",
             description: Tr.tr("Listening mode, battery, press and hold, equalizer"),
             keywords: "airpods pro apple earbuds headphones noise cancellation anc transparency adaptive audio conversation awareness personalized volume equalizer eq press hold stem battery case ear detection microphone tone volume charge limit hearing protection librepods"
+        },
+        {
+            id: "phone",
+            label: Tr.tr("Phone"),
+            icon: "smartphone",
+            description: Tr.tr("Notifications, files and clipboard of your phone"),
+            keywords: "phone link android iphone mobile kde connect kdeconnect notifications sms files send share clipboard ring find battery pair"
         }
     ]
     // Former and tab-specific page ids -> the top-level page that holds them now

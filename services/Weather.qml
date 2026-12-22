@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Singleton {
@@ -356,7 +357,7 @@ Singleton {
 
     Timer {
         interval: 3600000 // 1 hour
-        running: true
+        running: !BatterySaver.active
         repeat: true
         onTriggered: fetchWeatherData()
     }

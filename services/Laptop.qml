@@ -51,6 +51,9 @@ Singleton {
     readonly property int presenceGoneDelay: saved.presenceGoneDelay ?? 3
     // Screen off (no lock) once away, on again when back
     readonly property bool presenceAwayOff: saved.presenceAwayOff ?? false
+    // Battery saver (BatterySaver) by itself from this level (%) down
+    readonly property bool batterySaverAuto: saved.batterySaverAuto ?? true
+    readonly property int batterySaverLevel: saved.batterySaverLevel ?? 20
 
     function set(key: string, value: var): void {
         const next = Object.assign({}, saved);
@@ -124,7 +127,7 @@ Singleton {
             attention = true;
         }
     }
-    readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceAwayOff || presenceWake || presenceDim || active)
+    readonly property bool presenceWanted: presenceAccess && (active || (!BatterySaver.active && (presenceLock || presenceAwayOff || presenceWake || presenceDim)))
     // Live status from caelestia-studio-effects
     property bool studioEffectsRunning: false
     property bool studioEffectsStreaming: false

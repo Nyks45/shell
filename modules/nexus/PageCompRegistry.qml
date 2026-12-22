@@ -181,6 +181,10 @@ QtObject {
         // 24: AirPods: listed at the top of the settings while connected (like iOS)
         [
             "AirPodsPage.qml"
+        ],
+        // 25: Phone
+        [
+            "PhonePage.qml"
         ]
     ]
 

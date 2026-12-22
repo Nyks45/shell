@@ -228,7 +228,7 @@ Scope {
             if (Laptop.autoBrightness) {
                 manualHold.restart();
                 if (root.smoothLog >= 0)
-                    Laptop.set("autoBrightnessOffset", Math.max(-0.6, Math.min(0.6, root.panel.brightness - root.curve(root.smoothLog))));
+                    Laptop.set("autoBrightnessOffset", Math.max(-0.6, Math.min(0.6, root.panel.brightness / BatterySaver.brightness - root.curve(root.smoothLog))));
             }
             // A change while dimmed: the user's level wins, nothing to restore.
             if (root.dimOff) {
@@ -238,9 +238,34 @@ Scope {
             }
             root.dimmed = false;
             root.dimRestore = NaN;
+            root.saverRestore = NaN;
         }
 
         target: root.panel
+    }
+
+    // Battery saver: a little dimmer, and back where it was (automatic brightness finds its own
+    // level; a level the user picks meanwhile stays)
+    property real saverRestore: NaN
+
+    Connections {
+        function onActiveChanged(): void {
+            if (!root.panel || root.locked || root.screenOff)
+                return;
+            if (root.dimmed) {
+                root.dimRestore *= BatterySaver.active ? BatterySaver.brightness : 1 / 0.8;
+            } else if (root.autoActive && root.smoothLog >= 0) {
+                root.autoStep();
+            } else if (BatterySaver.active) {
+                root.saverRestore = root.panel.brightness;
+                root.fadeTo(Math.max(0.02, root.panel.brightness * BatterySaver.brightness));
+            } else if (Number.isFinite(root.saverRestore)) {
+                root.fadeTo(root.saverRestore);
+                root.saverRestore = NaN;
+            }
+        }
+
+        target: BatterySaver
     }
 
     // --- Automatic brightness -------------------------------------------------
@@ -276,7 +301,7 @@ Scope {
         smoothLog = smoothLog < 0 ? l : smoothLog + (l - smoothLog) * (l > smoothLog ? 0.5 : 0.2);
         if (!autoActive || manualHold.running)
             return;
-        const target = Math.max(0.02, Math.min(1, curve(smoothLog) + Laptop.autoBrightnessOffset));
+        const target = Math.max(0.02, Math.min(1, curve(smoothLog) + Laptop.autoBrightnessOffset) * BatterySaver.brightness);
         if (Math.abs(target - panel.brightness) >= 0.03)
             fadeTo(target, true);
     }

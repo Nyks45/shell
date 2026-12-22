@@ -85,6 +85,13 @@ class GeneralBattery : public settings::ObjectNode {
                 { u"icon"_s, u"battery_android_frame_2"_s },
             }),
             vmap({
+                { u"level"_s, 15 },
+                { u"title"_s, mark(u"15% battery left"_s) },
+                { u"message"_s, mark(u"Plug in the charger soon"_s) },
+                { u"icon"_s, u"battery_alert"_s },
+                { u"critical"_s, true },
+            }),
+            vmap({
                 { u"level"_s, 10 },
                 { u"title"_s, mark(u"Did you see the previous message?"_s) },
                 { u"message"_s, mark(u"You should probably plug in a charger <b>now</b>"_s) },

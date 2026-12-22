@@ -90,6 +90,8 @@ class UtilitiesConfig : public settings::ObjectNode {
             LIST_ENTRY(wallpaperPlaying, true),
             LIST_ENTRY(keepAwake, true),
             LIST_ENTRY(recorder, true),
+            LIST_ENTRY(batterySaver, true),
+            LIST_ENTRY(focus, true),
         }))
 };
 

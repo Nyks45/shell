@@ -33,7 +33,7 @@ Item {
     }
     readonly property Brightness.Monitor brightnessMonitor: Brightness.getMonitorForScreen((QsWindow.window as QsWindow)?.screen)
     readonly property var notifs: Notifs.notClosed
-    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder"]
+    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder", "batterySaver", "focus"]
     // The pill's own toggles (Config.utilities.pillQuickToggles, not the full
     // style's quickToggles): known ids once each, missing ones shown at the end
     readonly property list<string> enabledRoundIds: {
@@ -44,11 +44,13 @@ Item {
             if (!knownRoundIds.includes(e.id) || seen[e.id])
                 continue;
             seen[e.id] = true;
+            if (e.id === "batterySaver" && !BatterySaver.laptop)
+                continue;
             if (e.enabled)
                 out.push(e.id);
         }
         for (const id of knownRoundIds) {
-            if (!seen[id])
+            if (!seen[id] && (id !== "batterySaver" || BatterySaver.laptop))
                 out.push(id);
         }
         return out;
@@ -69,7 +71,7 @@ Item {
     }
 
     implicitWidth: expandedAudio ? 620 : Tokens.sizes.dashboard.islandWidth
-    implicitHeight: expandedAudio ? Math.min(540, ((QsWindow.window as QsWindow)?.screen?.height ?? 1080) - 180) : Tokens.sizes.dashboard.islandHeight
+    implicitHeight: expandedAudio ? Math.min(540, ((QsWindow.window as QsWindow)?.screen?.height ?? 1080) - 180) : fixedPane === 1 ? Tokens.sizes.dashboard.islandHeight : Math.max(Tokens.sizes.dashboard.islandHeight, body.implicitHeight + quickColumn.implicitHeight + Tokens.padding.medium * 2)
 
     Component.onCompleted: Qt.callLater(consumeQuickDetail)
 
@@ -82,6 +84,9 @@ Item {
     }
 
     ColumnLayout {
+        id: body
+
+        // (the panes below take what's left: none of their height counts here)
         anchors.fill: parent
         anchors.margins: Tokens.padding.medium
         spacing: Tokens.spacing.small
@@ -190,6 +195,8 @@ Item {
                     visible: root.fixedPane !== 1
 
                     ColumnLayout {
+                        id: quickColumn
+
                         anchors.fill: parent
                         spacing: Tokens.spacing.small
                         // (fades away while a list is open over it)
@@ -198,7 +205,8 @@ Item {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            visible: netTile.visible || btTile.visible
+                            // (not the tiles' own "visible": that's false while the row is hidden, so it stayed hidden)
+                            visible: root.toggleEnabled("wifi") || root.toggleEnabled("bluetooth")
                             spacing: Tokens.spacing.small
 
                             WideTile {
@@ -243,10 +251,13 @@ Item {
                             Layout.fillHeight: true
                         }
 
-                        RowLayout {
+                        GridLayout {
                             Layout.fillWidth: true
                             visible: root.enabledRoundIds.length > 0
-                            spacing: 0
+                            // Two rows once one gets tight
+                            columns: root.enabledRoundIds.length > 8 ? Math.ceil(root.enabledRoundIds.length / 2) : Math.max(1, root.enabledRoundIds.length)
+                            columnSpacing: 0
+                            rowSpacing: Tokens.spacing.small
 
                             Repeater {
                                 model: root.enabledRoundIds
@@ -272,6 +283,10 @@ Item {
                                             return "coffee";
                                         case "recorder":
                                             return Recorder.running ? "stop_circle" : "screen_record";
+                                        case "batterySaver":
+                                            return "battery_saver";
+                                        case "focus":
+                                            return "timer";
                                         default:
                                             return "toggle_on";
                                         }
@@ -294,6 +309,10 @@ Item {
                                             return Tr.tr("Awake");
                                         case "recorder":
                                             return Recorder.running ? Tr.tr("Stop") : Tr.tr("Record");
+                                        case "batterySaver":
+                                            return Tr.tr("Saver");
+                                        case "focus":
+                                            return FocusTimer.running ? Tr.tr("%1 min").arg(FocusTimer.left) : Tr.tr("Focus");
                                         default:
                                             return modelData;
                                         }
@@ -316,6 +335,10 @@ Item {
                                             return RuntimeState.inhibitIdle;
                                         case "recorder":
                                             return Recorder.running;
+                                        case "batterySaver":
+                                            return BatterySaver.active;
+                                        case "focus":
+                                            return FocusTimer.running;
                                         default:
                                             return false;
                                         }
@@ -350,11 +373,21 @@ Item {
                                         case "recorder":
                                             Recorder.running ? Recorder.stop() : Recorder.start(["-s"]);
                                             break;
+                                        case "batterySaver":
+                                            BatterySaver.toggle();
+                                            break;
+                                        case "focus":
+                                            FocusTimer.toggle();
+                                            break;
                                         }
                                     }
                                     onAltToggled: {
                                         if (modelData === "recorder" && !Recorder.running)
                                             Recorder.start(["-sr"]);
+                                        else if (modelData === "batterySaver")
+                                            root.openSettings("power");
+                                        else if (modelData === "focus")
+                                            root.openSettings("notifications");
                                     }
                                 }
                             }

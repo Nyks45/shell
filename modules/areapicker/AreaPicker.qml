@@ -14,6 +14,16 @@ Scope {
         property bool freeze
         property bool closing
         property bool clipboardOnly
+        // The area's text is read and copied instead of its picture
+        property bool textOnly
+
+        function start(frozen: bool, clipboard: bool, text: bool): void {
+            freeze = frozen;
+            closing = false;
+            clipboardOnly = clipboard;
+            textOnly = text;
+            activeAsync = true;
+        }
 
         Variants {
             model: Screens.screens
@@ -66,31 +76,24 @@ Scope {
 
     IpcHandler {
         function open(): void {
-            root.freeze = false;
-            root.closing = false;
-            root.clipboardOnly = false;
-            root.activeAsync = true;
+            root.start(false, false, false);
         }
 
         function openFreeze(): void {
-            root.freeze = true;
-            root.closing = false;
-            root.clipboardOnly = false;
-            root.activeAsync = true;
+            root.start(true, false, false);
         }
 
         function openClip(): void {
-            root.freeze = false;
-            root.closing = false;
-            root.clipboardOnly = true;
-            root.activeAsync = true;
+            root.start(false, true, false);
         }
 
         function openFreezeClip(): void {
-            root.freeze = true;
-            root.closing = false;
-            root.clipboardOnly = true;
-            root.activeAsync = true;
+            root.start(true, true, false);
+        }
+
+        // qs -c caelestia ipc call picker openText
+        function openText(): void {
+            root.start(true, true, true);
         }
 
         target: "picker"
@@ -101,12 +104,7 @@ Scope {
         // qmllint enable unresolved-type
         name: "screenshot"
         description: "Open screenshot tool"
-        onPressed: {
-            root.freeze = false;
-            root.closing = false;
-            root.clipboardOnly = false;
-            root.activeAsync = true;
-        }
+        onPressed: root.start(false, false, false)
     }
 
     // qmllint disable unresolved-type
@@ -114,12 +112,7 @@ Scope {
         // qmllint enable unresolved-type
         name: "screenshotFreeze"
         description: "Open screenshot tool (freeze mode)"
-        onPressed: {
-            root.freeze = true;
-            root.closing = false;
-            root.clipboardOnly = false;
-            root.activeAsync = true;
-        }
+        onPressed: root.start(true, false, false)
     }
 
     // qmllint disable unresolved-type
@@ -127,12 +120,7 @@ Scope {
         // qmllint enable unresolved-type
         name: "screenshotClip"
         description: "Open screenshot tool (clipboard)"
-        onPressed: {
-            root.freeze = false;
-            root.closing = false;
-            root.clipboardOnly = true;
-            root.activeAsync = true;
-        }
+        onPressed: root.start(false, true, false)
     }
 
     // qmllint disable unresolved-type
@@ -140,11 +128,14 @@ Scope {
         // qmllint enable unresolved-type
         name: "screenshotFreezeClip"
         description: "Open screenshot tool (freeze mode, clipboard)"
-        onPressed: {
-            root.freeze = true;
-            root.closing = false;
-            root.clipboardOnly = true;
-            root.activeAsync = true;
-        }
+        onPressed: root.start(true, true, false)
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "screenshotText"
+        description: "Copy text from an area of the screen"
+        onPressed: root.start(true, true, true)
     }
 }

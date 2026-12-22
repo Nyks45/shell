@@ -54,6 +54,7 @@ PageBase {
             kbClipboardDel: Tr.tr("Delete from clipboard history"),
             kbClipboardPasteLatest: Tr.tr("Paste latest clipboard item"),
             kbScreenshotFreeze: Tr.tr("Screenshot (freeze screen)"),
+            kbScreenshotText: Tr.tr("Copy text from the screen"),
             kbScreenshotRegion: Tr.tr("Screenshot region"),
             kbRecordSound: Tr.tr("Record screen with audio"),
             kbRecordRegion: Tr.tr("Record region")

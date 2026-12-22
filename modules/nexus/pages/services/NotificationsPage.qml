@@ -86,6 +86,52 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         SectionHeader {
+            text: Tr.tr("Focus timer")
+        }
+
+        ToggleRow {
+            text: Tr.tr("Focus session")
+            subtext: FocusTimer.running ? Tr.tr("%1 min left; popups wait silently until then").arg(FocusTimer.left) : Tr.tr("Silences popups and counts down in the pill, then tells you what came in. Also in the quick settings")
+            checked: FocusTimer.running
+            onToggled: FocusTimer.toggle()
+        }
+
+        SelectRow {
+            label: Tr.tr("How long")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(15)
+                    value: 15
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(25)
+                    value: 25
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(45)
+                    value: 45
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(60)
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(90)
+                    value: 90
+                }
+            ]
+            active: menuItems.find(i => i.value === NotifRules.focusMinutes) ?? null
+            fallbackText: Tr.tr("%1 min").arg(NotifRules.focusMinutes)
+            onSelected: item => NotifRules.setFocus(item.value, NotifRules.focusSound)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Sound when it ends")
+            checked: NotifRules.focusSound
+            onToggled: NotifRules.setFocus(NotifRules.focusMinutes, checked)
+        }
+
+        SectionHeader {
             text: Tr.tr("Do not disturb")
         }
 

@@ -168,12 +168,24 @@ Singleton {
         Admin.run(on ? "hold" : "unhold", [name], on ? qsTr("Keep %1 at its version").arg(name) : qsTr("Update %1 again").arg(name), () => afterChange());
     }
 
-    function notify(title: string, body: string): void {
+    // One notification of each kind (updates, own builds, restart) at a time: a newer one takes the
+    // place of the last, and the process waiting for the last one's button ends (setpriv: with the
+    // shell too)
+    property var notified: ({})
+
+    function notify(kind: string, title: string, body: string): void {
         if (!GlobalConfig.services.updateNotify)
             return;
-        notifyComp.createObject(root, {
-            command: ["notify-send", "-a", "Updates", "-i", "system-software-update", "--action=default=Open", "--action=open=Open", title, body]
-        }).running = true;
+        const last = notified[kind];
+        const replaces = last?.notifId ? ["-r", last.notifId] : [];
+        if (last)
+            last.signal(9);
+        const next = notifyComp.createObject(root, {
+            kind,
+            command: ["setpriv", "--pdeathsig", "KILL", "notify-send", "-p", ...replaces, "-a", "Updates", "-i", "system-software-update", "--action=default=Open", "--action=open=Open", title, body]
+        });
+        notified[kind] = next;
+        next.running = true;
     }
 
     // Notified for this set of updates already (only a new one notifies again)
@@ -205,13 +217,13 @@ Singleton {
                 // An own build fell behind its repository package: updates don't touch it, so say so
                 const ok = root.ownOutdated.map(o => `${o.name}<${o.repo}`).sort().join(" ");
                 if (ok && ok !== root.notifiedOwnKey && !root.quietCheck)
-                    root.notify(root.ownOutdated.length === 1 ? qsTr("%1 needs rebuilding").arg(root.ownOutdated[0].name) : qsTr("%1 of your own builds need rebuilding").arg(root.ownOutdated.length), root.ownOutdated.map(o => qsTr("%1 %2 is out (built from %3)").arg(o.base).arg(o.repo).arg(o.built)).join(", "));
+                    root.notify("own", root.ownOutdated.length === 1 ? qsTr("%1 needs rebuilding").arg(root.ownOutdated[0].name) : qsTr("%1 of your own builds need rebuilding").arg(root.ownOutdated.length), root.ownOutdated.map(o => qsTr("%1 %2 is out (built from %3)").arg(o.base).arg(o.repo).arg(o.built)).join(", "));
                 root.notifiedOwnKey = ok;
                 const k = [...root.repo, ...root.aur, ...root.flatpak].map(u => `${u.name}=${u.to}`).sort().join(" ");
                 if (root.total > 0 && k !== root.notifiedKey && !root.updating) {
                     root.notifiedKey = k;
                     if (!root.quietCheck)
-                        root.notify(root.total === 1 ? qsTr("1 update available") : qsTr("%1 updates available").arg(root.total), [root.repo.length > 0 ? qsTr("%1 system").arg(root.repo.length) : "", root.aur.length > 0 ? qsTr("%1 AUR").arg(root.aur.length) : "", root.flatpak.length > 0 ? qsTr("%1 Flatpak").arg(root.flatpak.length) : ""].filter(s => s).join(", "));
+                        root.notify("updates", root.total === 1 ? qsTr("1 update available") : qsTr("%1 updates available").arg(root.total), [root.repo.length > 0 ? qsTr("%1 system").arg(root.repo.length) : "", root.aur.length > 0 ? qsTr("%1 AUR").arg(root.aur.length) : "", root.flatpak.length > 0 ? qsTr("%1 Flatpak").arg(root.flatpak.length) : ""].filter(s => s).join(", "));
                 }
             }
         }
@@ -236,7 +248,7 @@ Singleton {
                     root.restart = JSON.parse(text).reasons ?? [];
                 } catch (e) {}
                 if (root.restart.length > 0)
-                    root.notify(qsTr("Restart to finish updating"), root.restart.includes("kernel") ? qsTr("A new kernel was installed.") : qsTr("The graphics driver was updated."));
+                    root.notify("restart", qsTr("Restart to finish updating"), root.restart.includes("kernel") ? qsTr("A new kernel was installed.") : qsTr("The graphics driver was updated."));
             }
         }
     }
@@ -263,24 +275,36 @@ Singleton {
         Process {
             id: notifyProc
 
-            onExited: notifyProc.destroy()
-            stdout: StdioCollector {
-                // (a click on it, "default", or its Open button)
-                onStreamFinished: if (["open", "default"].includes(text.trim()))
-                    Quickshell.execDetached(["caelestia", "shell", "nexus", "openPage", "updates", ""])
+            property string kind
+            property string notifId
+
+            onExited: {
+                if (root.notified[kind] === notifyProc)
+                    delete root.notified[kind];
+                notifyProc.destroy();
+            }
+            // Its id first (-p), then the button pressed (a click on it: "default")
+            stdout: SplitParser {
+                onRead: line => {
+                    const t = line.trim();
+                    if (["open", "default"].includes(t))
+                        Quickshell.execDetached(["caelestia", "shell", "nexus", "openPage", "updates", ""]);
+                    else if (/^\d+$/.test(t))
+                        notifyProc.notifId = t;
+                }
             }
         }
     }
 
     // A first check a while after login, then every few hours
     Timer {
-        running: GlobalConfig.services.updateCheckHours > 0
+        running: GlobalConfig.services.updateCheckHours > 0 && !BatterySaver.active
         interval: 3 * 60 * 1000
         onTriggered: root.check()
     }
 
     Timer {
-        running: GlobalConfig.services.updateCheckHours > 0
+        running: GlobalConfig.services.updateCheckHours > 0 && !BatterySaver.active
         repeat: true
         interval: Math.max(1, GlobalConfig.services.updateCheckHours) * 3600 * 1000
         onTriggered: root.check()

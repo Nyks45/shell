@@ -16,6 +16,8 @@ Scope {
 
     readonly property string automaticPowerMode: {
         const battery = UPower.displayDevice;
+        if (BatterySaver.active)
+            return "battery";
         if (!GlobalConfig.general.battery.powerSaverOnBattery || !battery.ready || !battery.isLaptopBattery || !battery.isPresent)
             return "";
         return UPower.onBattery ? "battery" : "pluggedIn";
@@ -42,6 +44,8 @@ Scope {
 
     readonly property string automaticWallpaperMode: {
         const battery = UPower.displayDevice;
+        if (BatterySaver.active)
+            return "battery";
         if (!GlobalConfig.general.battery.pauseLiveWallpaperOnBattery || !battery.ready || !battery.isLaptopBattery || !battery.isPresent)
             return "off";
         return UPower.onBattery ? "battery" : "pluggedIn";
@@ -107,7 +111,12 @@ Scope {
         if (root.lastPercentage >= 0) {
             for (const level of root.warnLevels) {
                 if (p <= level.level && root.lastPercentage > level.level) {
-                    Toaster.toast(Tr.trMarked(level.title ?? Tr.tr("Battery warning")), Tr.trMarked(level.message ?? Tr.tr("Battery level is low")), level.icon ?? "battery_android_alert", level.critical ? Toast.Error : Toast.Warning);
+                    // (the battery saver says it itself when it comes on at this level)
+                    if (BatterySaver.active && BatterySaver.choice !== "on" && Laptop.batterySaverLevel === level.level)
+                        break;
+                    const minutes = Math.round(UPower.displayDevice.timeToEmpty / 60);
+                    const left = minutes > 0 ? " " + (minutes < 60 ? Tr.tr("(about %1 min left)").arg(minutes) : Tr.tr("(about %1 h left)").arg((minutes / 60).toFixed(1))) : "";
+                    Toaster.toast(Tr.trMarked(level.title ?? Tr.tr("Battery warning")), Tr.trMarked(level.message ?? Tr.tr("Battery level is low")) + left, level.icon ?? "battery_android_alert", level.critical ? Toast.Error : Toast.Warning);
                     break;
                 }
             }

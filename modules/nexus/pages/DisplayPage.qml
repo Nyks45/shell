@@ -110,7 +110,8 @@ PageBase {
             disabled: !!m.disabled,
             mirror: HyprSettings.mirrorSource(m, monitors),
             icc: HyprSettings.saved.monitors?.[m.name]?.icc ?? "",
-            sdrbrightness: m.sdrBrightness ?? 1
+            sdrbrightness: m.sdrBrightness ?? 1,
+            tenBit: HyprSettings.saved.monitors?.[m.name]?.tenBit
         };
     }
 
@@ -423,6 +424,41 @@ PageBase {
             onMoved: v => GlobalConfig.services.brightnessIncrement = v / 100
         }
 
+        // How a wide-gamut screen shows ordinary (sRGB) colours: converted by the display hardware
+        SelectRow {
+            visible: !!PanelColours.primaries[root.monitor?.name ?? ""] && root.monitor?.colorManagementPreset !== "hdr" && !iccRow.iccPath
+            label: Tr.tr("Colours")
+            subtext: PanelColours.supported ? Tr.tr("This screen can show more than apps ask for. Natural: skin, photos and web colours as they were made. Vivid: everything more saturated. No effect on battery life") : Tr.tr("Can be changed after the next login (it needs the updated Hyprland)")
+            enabled: PanelColours.supported
+            opacity: enabled ? 1 : 0.6
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Vivid")
+                    value: "vivid"
+                },
+                MenuItem {
+                    text: Tr.tr("Balanced")
+                    value: "balanced"
+                },
+                MenuItem {
+                    text: Tr.tr("Natural")
+                    value: "natural"
+                }
+            ]
+            active: menuItems.find(i => i.value === PanelColours.mode(root.monitor?.name ?? "")) ?? null
+            onSelected: item => PanelColours.setMode(root.monitor.name, item.value)
+        }
+
+        ToggleRow {
+            visible: root.monitor?.colorManagementPreset !== "hdr"
+            text: Tr.tr("Smoother gradients (10-bit)")
+            subtext: Tr.tr("Four times finer steps between shades: less banding in dark scenes, shadows and blur, most visible on an OLED at low brightness")
+            checked: /101010/.test(root.monitor?.currentFormat ?? "")
+            onToggled: root.change({
+                tenBit: checked
+            })
+        }
+
         RowButton {
             readonly property string what: Tr.tr("Install night light")
             readonly property bool busy: Admin.jobs.some(j => j.what === what)
@@ -719,9 +755,13 @@ PageBase {
             text: Tr.tr("HDR")
             subtext: Tr.tr("Brighter highlights and wider colours on HDR screens (experimental)")
             checked: root.monitor?.colorManagementPreset === "hdr"
-            onToggled: root.change({
-                hdr: checked
-            })
+            onToggled: {
+                if (checked && PanelColours.mode(root.monitor.name) !== "vivid")
+                    PanelColours.setMode(root.monitor.name, "vivid");
+                root.change({
+                    hdr: checked
+                });
+            }
         }
 
         SliderRow {
@@ -828,9 +868,14 @@ PageBase {
             title: Tr.tr("Select a colour profile")
             filterLabel: Tr.tr("ICC profiles")
             filters: ["icc", "icm"]
-            onAccepted: path => root.change({
-                icc: path
-            })
+            onAccepted: path => {
+                // (a profile converts by itself)
+                if (PanelColours.mode(root.monitor.name) !== "vivid")
+                    PanelColours.setMode(root.monitor.name, "vivid");
+                root.change({
+                    icc: path
+                });
+            }
         }
 
         // Non-visual helpers (the page takes one item: they live in its column)

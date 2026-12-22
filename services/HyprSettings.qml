@@ -31,7 +31,7 @@ Singleton {
     property var _pendingUndoFromDisk: null
 
     // Bumped when the generated Lua changes in a way old files need rewriting for
-    readonly property int generator: 4
+    readonly property int generator: 5
     readonly property string jsonPath: `${Paths.config}/hypr-settings.json`
     readonly property string luaPath: `${Paths.config}/hypr-settings.lua`
     readonly property string displayUndoPath: `${Paths.state}/display-undo.json`
@@ -57,7 +57,7 @@ Singleton {
         // Scrolling layout (hyprscroller)
         "plugin:hyprscrolling:column_width", "plugin:hyprscrolling:new_window_placement", "plugin:hyprscrolling:stack_after_columns", "plugin:hyprscrolling:focus_fit_method", "plugin:hyprscrolling:center_active_column", "plugin:hyprscrolling:follow_hover", "plugin:hyprscrolling:hover_delay_ms", "plugin:hyprscrolling:peek_width", "plugin:hyprscrolling:stretch_to_fill", "plugin:hyprscrolling:fullscreen_on_one_column", "plugin:hyprscrolling:column_scroll", "plugin:hyprscrolling:focus_wrap", "plugin:hyprscrolling:explicit_column_widths", "plugin:hyprscrolling:column_widths", "plugin:hyprscrolling:overview_zoom", "plugin:hyprscrolling:overview_titles", "plugin:hyprscrolling:overview_animate", "plugin:hyprscrolling:fullscreen_screen_sized",
         // Gaming, accessibility
-        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader",
+        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader", "render:panel_color",
         // Privacy
         "ecosystem:enforce_permissions"]
 
@@ -456,6 +456,12 @@ Singleton {
             // change and re-initialises the output: the screen blinked when Hyprland took
             // over from the boot animation (kernel: "Infoframe changed ... hdr=1").
             rule.supports_hdr = -1;
+            // Ten bits a colour: finer steps in dark gradients (the colours stay the desktop's own,
+            // or "auto" would switch the screen to BT.2020). Said when turned off too, see above.
+            if (m.tenBit !== undefined) {
+                rule.cm = "srgb";
+                rule.bitdepth = m.tenBit ? 10 : 8;
+            }
         }
         if (m.icc)
             rule.icc = m.icc;
@@ -591,6 +597,9 @@ local function known(config)
         if next(opts) == nil then config.plugin[plugin] = nil end
     end
     if config.plugin and next(config.plugin) == nil then config.plugin = nil end
+    -- (in the shell's own Hyprland build only)
+    if config.render and config.render.panel_color and hl.get_config("render:panel_color") == nil then config.render.panel_color = nil end
+    if config.render and next(config.render) == nil then config.render = nil end
     return config
 end
 

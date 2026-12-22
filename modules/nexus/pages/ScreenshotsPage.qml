@@ -19,6 +19,8 @@ PageBase {
     id: root
 
     property list<string> editors: []
+    property string ocrLanguages
+    readonly property bool ocrInstalled: ocrLanguages !== ""
     // gpu-screen-recorder options in cli.json record.extraArgs: "-q" -> "ultra"
     readonly property list<string> recArgs: AppLook.cli.record?.extraArgs ?? []
 
@@ -146,6 +148,45 @@ PageBase {
                 tab: "shortcuts",
                 path: []
             })
+        }
+
+        SectionHeader {
+            text: Tr.tr("Copy text from the screen")
+        }
+
+        InfoRow {
+            visible: root.ocrInstalled
+            icon: "text_fields"
+            label: Tr.tr("Super+Shift+T, then select an area")
+            subtext: Tr.tr("The text in it is copied. Read on this computer in: %1").arg(root.ocrLanguages)
+        }
+
+        RowButton {
+            readonly property string what: Tr.tr("Install text recognition")
+            readonly property bool busy: Admin.jobs.some(j => j.what === what)
+
+            visible: !root.ocrInstalled
+            icon: "download"
+            text: what
+            subtext: busy ? Tr.tr("Installing…") : Tr.tr("tesseract with English and Turkish, about 45 MB. Works without the internet")
+            disabled: busy
+            onClicked: Admin.run("install", ["tesseract", "tesseract-data-eng", "tesseract-data-tur"], what, () => ocrProbe.running = true)
+        }
+
+        Process {
+            id: ocrProbe
+
+            running: true
+            command: ["sh", "-c", "tesseract --list-langs 2>/dev/null | tail -n +2 | grep -vxE 'osd|equ'"]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const names = {
+                        eng: Tr.tr("English"),
+                        tur: Tr.tr("Turkish")
+                    };
+                    root.ocrLanguages = text.trim().split("\n").filter(l => l).map(l => names[l] ?? l).join(", ");
+                }
+            }
         }
 
         SectionHeader {

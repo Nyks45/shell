@@ -446,7 +446,7 @@ Item {
 
                 MaterialIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: battery.charging ? "battery_charging_full" : battery.low ? "battery_alert" : "battery_full"
+                    text: battery.charging ? "battery_charging_full" : BatterySaver.active ? "battery_saver" : battery.low ? "battery_alert" : "battery_full"
                     color: battery.foreground
                     fontStyle: Tokens.font.icon.small
                 }
@@ -456,6 +456,45 @@ Item {
                     text: `${battery.level}%`
                     font: Tokens.font.label.small
                     color: battery.foreground
+                }
+            }
+        }
+
+        // A focus session's minutes; a click opens the quick settings, where it's stopped
+        StatusBubble {
+            id: focusLeft
+
+            anchors.verticalCenter: parent.verticalCenter
+            visible: FocusTimer.running
+            implicitWidth: focusRow.implicitWidth + Tokens.padding.medium * 2
+            implicitHeight: gear.implicitHeight
+            Accessible.role: Accessible.Button
+            Accessible.name: Tr.tr("Focus session: %1 minutes left").arg(FocusTimer.left)
+            Accessible.onPressAction: root.openPage("quick")
+
+            StateLayer {
+                radius: focusLeft.radius
+                onClicked: root.openPage("quick")
+            }
+
+            Row {
+                id: focusRow
+
+                anchors.centerIn: parent
+                spacing: 3
+
+                MaterialIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "timer"
+                    color: Colours.palette.m3primary
+                    fontStyle: Tokens.font.icon.small
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Tr.tr("%1 min").arg(FocusTimer.left)
+                    font: Tokens.font.label.small
+                    color: Colours.palette.m3primary
                 }
             }
         }

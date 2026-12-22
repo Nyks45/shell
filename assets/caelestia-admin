@@ -941,6 +941,21 @@ def act_firewall(args):
         raise Refused("on or off")
 
 
+def act_phone_link_firewall(args):
+    """phone-link-firewall on|off: KDE Connect's ports, for private networks only."""
+    need(args, 1, "phone-link-firewall on|off")
+    if args[0] not in ("on", "off"):
+        raise Refused("on or off")
+    profile = "/etc/ufw/applications.d/caelestia-phone-link"
+    if args[0] == "on":
+        write_file(profile, "[Caelestia phone link]\ntitle=Phone link\ndescription=KDE Connect, started by the shell\nports=1714:1764/tcp|1714:1764/udp\n")
+    for net in ("192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "fe80::/10"):
+        rule = ["allow", "from", net, "to", "any", "app", "Caelestia phone link"]
+        run("ufw", *(rule if args[0] == "on" else ["delete", *rule]), check=args[0] == "on")
+    if args[0] == "off" and os.path.exists(profile):
+        os.unlink(profile)
+
+
 # --- Btrfs -------------------------------------------------------------------
 
 def mounts():
@@ -2685,6 +2700,7 @@ ACTIONS = {
     "clear-coredumps": act_clear_coredumps,
     "fwupd-update": act_fwupd_update,
     "firewall": act_firewall,
+    "phone-link-firewall": act_phone_link_firewall,
     "btrfs-subvolumes": act_btrfs_subvolumes,
     "btrfs-subvolume-create": act_btrfs_subvolume_create,
     "btrfs-subvolume-delete": act_btrfs_subvolume_delete,

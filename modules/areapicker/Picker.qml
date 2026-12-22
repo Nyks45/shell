@@ -85,7 +85,11 @@ MouseArea {
         CUtils.saveItem(screencopy, tmpfile, Qt.rect(Math.ceil(rsx), Math.ceil(rsy), Math.floor(sw), Math.floor(sh)), path => {
             // Copied, saved and announced as set in Settings > Screenshots (no
             // editor popping up unless asked for)
-            Screenshots.handle(String(path).replace(/^file:\/\//, ""), root.loader.clipboardOnly);
+            const file = String(path).replace(/^file:\/\//, "");
+            if (root.loader.textOnly)
+                Screenshots.readText(file);
+            else
+                Screenshots.handle(file, root.loader.clipboardOnly);
             closeAnim.start();
         });
     }
