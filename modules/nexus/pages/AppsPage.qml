@@ -343,6 +343,17 @@ print(json.dumps({"defaults": defaults, "handlers": handlers}))
             onToggled: root.allowRegexPatterns = checked
         }
 
+        SectionHeader {
+            text: Tr.tr("Starting apps")
+        }
+
+        ToggleRow {
+            text: Tr.tr("Keep my most used apps ready")
+            subtext: Tr.tr("On the charger, a minute after login, reads them into free memory so they open quickly the first time too. Never on battery")
+            checked: AppWarm.enabled
+            onToggled: Laptop.set("warmApps", checked)
+        }
+
         // Non-visual helpers (the page takes one item: they live in its column)
         Process {
             running: true
