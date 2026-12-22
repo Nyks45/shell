@@ -108,14 +108,14 @@ Item {
 
         readonly property var list: root.dashboardTabs.filter(t => t.key !== "settings")
         readonly property int current: Math.max(0, list.findIndex(t => t.key === root.pageKey))
-        readonly property real cell: 40
+        readonly property real cell: 40 + 10 * ShellState.touch // (a finger's width by touch)
 
         anchors.top: parent.top
         anchors.topMargin: Tokens.padding.medium
         anchors.horizontalCenter: parent.horizontalCenter
         visible: root.showJump
         implicitWidth: cell * list.length + 6
-        implicitHeight: 34
+        implicitHeight: 34 + 10 * ShellState.touch
 
         StyledRect {
             anchors.fill: parent

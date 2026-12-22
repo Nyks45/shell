@@ -23,10 +23,16 @@ Item {
     StateLayer {
         radius: Tokens.rounding.large
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+        function showMenu(): void {
+            appMenu.items = [addToDesktopItem, TaskbarApps.pinned.includes(root.modelData.id) ? unpinItem : pinItem];
+            appMenu.expanded = true;
+        }
+
+        onHeld: showMenu()
         onClicked: event => {
             if (event.button === Qt.RightButton) {
-                appMenu.items = [addToDesktopItem, TaskbarApps.pinned.includes(root.modelData.id) ? unpinItem : pinItem];
-                appMenu.expanded = true;
+                showMenu();
                 return;
             }
             Apps.launch(root.modelData);

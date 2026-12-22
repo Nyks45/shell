@@ -26,6 +26,8 @@ Item {
     required property bool sourceMuted
     required property real brightness
 
+    // (wide enough for a fingertip by touch)
+    readonly property real sliderWidth: Tokens.sizes.osd.sliderWidth + 12 * ShellState.touch
     readonly property real expandProg: Math.min(1, Math.max(0, expandSpring.value))
     readonly property real railWidth: railLayout.implicitWidth + Tokens.padding.medium * 2
     readonly property int mixerTargetW: 548
@@ -109,7 +111,7 @@ Item {
                         Audio.decrementVolume();
                 }
 
-                implicitWidth: Tokens.sizes.osd.sliderWidth
+                implicitWidth: root.sliderWidth
                 implicitHeight: Tokens.sizes.osd.sliderHeight
 
                 FilledSlider {
@@ -134,7 +136,7 @@ Item {
                             Audio.decrementSourceVolume();
                     }
 
-                    implicitWidth: Tokens.sizes.osd.sliderWidth
+                    implicitWidth: root.sliderWidth
                     implicitHeight: Tokens.sizes.osd.sliderHeight
 
                     FilledSlider {
@@ -163,7 +165,7 @@ Item {
                             monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
                     }
 
-                    implicitWidth: Tokens.sizes.osd.sliderWidth
+                    implicitWidth: root.sliderWidth
                     implicitHeight: Tokens.sizes.osd.sliderHeight
 
                     FilledSlider {
@@ -184,7 +186,8 @@ Item {
                 followChecked: true
                 checked: root.screenState.osdExpanded
                 icon: root.screenState.osdExpanded ? "chevron_right" : "chevron_left"
-                implicitHeight: Tokens.sizes.osd.sliderWidth
+                implicitHeight: root.sliderWidth
+                isRound: true
                 onClicked: root.screenState.osdExpanded = !root.screenState.osdExpanded
             }
         }

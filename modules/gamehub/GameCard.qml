@@ -157,7 +157,7 @@ Item {
                     implicitHeight: 30
                     radius: Tokens.rounding.full
                     color: Qt.rgba(0.06, 0.06, 0.09, 0.75)
-                    opacity: root.isFav || root.hovered ? 1 : 0
+                    opacity: root.isFav || root.hovered || ShellState.touchMode ? 1 : 0 // (a finger can't hover)
 
                     Behavior on opacity {
                         Anim {}

@@ -362,9 +362,18 @@ StyledRect {
             // This item tracks hover (for its highlight), so the bar's own hover
             // handling doesn't see it: open the previews from here. The drawers
             // close them once the pointer leaves the bar and the popout.
-            onContainsMouseChanged: {
+            // (a moment later: a finger landing here counts as hovering first, and is no hover)
+            onContainsMouseChanged: if (containsMouse)
+                Qt.callLater(hoverPreviews)
+
+            function hoverPreviews(): void {
+                if (containsMouse && !byTouch)
+                    showPreviews();
+            }
+
+            function showPreviews(): void {
                 const popouts = root.bar.popouts;
-                if (containsMouse && root.Config.bar.popouts.taskbar && !Hypr.windowDragging && !menu.expanded) {
+                if (root.Config.bar.popouts.taskbar && !Hypr.windowDragging && !menu.expanded) {
                     popouts.currentName = "taskbar";
                     popouts.taskbarWs = root.wsId;
                     popouts.taskbarKey = item.modelData.key;
@@ -372,10 +381,20 @@ StyledRect {
                     popouts.hasCurrent = true;
                 }
             }
+
+            function showMenu(): void {
+                root.bar.popouts.hasCurrent = false;
+                menu.openFor(item.modelData, item);
+            }
+
+            onHeld: showMenu()
             onClicked: event => {
                 if (event.button === Qt.RightButton) {
-                    root.bar.popouts.hasCurrent = false;
-                    menu.openFor(item.modelData, item);
+                    showMenu();
+                } else if (byTouch && item.count > 1 && root.Config.bar.popouts.taskbar) {
+                    // Several windows: a finger picks one from the previews (a tap outside closes them)
+                    root.bar.screenState.touchOpened = true;
+                    showPreviews();
                 } else if (event.button === Qt.MiddleButton) {
                     TaskbarApps.launch(item.modelData);
                 } else {

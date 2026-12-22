@@ -61,13 +61,22 @@ MouseArea {
 
     Component.onDestruction: syncDrawerMenuCount(false)
 
-    parent: {
-        const win = QsWindow.window;
-        if (!win)
-            return root.attachTo;
-        const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
-        return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
+    // Moved into the window's top layer a moment after it comes into a window, not while it does (as
+    // a binding did): Qt was still going through the window's items then and counted the menu
+    // twice, and once the window was gone (a monitor unplugged) that crashed the shell
+    readonly property var hostWindow: QsWindow.window
+
+    function enterWindow(): void {
+        if (!hostWindow)
+            return;
+        const contentWin = hostWindow as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
+        parent = contentWin ? contentWin.interactionWrapper : (hostWindow as QsWindow).contentItem;
     }
+
+    onHostWindowChanged: Qt.callLater(enterWindow)
+    Component.onCompleted: Qt.callLater(enterWindow)
+
+    parent: attachTo
     anchors.fill: parent
     z: 20
 

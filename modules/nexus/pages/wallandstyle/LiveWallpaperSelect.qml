@@ -685,7 +685,7 @@ PageBase {
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.margins: 6
-                    visible: fav || cardState.containsMouse || heartArea.containsMouse
+                    visible: fav || cardState.containsMouse || heartArea.containsMouse || ShellState.touchMode
                     implicitWidth: 28
                     implicitHeight: 28
                     radius: 14

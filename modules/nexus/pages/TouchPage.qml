@@ -30,10 +30,10 @@ PageBase {
     readonly property int palmRejectMs: Number(HyprSettings.value("plugin:hyprflow:touch_palm_reject_ms", HyprSettings.saved?.hyprflow?.touch_palm_reject_ms ?? 300))
     readonly property real topWidthFrac: Number(HyprSettings.value("plugin:hyprflow:touch_top_width", HyprSettings.saved?.hyprflow?.touch_top_width ?? 0.4))
 
-    // "left:shell, top:shell, right:shell, bottom:global caelestia:touchBottom" -> { left: "shell", ... }
+    // "left:shell, top:shell, right:shell, bottom:overview" -> { left: "shell", ... }
     readonly property var edges: {
         const out = {};
-        const raw = String(HyprSettings.value("plugin:hyprflow:touch_edges", HyprSettings.saved?.hyprflow?.touch_edges ?? "left:shell, top:shell, right:shell, bottom:global caelestia:touchBottom"));
+        const raw = String(HyprSettings.value("plugin:hyprflow:touch_edges", HyprSettings.saved?.hyprflow?.touch_edges ?? "left:shell, top:shell, right:shell, bottom:overview"));
         for (const part of raw.split(",")) {
             const i = part.indexOf(":");
             if (i > 0)
@@ -47,6 +47,8 @@ PageBase {
         for (const a of parseCsv("touch_window_edges", "zen,firefox,librewolf"))
             set.add(a);
         for (const a of parseCsv("touch_emulate", ""))
+            set.add(a);
+        for (const a of parseCsv("touch_own_gestures", "zen"))
             set.add(a);
         for (const a of parseCsv("touch_disable_gestures", ""))
             set.add(a);
@@ -88,6 +90,8 @@ PageBase {
             toggleAppFlag(lower, "touch_window_edges", "zen,firefox,librewolf", false);
         if (hasAppFlag(lower, "touch_emulate", ""))
             toggleAppFlag(lower, "touch_emulate", "", false);
+        if (hasAppFlag(lower, "touch_own_gestures", "zen"))
+            toggleAppFlag(lower, "touch_own_gestures", "zen", false);
         if (hasAppFlag(lower, "touch_disable_gestures", ""))
             toggleAppFlag(lower, "touch_disable_gestures", "", false);
         if (hasAppFlag(lower, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal"))
@@ -181,7 +185,7 @@ PageBase {
         ToggleRow {
             disabled: !root.hyprflowLoaded
             text: Tr.tr("Multi-finger & title-bar gestures")
-            subtext: Tr.tr("2-finger back/forward, 3-finger workspace swipe or hold to move/pinch overview, title bar flicks and long-press")
+            subtext: Tr.tr("2-finger back/forward, 3-finger workspace swipe, pinch for the overview or hold to move a window, title bar flicks and long-press")
             checked: HyprSettings.value("plugin:hyprflow:touch_gestures", HyprSettings.saved?.hyprflow?.touch_gestures ?? true)
             onToggled: HyprSettings.setHyprflow("touch_gestures", checked)
         }
@@ -197,7 +201,7 @@ PageBase {
         ToggleRow {
             disabled: !root.hyprflowLoaded
             text: Tr.tr("Four-finger pinch & spread")
-            subtext: Tr.tr("Pinch in for the app launcher, spread out to show the desktop; swipe up for overview or down to minimize")
+            subtext: Tr.tr("Pinch in for the app launcher, spread out to show the desktop; swipe up for the overview or down to minimize")
             checked: HyprSettings.value("plugin:hyprflow:touch_four_pinch", HyprSettings.saved?.hyprflow?.touch_four_pinch ?? true)
             onToggled: HyprSettings.setHyprflow("touch_four_pinch", checked)
         }
@@ -234,6 +238,7 @@ PageBase {
         EdgeRow {
             edge: "bottom"
             label: Tr.tr("Bottom edge")
+            subtext: Tr.tr("The overview follows your finger; swipe up again in it for the app launcher")
         }
 
         SliderRow {
@@ -335,6 +340,7 @@ PageBase {
         readonly property string displayName: desktopEntry ? desktopEntry.name : modelData
         readonly property bool hasEdgeHover: root.hasAppFlag(modelData, "touch_window_edges", "zen,firefox,librewolf")
         readonly property bool hasEmulate: root.hasAppFlag(modelData, "touch_emulate", "")
+        readonly property bool hasOwnGestures: root.hasAppFlag(modelData, "touch_own_gestures", "zen")
         readonly property bool hasDisableGestures: root.hasAppFlag(modelData, "touch_disable_gestures", "")
         readonly property bool hasTerminal: root.hasAppFlag(modelData, "touch_terminals", "foot,kitty,alacritty,wezterm,ghostty,konsole,gnome-terminal")
 
@@ -416,6 +422,8 @@ PageBase {
                                     parts.push(Tr.tr("edge-swipe bars"));
                                 if (row.hasEmulate)
                                     parts.push(Tr.tr("mouse emulation"));
+                                if (row.hasOwnGestures)
+                                    parts.push(Tr.tr("own back/forward"));
                                 if (row.hasDisableGestures)
                                     parts.push(Tr.tr("gestures off"));
                                 if (row.hasTerminal)
@@ -463,6 +471,12 @@ PageBase {
                         text: Tr.tr("Emulate mouse clicks & scroll")
                         checked: row.hasEmulate
                         onToggled: checked => root.toggleAppFlag(row.modelData, "touch_emulate", "", checked)
+                    }
+
+                    AppFlagSwitch {
+                        text: Tr.tr("Has its own back/forward & side pulls")
+                        checked: row.hasOwnGestures
+                        onToggled: checked => root.toggleAppFlag(row.modelData, "touch_own_gestures", "zen", checked)
                     }
 
                     AppFlagSwitch {

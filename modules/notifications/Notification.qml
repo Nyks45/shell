@@ -63,6 +63,10 @@ StyledRect {
 
     MouseArea {
         property int startY
+        // How fast it is being dragged sideways (px per ms): a flick sends it off too
+        property real vel
+        property real lastX
+        property double lastT
 
         anchors.fill: parent
         hoverEnabled: true
@@ -82,6 +86,9 @@ StyledRect {
         onPressed: event => {
             root.modelData.timer.stop();
             startY = event.y;
+            vel = 0;
+            lastX = root.x;
+            lastT = Date.now();
             if (event.button === Qt.MiddleButton)
                 root.modelData.close();
         }
@@ -89,13 +96,20 @@ StyledRect {
             if (!containsMouse)
                 root.modelData.timer.start();
 
-            if (Math.abs(root.x) < root.implicitWidth * Config.notifs.clearThreshold)
+            const flicked = Date.now() - lastT < 80 && Math.abs(vel) > 0.7 && Math.abs(root.x) > 24 && vel * root.x > 0;
+            if (!flicked && Math.abs(root.x) < root.implicitWidth * Config.notifs.clearThreshold)
                 root.x = 0;
             else
                 root.modelData.popup = false;
         }
         onPositionChanged: event => {
             if (pressed) {
+                const now = Date.now();
+                if (now > lastT) {
+                    vel = 0.5 * vel + 0.5 * (root.x - lastX) / (now - lastT);
+                    lastX = root.x;
+                    lastT = now;
+                }
                 const diffY = event.y - startY;
                 if (Math.abs(diffY) > Config.notifs.expandThreshold)
                     root.expanded = diffY > 0;

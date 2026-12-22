@@ -101,6 +101,13 @@ StyledRect {
                 implicitWidth: Tokens.font.body.small.pointSize * 1.7
                 implicitHeight: implicitWidth
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                pressAndHoldInterval: 450
+                onPressAndHold: event => {
+                    if (event.source !== Qt.MouseEventNotSynthesized && LiveWallpaper.running)
+                        LiveWallpaper.togglePause();
+                    else
+                        event.accepted = false;
+                }
                 onClicked: event => {
                     if (event.button === Qt.RightButton && LiveWallpaper.running)
                         LiveWallpaper.togglePause();

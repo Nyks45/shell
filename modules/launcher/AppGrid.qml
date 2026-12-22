@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Widgets
 import Caelestia.Config
 import qs.components
+import qs.components.controls
 import qs.components.effects
 import qs.services
 import qs.modules.launcher.services
@@ -50,6 +51,51 @@ GridView {
 
     delegate: Cell {}
 
+    // An app's menu (a right-click, or a finger held on it)
+    function showMenu(cell: Item): void {
+        appMenu.app = (cell as Cell).modelData;
+        appMenu.items = [addToDesktopItem, TaskbarApps.pinned.includes(appMenu.app.id) ? unpinItem : pinItem];
+        appMenu.attachTo = cell;
+        appMenu.expanded = true;
+    }
+
+    Menu {
+        id: appMenu
+
+        property var app: null
+
+        attachTo: root
+        attachSideX: Menu.Left
+        attachSideY: Menu.Bottom
+        thisSideX: Menu.Left
+        thisSideY: Menu.Top
+        active: null
+    }
+
+    MenuItem {
+        id: addToDesktopItem
+
+        text: qsTr("Add to desktop")
+        icon: "add_to_home_screen"
+        onClicked: DesktopFiles.addApp(appMenu.app)
+    }
+
+    MenuItem {
+        id: pinItem
+
+        text: qsTr("Pin to taskbar")
+        icon: "keep"
+        onClicked: TaskbarApps.pin(appMenu.app.id)
+    }
+
+    MenuItem {
+        id: unpinItem
+
+        text: qsTr("Unpin from taskbar")
+        icon: "keep_off"
+        onClicked: TaskbarApps.unpin(appMenu.app.id)
+    }
+
     component Cell: Item {
         id: cell
 
@@ -70,7 +116,14 @@ GridView {
             anchors.fill: parent
             anchors.margins: 2
             radius: Tokens.rounding.large
-            onClicked: root.launch(cell.modelData)
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onHeld: root.showMenu(cell)
+            onClicked: event => {
+                if (event.button === Qt.RightButton)
+                    root.showMenu(cell);
+                else
+                    root.launch(cell.modelData);
+            }
         }
 
         Column {

@@ -826,9 +826,13 @@ Item {
                                 enabled: !card.leaving
                                 xAxis.enabled: true
                                 yAxis.enabled: false
+                                // (px a second, as the finger last moved: a flick sends it off too)
+                                property real vel
                                 onTranslationChanged: {
-                                    if (active)
+                                    if (active) {
                                         card.dx = translation.x;
+                                        vel = centroid.velocity.x;
+                                    }
                                 }
                                 onActiveChanged: {
                                     // (the island stays open while a card is dragged, even past its edge)
@@ -840,7 +844,7 @@ Item {
                                     root.screenState.dashboardSticky = card.wasSticky;
                                     if (card.leaving)
                                         return;
-                                    if (Math.abs(card.dx) > card.width / 3)
+                                    if (Math.abs(card.dx) > card.width / 3 || (Math.abs(vel) > 700 && Math.abs(card.dx) > 24 && vel * card.dx > 0))
                                         card.dismiss(card.dx < 0 ? -1 : 1);
                                     else
                                         settle.start();
@@ -1095,6 +1099,7 @@ Item {
             StateLayer {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 color: rt.on ? Colours.palette.m3onPrimary : Colours.palette.m3onSurface
+                onHeld: rt.altToggled()
                 onClicked: event => event.button === Qt.RightButton ? rt.altToggled() : rt.toggled()
             }
 

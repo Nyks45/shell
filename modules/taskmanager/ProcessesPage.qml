@@ -600,6 +600,11 @@ Item {
                             if (mouse.button === Qt.RightButton)
                                 root.openMenu(mapToItem(root, mouse.x, mouse.y));
                         }
+                        onHeld: (x, y) => {
+                            root.selected = rowItem.key;
+                            root.forceActiveFocus();
+                            root.openMenu(mapToItem(root, x, y));
+                        }
                         onDoubleClicked: if (rowItem.isGroup)
                             root.toggle(rowItem.key)
                     }
@@ -1276,6 +1281,16 @@ Item {
             anchors.fill: parent
             enabled: header.sortable
             cursorShape: Qt.PointingHandCursor
+            // (a finger held still: the column menu, a right-click's)
+            pressAndHoldInterval: 450
+            onPressAndHold: event => {
+                if (event.source === Qt.MouseEventNotSynthesized) {
+                    event.accepted = false;
+                    return;
+                }
+                root.columnMenuAt = mapToItem(root, event.x, event.y);
+                root.columnMenuOpen = true;
+            }
             onClicked: root.sortBy(header.key)
         }
     }

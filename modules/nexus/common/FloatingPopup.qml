@@ -52,15 +52,24 @@ MouseArea {
     Component.onDestruction: syncDrawerMenuCount(false)
     onExpandedChanged: syncDrawerMenuCount(expanded)
 
-    parent: {
-        if (root.keepAsChild)
-            return root.attachTo;
-        const win = QsWindow.window;
-        if (!win)
-            return root.attachTo;
-        const contentWin = win as ContentWindow;
-        return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
+    // A moment after it comes into a window, not while it does (see controls/Menu.qml)
+    readonly property var hostWindow: QsWindow.window
+
+    function enterWindow(): void {
+        if (keepAsChild) {
+            parent = attachTo;
+            return;
+        }
+        if (!hostWindow)
+            return;
+        const contentWin = hostWindow as ContentWindow;
+        parent = contentWin ? contentWin.interactionWrapper : (hostWindow as QsWindow).contentItem;
     }
+
+    onHostWindowChanged: Qt.callLater(enterWindow)
+    Component.onCompleted: Qt.callLater(enterWindow)
+
+    parent: attachTo
     anchors.fill: parent
     z: 20
 
@@ -68,8 +77,11 @@ MouseArea {
     hoverEnabled: expanded
     cursorShape: expanded ? Qt.ArrowCursor : undefined
 
-    onKeepAsChildChanged: if (keepAsChild)
-        expanded = false
+    onKeepAsChildChanged: {
+        if (keepAsChild)
+            expanded = false;
+        Qt.callLater(enterWindow);
+    }
     onWheel: event => {
         root.expanded = false;
         event.accepted = true;

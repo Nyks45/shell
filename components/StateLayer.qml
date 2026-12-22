@@ -13,6 +13,15 @@ MouseArea {
     property bool manualHoverOverride
     readonly property alias rect: base
 
+    // A finger held still: what a right-click does (a finger has no second button). Only where
+    // right-clicks are taken; elsewhere a long press stays a slow click.
+    signal held(x: real, y: real)
+    // The press under way, or the last one, is a finger's
+    property bool byTouch
+    // Small controls take a finger a little beyond their edges too (their looks don't change)
+    readonly property real slopX: ShellState.touchMode ? Math.max(0, Math.min(6, (44 - width) / 2)) : 0
+    readonly property real slopY: ShellState.touchMode ? Math.max(0, Math.min(6, (44 - height) / 2)) : 0
+
     property bool shapeMorph
     property real stateOpacity: containsMouse || manualHoverOverride ? 0.08 : 0
 
@@ -58,8 +67,28 @@ MouseArea {
     enabled: !disabled
     cursorShape: disabled ? undefined : Qt.PointingHandCursor
     hoverEnabled: true
+    pressAndHoldInterval: 450
+    containmentMask: slopX > 0 || slopY > 0 ? reach : null
 
-    onPressed: e => press(e.x, e.y)
+    onPressed: e => {
+        byTouch = e.source !== Qt.MouseEventNotSynthesized;
+        press(e.x, e.y);
+    }
+    onPressAndHold: e => {
+        if (byTouch && (acceptedButtons & Qt.RightButton))
+            held(e.x, e.y);
+        else
+            e.accepted = false; // (then the click still comes)
+    }
+    onExited: byTouch = false
+
+    QtObject {
+        id: reach
+
+        function contains(p: point): bool {
+            return p.x >= -root.slopX && p.x <= root.width + root.slopX && p.y >= -root.slopY && p.y <= root.height + root.slopY;
+        }
+    }
 
     onPressedChanged: {
         if (!(pressed || manualPressOverride) && !rippleAnim.running && circle.opacity > 0)

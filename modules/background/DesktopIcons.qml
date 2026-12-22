@@ -186,11 +186,27 @@ Item {
         anchors.fill: parent
         z: -1
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        // A finger held on the desktop is a right-click there
+        pressAndHoldInterval: 450
+        onPressAndHold: event => {
+            if (event.source === Qt.MouseEventNotSynthesized) {
+                event.accepted = false;
+                return;
+            }
+            root.forceActiveFocus();
+            root.selected = "";
+            showMenu(event.x, event.y);
+        }
+
+        function showMenu(x: real, y: real): void {
+            root.openMenu(GlobalConfig.appearance.style.desktopWidgets ? [openFolderItem, editWidgetsItem, addWidgetItem, settingsItem] : [openFolderItem, settingsItem], x, y);
+        }
+
         onClicked: event => {
             root.forceActiveFocus();
             root.selected = "";
             if (event.button === Qt.RightButton)
-                root.openMenu(GlobalConfig.appearance.style.desktopWidgets ? [openFolderItem, editWidgetsItem, addWidgetItem, settingsItem] : [openFolderItem, settingsItem], event.x, event.y);
+                showMenu(event.x, event.y);
         }
     }
 
@@ -438,11 +454,22 @@ Item {
                 if (event.button === Qt.LeftButton)
                     DesktopFiles.open(icon.modelData.path, icon.modelData.isDir);
             }
+            // (a finger held still on it, before it drags anything)
+            pressAndHoldInterval: 450
+            onPressAndHold: event => {
+                if (event.source !== Qt.MouseEventNotSynthesized && !icon.dragging)
+                    showMenu(event.x, event.y);
+                else
+                    event.accepted = false;
+            }
             onClicked: event => {
-                if (event.button !== Qt.RightButton)
-                    return;
+                if (event.button === Qt.RightButton)
+                    showMenu(event.x, event.y);
+            }
+
+            function showMenu(x: real, y: real): void {
                 menu.target = icon.modelData;
-                const p = mapToItem(root, event.x, event.y);
+                const p = mapToItem(root, x, y);
                 if (icon.isTrash)
                     root.openMenu(root.trashFull ? [openItem, emptyTrashItem] : [openItem], p.x, p.y);
                 else

@@ -543,7 +543,7 @@ Item {
             id: gear
 
             implicitWidth: tabRow.implicitWidth + Tokens.padding.medium * 2
-            implicitHeight: tabRow.implicitHeight + 6
+            implicitHeight: tabRow.implicitHeight + 6 + 10 * ShellState.touch
             color: tabLayer.containsMouse ? Colours.palette.m3primaryContainer : Qt.alpha(Colours.palette.m3surface, 0.6)
 
             Behavior on color {
@@ -594,8 +594,8 @@ Item {
         required property var modelData
 
         // (placed by its grid)
-        implicitWidth: 30
-        implicitHeight: 30
+        implicitWidth: 30 + 10 * ShellState.touch
+        implicitHeight: implicitWidth
         radius: height / 2
         color: Colours.layer(Colours.palette.m3surfaceContainerHigh, 2)
 
