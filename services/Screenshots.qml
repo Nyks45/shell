@@ -69,12 +69,76 @@ Singleton {
             });
     }
 
-    // The text in a captured image (the picker's text mode), copied. Read on this computer
-    // (tesseract), nothing is sent or kept.
+    // The text in a captured image (the picker's text mode), or what a QR code or barcode in it says,
+    // copied. Read on this computer (tesseract, zbar), nothing is sent or kept; only its Translate
+    // and Search buttons open a website with the text.
     function readText(path: string): void {
         textProc.createObject(root, {
             path
         });
+    }
+
+    function short(text: string): string {
+        return text.length > 200 ? text.slice(0, 200) + "…" : text;
+    }
+
+    // (through the environment: a command line is there for all to see)
+    function copyText(text: string): void {
+        Quickshell.execDetached({
+            command: ["sh", "-c", `printf %s "$T" | wl-copy`],
+            environment: {
+                T: text
+            }
+        });
+    }
+
+    function foundCode(text: string): void {
+        // WIFI:T:WPA;S:name;P:password;;  (\ before ; , : " \)
+        if (/^WIFI:/i.test(text)) {
+            const part = k => (text.match(new RegExp(`[:;]${k}:((?:\\\\.|[^;\\\\])*)`, "i"))?.[1] ?? "").replace(/\\(.)/g, "$1");
+            const password = part("P");
+            copyText(password || part("S"));
+            Toaster.toast(Tr.tr("Wi-Fi code: %1").arg(part("S")), password ? Tr.tr("Its password is copied") : Tr.tr("An open network; its name is copied"), "wifi");
+            return;
+        }
+        copyText(text);
+        foundComp.createObject(root, {
+            title: Tr.tr("Code copied"),
+            text,
+            code: true
+        });
+    }
+
+    // What was read, with what can be done with it
+    Component {
+        id: foundComp
+
+        Process {
+            id: result
+
+            required property string title
+            required property string text
+            property bool code
+            // A web address, alone
+            readonly property string link: /^https?:\/\/\S+$/i.test(text) ? text : ""
+
+            running: true
+            command: ["setpriv", "--pdeathsig", "KILL", "notify-send", "-a", "Caelestia", "-h", `string:x-caelestia-icon:${code ? "qr_code_2" : "text_fields"}`, ...(link ? ["--action=link=" + Tr.tr("Open link")] : []), ...(!link && !code ? ["--action=translate=" + Tr.tr("Translate")] : []), ...(!link ? ["--action=search=" + Tr.tr("Search")] : []), "--", title, root.short(text)]
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    const action = text.trim();
+                    // (a web address takes only so much)
+                    const q = encodeURIComponent(result.text.slice(0, 1800));
+                    if (action === "link")
+                        Quickshell.execDetached(["xdg-open", result.link]);
+                    else if (action === "translate")
+                        Quickshell.execDetached(["xdg-open", `https://translate.google.com/?sl=auto&op=translate&text=${q}`]);
+                    else if (action === "search")
+                        Quickshell.execDetached(["xdg-open", `https://www.google.com/search?q=${q}`]);
+                }
+            }
+            onExited: destroy()
+        }
     }
 
     Component {
@@ -90,6 +154,14 @@ Singleton {
             // takes the letters other languages add (ğ, ş, ı) for plain ones.
             command: ["sh", "-c", `
                 trap 'rm -f "$1" "$1.pgm"' EXIT
+                if command -v zbarimg >/dev/null; then
+                    # (zbar misses large, razor-sharp codes as they are: softened or halved it reads them)
+                    for f in null gblur=1 scale=iw/2:-1:flags=area; do
+                        ffmpeg -loglevel error -y -i "$1" -vf "$f,format=gray" "$1.pgm" || break
+                        q=$(zbarimg -q --raw -Sdisable -Sqrcode.enable -Sean13.enable -Scode128.enable "$1.pgm" 2>/dev/null | head -c 4000)
+                        [ -n "$q" ] && { printf 'code\\n%s' "$q"; exit 0; }
+                    done
+                fi
                 command -v tesseract >/dev/null || exit 3
                 langs=$(tesseract --list-langs 2>/dev/null | tail -n +2 | grep -vxE 'osd|equ|eng' | paste -sd+)
                 tesseract --list-langs 2>/dev/null | grep -qx eng && langs="\${langs:+$langs+}eng"
@@ -98,14 +170,20 @@ Singleton {
                 t=$(OMP_THREAD_LIMIT=2 tesseract "$1.pgm" - -l "$langs" 2>/dev/null | sed -e 's/\\f//g' -e 's/[[:space:]]*$//' | sed -e '/./,$!d')
                 [ -n "$t" ] || exit 4
                 printf %s "$t" | wl-copy
-                printf %s "$t"`, "sh", path]
+                printf 'text\n%s' "$t"`, "sh", path]
             stdout: StdioCollector {
                 id: found
             }
             onExited: code => {
-                const text = found.text.trim();
-                if (code === 0)
-                    Toaster.toast(Tr.tr("Text copied"), text.length > 200 ? text.slice(0, 200) + "…" : text, "text_fields");
+                const cut = found.text.indexOf("\n");
+                const text = found.text.slice(cut + 1).trim();
+                if (code === 0 && found.text.slice(0, cut) === "code")
+                    root.foundCode(text);
+                else if (code === 0)
+                    foundComp.createObject(root, {
+                        title: Tr.tr("Text copied"),
+                        text
+                    });
                 else if (code === 3)
                     Toaster.toast(Tr.tr("Can't read text yet"), Tr.tr("Install text recognition in Settings › Screenshots & recording"), "text_fields");
                 else

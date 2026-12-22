@@ -158,7 +158,7 @@ PageBase {
             visible: root.ocrInstalled
             icon: "text_fields"
             label: Tr.tr("Super+Shift+T, then select an area")
-            subtext: Tr.tr("The text in it is copied. Read on this computer in: %1").arg(root.ocrLanguages)
+            subtext: Tr.tr("The text in it is copied, or what a QR code says; Wi-Fi codes copy the password. Then Translate, Search or Open link, which use your browser. Read on this computer in: %1").arg(root.ocrLanguages)
         }
 
         RowButton {
