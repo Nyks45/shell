@@ -110,6 +110,86 @@ PageBase {
 
         // Alt+Tab switcher and Overview behaviour (hyprflow + hyprscrolling)
         SectionHeader {
+            text: Tr.tr("Window layouts")
+        }
+
+        TextFieldRow {
+            id: layoutName
+
+            label: Tr.tr("Save the open windows as a layout")
+            subtext: Tr.tr("Which apps are open, where and how wide. Bringing it back moves them there and starts what's missing. The launcher finds layouts by name too")
+            placeholderText: Tr.tr("Name, then Enter")
+            maximumLength: 40
+            // (Enter only: leaving the page must not save anything)
+            field.onAccepted: {
+                WindowLayouts.save(field.text);
+                field.clear();
+            }
+        }
+
+        Repeater {
+            model: WindowLayouts.list
+
+            ConnectedRect {
+                id: layoutRow
+
+                required property var modelData
+
+                Layout.fillWidth: true
+                implicitHeight: layoutLine.implicitHeight + Tokens.padding.medium * 2
+
+                RowLayout {
+                    id: layoutLine
+
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Tokens.padding.largeIncreased
+                    anchors.rightMargin: Tokens.padding.medium
+                    spacing: Tokens.spacing.extraSmall
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: layoutRow.modelData.name
+                            font: Tokens.font.body.small
+                            elide: Text.ElideRight
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: WindowLayouts.summary(layoutRow.modelData) + (layoutRow.modelData.desktop ? " · " + Tr.tr("desktop mode") : "")
+                            color: Colours.palette.m3outline
+                            font: Tokens.font.label.small
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "play_arrow"
+                        onClicked: WindowLayouts.restore(layoutRow.modelData.name)
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "save"
+                        onClicked: WindowLayouts.save(layoutRow.modelData.name)
+                    }
+
+                    IconButton {
+                        type: IconButton.Text
+                        icon: "delete"
+                        onClicked: WindowLayouts.remove(layoutRow.modelData.name)
+                    }
+                }
+            }
+        }
+
+        SectionHeader {
             text: Tr.tr("Window switcher & overview")
         }
 

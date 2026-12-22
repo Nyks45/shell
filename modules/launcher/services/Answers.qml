@@ -17,10 +17,11 @@ Singleton {
     id: root
 
     // The answers for `query`: { kind, icon, title, sub, run }
-    readonly property list<var> list: query.length > 1 ? [...sum, ...windows, ...settings, ...files] : []
+    readonly property list<var> list: query.length > 1 ? [...sum, ...layouts, ...windows, ...settings, ...files] : []
     property string query
 
     property var sum: []
+    property var layouts: []
     property var windows: []
     property var settings: []
     property var files: []
@@ -35,7 +36,7 @@ Singleton {
         query = q;
         if (q.length < 2) {
             asked = "";
-            sum = windows = settings = files = [];
+            sum = layouts = windows = settings = files = [];
             wait.stop();
             find.running = false;
             return;
@@ -134,6 +135,30 @@ Singleton {
         return /\d/.test(q) && /^[\d\s.,+\-*/^()%×÷=!π√]+$/.test(plain) && !/[-+*/^×÷]\s*$/.test(plain);
     }
 
+    // A saved layout by its name, or "layout work"; "save layout work" keeps the present one
+    function findLayouts(q: string): var {
+        const saving = q.match(/^save layout\s+(\S.*)$/i)?.[1].trim();
+        if (saving)
+            return [
+                {
+                    kind: "layout",
+                    icon: "save",
+                    title: Tr.tr("Save layout “%1”").arg(saving),
+                    sub: Tr.tr("The windows open now, where they are"),
+                    run: () => WindowLayouts.save(saving)
+                }
+            ];
+        const all = /^layouts?$/i.test(q);
+        const want = q.toLowerCase().replace(/^layouts?\s+/, "");
+        return WindowLayouts.list.filter(l => all || l.name.toLowerCase().includes(want)).slice(0, all ? 6 : 2).map(l => ({
+                    kind: "layout",
+                    icon: "dashboard_customize",
+                    title: Tr.tr("Layout %1").arg(l.name),
+                    sub: WindowLayouts.summary(l),
+                    run: () => WindowLayouts.restore(l.name)
+                }));
+    }
+
     function findWindows(q: string): var {
         const words = q.toLowerCase().split(/\s+/);
         return Hypr.toplevels.values.filter(t => {
@@ -195,6 +220,7 @@ Singleton {
 
         interval: 140
         onTriggered: {
+            root.layouts = root.findLayouts(root.query);
             root.windows = root.findWindows(root.query);
             root.settings = root.findSettings(root.query);
             find.running = false;

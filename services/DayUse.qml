@@ -52,7 +52,7 @@ Singleton {
                 d.total += s;
                 d.apps[app] = (d.apps[app] ?? 0) + s;
                 days[k] = d;
-                saveSoon.restart();
+                saveSoon.start();
             }
         }
         from = until;
@@ -78,7 +78,7 @@ Singleton {
         d.sessions++;
         d.focus += minutes * 60;
         days[k] = d;
-        saveSoon.restart();
+        saveSoon.start();
     }
 
     // { total, top: [[name, s]...], sessions, focus } of today, or of a day before it
