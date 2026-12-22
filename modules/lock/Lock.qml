@@ -105,6 +105,21 @@ PY
         lock: lock
     }
 
+    // The shell went away while the session was locked (a crash, an update): the compositor stays locked, but with no
+    // lock screen there is nothing to type the password into. Take the lock over again.
+    Process {
+        running: !root.startLocked
+        command: ["hyprctl", "locked"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() !== "true" || lock.locked)
+                    return;
+                console.info("lock: the session was locked without a lock screen, locking again");
+                lock.locked = true;
+            }
+        }
+    }
+
     Loader {
         asynchronous: true
         active: !GlobalConfig.lock.useWallpaper && !root.startLocked
