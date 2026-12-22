@@ -25,7 +25,7 @@ PageBase {
     readonly property var apps: {
         const rows = {};
         for (const a of use?.apps ?? []) {
-            const info = describe(a.name);
+            const info = BatteryUse.describe(a.name);
             const row = rows[info.title] ?? (rows[info.title] = Object.assign({
                 wh: 0
             }, info));
@@ -44,45 +44,35 @@ PageBase {
         return p < 1 ? "< 1%" : `${Math.round(p)}%`;
     }
 
-    function duration(s: real): string {
-        const m = Math.round(s / 60);
-        if (m < 60)
-            return Tr.tr("%1 min").arg(m);
-        return m % 60 ? Tr.tr("%1 h %2 min").arg(Math.floor(m / 60)).arg(m % 60) : Tr.tr("%1 h").arg(m / 60);
+    // The last sleeps, the newest first
+    readonly property var sleeps: [...(use?.sleeps ?? [])].reverse().slice(0, 8)
+
+    function wakeText(woke: string): string {
+        const known = {
+            lid: Tr.tr("opened"),
+            power: Tr.tr("power button"),
+            clock: Tr.tr("woken by the clock"),
+            touchpad: Tr.tr("touchpad"),
+            keyboard: Tr.tr("a key"),
+            usb: Tr.tr("something on USB"),
+            charger: Tr.tr("the charger"),
+            network: Tr.tr("the network"),
+            firmware: Tr.tr("the firmware")
+        };
+        return woke ? Tr.tr("woke: %1").arg(known[woke] ?? woke) : "";
     }
 
-    // A program's name, icon and what it is: its launcher entry, else the program itself
-    function describe(name: string): var {
-        const desktop = [Tr.tr("Desktop and windows"), "desktop_windows"];
-        const sound = [Tr.tr("Sound"), "volume_up"];
-        const own = {
-            qs: [Tr.tr("Caelestia shell"), "dashboard"],
-            quickshell: [Tr.tr("Caelestia shell"), "dashboard"],
-            Hyprland: desktop,
-            Xwayland: desktop,
-            pipewire: sound,
-            "pipewire-pulse": sound,
-            wireplumber: sound,
-            system: [Tr.tr("System"), "settings"],
-            other: [Tr.tr("Other apps"), "more_horiz"],
-            claude: ["Claude Code", "terminal"]
-        }[name.startsWith("caelestia-") ? "qs" : name];
-        if (own)
-            return {
-                title: own[0],
-                symbol: own[1],
-                icon: ""
-            };
-        const plain = name.replace(/^\.|-wrapped$|-bin$/g, "");
-        // (by the id's last part first: "remmina" is org.remmina.Remmina)
-        const e = DesktopEntries.applications.values.find(a => a.id?.split(".").pop().toLowerCase() === plain.toLowerCase()) ?? DesktopEntries.heuristicLookup(plain);
-        const exec = (e?.command ?? [])[0]?.split("/").pop() ?? "";
-        const sure = e && (exec === name || exec === plain || e.id?.toLowerCase().includes(plain.toLowerCase()));
+    function wakeIcon(woke: string): string {
         return {
-            title: sure ? e.name : plain,
-            symbol: "memory",
-            icon: sure && e.icon ? Quickshell.iconPath(e.icon, true) : ""
-        };
+            lid: "laptop_windows",
+            power: "power_settings_new",
+            clock: "alarm",
+            touchpad: "touchpad_mouse",
+            keyboard: "keyboard",
+            usb: "usb",
+            charger: "power",
+            network: "wifi"
+        }[woke] ?? "bedtime";
     }
 
     title: Tr.tr("Battery use")
@@ -96,7 +86,7 @@ PageBase {
 
         SelectRow {
             label: Tr.tr("Period")
-            subtext: root.use?.wh > 0 ? Tr.tr("%1% of a full charge, over %2 on battery").arg(Math.round(root.use.wh / (root.use.full || root.use.wh) * 100)).arg(root.duration(root.use.awake + root.use.asleep)) : ""
+            subtext: root.use?.wh > 0 ? Tr.tr("%1% of a full charge, over %2 on battery").arg(Math.round(root.use.wh / (root.use.full || root.use.wh) * 100)).arg(BatteryUse.duration(root.use.awake + root.use.asleep)) : ""
             menuItems: [
                 MenuItem {
                     text: Tr.tr("Last 24 hours")
@@ -127,6 +117,69 @@ PageBase {
             icon: "hourglass_empty"
             label: Tr.tr("Nothing yet")
             subtext: Tr.tr("Use the laptop on battery for a few minutes, then look again")
+        }
+
+        SectionHeader {
+            text: Tr.tr("Will it last?")
+        }
+
+        SelectRow {
+            label: Tr.tr("I need it until")
+            subtext: {
+                if (!BatteryUse.asked)
+                    return Tr.tr("Pick a time and see whether the battery gets there");
+                if (BatteryUse.drain <= 0)
+                    return Tr.tr("Not known yet: use the laptop on battery for a while first");
+                if (BatteryUse.lasts)
+                    return Tr.tr("Yes: about %1% left then, at %2 W as lately").arg(BatteryUse.levelThen).arg(BatteryUse.drain.toFixed(1));
+                return Tr.tr("No: it lasts about %1 at %2 W. It would have to stay under %3 W").arg(BatteryUse.duration(BatteryUse.hoursLeft * 3600)).arg(BatteryUse.drain.toFixed(1)).arg(BatteryUse.wattsAllowed.toFixed(1));
+            }
+            segmentedAllowed: false
+            menuItems: [noTime, ...times.instances]
+            active: BatteryUse.asked ? times.instances.find(i => i.value === BatteryUse.until) ?? null : noTime
+            fallbackText: BatteryUse.until
+            onSelected: item => BatteryUse.ask(item.value)
+
+            MenuItem {
+                id: noTime
+
+                text: Tr.tr("Not set")
+                value: ""
+            }
+
+            Variants {
+                id: times
+
+                // The next twelve hours, by the half hour
+                model: {
+                    const at = new Date(Math.ceil(Date.now() / 1800000) * 1800000);
+                    return Array.from({
+                        length: 24
+                    }, (_, i) => Qt.formatTime(new Date(at.getTime() + i * 1800000), "HH:mm"));
+                }
+
+                MenuItem {
+                    required property string modelData
+
+                    text: modelData
+                    value: modelData
+                }
+            }
+        }
+
+        RowButton {
+            visible: BatteryUse.asked && BatteryUse.drain > 0 && !BatteryUse.lasts && !BatterySaver.active && BatterySaver.laptop
+            icon: "battery_saver"
+            text: Tr.tr("Turn on Battery saver")
+            subtext: Tr.tr("A slightly dimmer screen, and what works in the background rests")
+            onClicked: BatterySaver.toggle()
+        }
+
+        ToggleRow {
+            text: Tr.tr("Say when an app takes far more than usual")
+            subtext: Tr.tr("Once a day per app, after it has gone on for a while")
+            checked: BatteryUse.notices
+            onToggled: Laptop.set("batteryNotices", checked)
         }
 
         SectionHeader {
@@ -164,9 +217,28 @@ PageBase {
         UseRow {
             visible: root.use?.asleep > 0
             title: Tr.tr("Asleep")
-            subtext: root.duration(root.use?.asleep ?? 0)
+            subtext: BatteryUse.duration(root.use?.asleep ?? 0)
             symbol: "bedtime"
             wh: root.use?.sleep ?? 0
+        }
+
+        SectionHeader {
+            visible: root.sleeps.length > 0
+            icon: "bedtime"
+            text: Tr.tr("Sleep")
+        }
+
+        Repeater {
+            model: root.sleeps
+
+            InfoRow {
+                required property var modelData
+
+                icon: root.wakeIcon(modelData.woke)
+                label: `${Qt.formatDateTime(new Date(modelData.end * 1000 - modelData.seconds * 1000), "ddd HH:mm")} – ${Qt.formatTime(new Date(modelData.end * 1000), "HH:mm")}`
+                value: modelData.charging ? Tr.tr("On the charger") : Tr.tr("%1% used").arg((modelData.wh / (root.use.full || 72) * 100).toFixed(1))
+                subtext: [BatteryUse.duration(modelData.seconds), !modelData.charging && modelData.seconds > 600 ? Tr.tr("%1% an hour").arg((modelData.wh / (root.use.full || 72) * 100 * 3600 / modelData.seconds).toFixed(1)) : "", modelData.deep >= 0 ? Tr.tr("%1% of it in deep sleep").arg(Math.round(modelData.deep * 100)) : "", root.wakeText(modelData.woke)].filter(x => x).join(" · ")
+            }
         }
 
         StyledText {

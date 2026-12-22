@@ -351,6 +351,53 @@ PageBase {
             }
         }
 
+        ToggleRow {
+            visible: Laptop.chargeLimit > 0
+            text: Tr.tr("Full just before you leave")
+            subtext: {
+                if (ChargeRoutine.limitBefore > 0)
+                    return Tr.tr("Charging to 100% now; back to %1% afterwards").arg(ChargeRoutine.limitBefore);
+                const next = ChargeRoutine.enabled ? ChargeRoutine.nextFull() : 0;
+                if (next > 0)
+                    return Tr.tr("Stays at the limit, then charges to 100% by %1").arg(Qt.formatDateTime(new Date(next), "ddd HH:mm"));
+                return Tr.tr("Stays at the limit and charges to 100% only just before you usually unplug. It learns when that is over a few days");
+            }
+            checked: ChargeRoutine.enabled
+            onToggled: Laptop.set("chargeRoutine", checked)
+        }
+
+        SelectRow {
+            visible: Laptop.chargeLimit > 0 && ChargeRoutine.enabled
+            label: Tr.tr("Full by")
+            segmentedAllowed: false
+            menuItems: [learnt, ...leaveTimes.instances]
+            active: ChargeRoutine.setTime ? leaveTimes.instances.find(i => i.value === ChargeRoutine.setTime) ?? null : learnt
+            fallbackText: ChargeRoutine.setTime
+            onSelected: item => Laptop.set("chargeRoutineTime", item.value)
+
+            MenuItem {
+                id: learnt
+
+                text: Tr.tr("Learnt")
+                value: ""
+            }
+
+            Variants {
+                id: leaveTimes
+
+                model: Array.from({
+                    length: 34
+                }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`)
+
+                MenuItem {
+                    required property string modelData
+
+                    text: modelData
+                    value: modelData
+                }
+            }
+        }
+
         // --- Keyboard --------------------------------------------------------
         SectionHeader {
             visible: Laptop.kbdMax > 0

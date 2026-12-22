@@ -72,9 +72,11 @@ Scope {
     GameMode {}
     LiveWallpaperKeys {}
     IdleInhibit {}
-    // (counts the panel's hours from the start, not from the first look at them)
+    // (these work from the start, not from the first look at them in the settings)
     QtObject {
         readonly property bool due: PanelHours.due
+        readonly property bool routine: ChargeRoutine.enabled
+        readonly property bool notices: BatteryUse.notices
     }
     IdleMonitors {
         lock: root.lock
