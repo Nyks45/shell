@@ -745,6 +745,26 @@ fn share_filesystems(drives: &mut [DriveEntry]) {
     }
 }
 
+/// Whether a block device is on this drive. UDisks can leave an NVMe disk's
+/// `Drive` empty ("/"): its links in /dev/disk/by-id carry the serial then.
+fn on_drive(
+    block: &HashMap<String, OwnedValue>,
+    drive_path: &str,
+    drive: &HashMap<String, OwnedValue>,
+) -> bool {
+    let of = prop_str(block, "Drive");
+    if !of.is_empty() && of != "/" {
+        return of == drive_path;
+    }
+    let serial = prop_str(drive, "Serial");
+    let serial = serial.trim();
+    serial.len() >= 6
+        && prop_mount_points(block, "Symlinks")
+            .iter()
+            .filter_map(|l| l.strip_prefix("/dev/disk/by-id/"))
+            .any(|l| l.split(['_', '-']).any(|part| part == serial))
+}
+
 fn build_snapshot(objs: &ManagedObjects) -> Snapshot {
     let block_iface = format!("{P}Block");
     let fs_iface = format!("{P}Filesystem");
@@ -901,7 +921,7 @@ fn build_snapshot(objs: &ManagedObjects) -> Snapshot {
         let disk = blocks.iter().find_map(|(&bp, &(bo_ifaces, b))| {
             let backing = prop_str(b, "CryptoBackingDevice");
             let is_cleartext = !backing.is_empty() && backing != "/";
-            if prop_str(b, "Drive") == path.as_str()
+            if on_drive(b, path.as_str(), d)
                 && !bo_ifaces.contains_key(&part_iface)
                 && !is_cleartext
             {
