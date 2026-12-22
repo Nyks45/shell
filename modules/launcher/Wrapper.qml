@@ -22,7 +22,37 @@ Item {
         return max;
     }
 
-    property real offsetScale: shouldBeActive ? 0 : 1
+    // A finger opening it (from the left edge, past the pill: bar/BarWrapper.qml): how far, 0..1;
+    // -1 with no finger on it. Let go, it springs open or shut from there.
+    property real finger: -1
+    property bool following
+
+    property real offsetScale: finger >= 0 ? 1 - finger : shouldBeActive ? 0 : 1
+
+    function beginFollow(): void {
+        if (shouldBeActive)
+            return;
+        // (loaded beside the moving pill, so it can't hold it up)
+        content.byFinger = true;
+        content.warm = true;
+        following = true;
+        finger = 0;
+    }
+
+    function follow(amount: real): void {
+        if (following)
+            finger = amount;
+    }
+
+    function endFollow(show: bool): void {
+        if (!following)
+            return;
+        if (show)
+            screenState.launcher = true;
+        following = false;
+        finger = -1;
+        content.byFinger = false;
+    }
 
     // The list style: an island floating a gap above the bottom edge, grown out of a small
     // capsule there (like the top island out of its pill), the search bar first
@@ -74,6 +104,8 @@ Item {
     }
 
     Behavior on offsetScale {
+        enabled: !root.following
+
         Anim {}
     }
 
@@ -81,6 +113,9 @@ Item {
         id: content
 
         property bool warm: false
+        property bool byFinger
+
+        asynchronous: byFinger
 
         // (the island reveals it from the bottom: the search bar first; the grid zooms with its
         // island, from the middle; the book opens from its left, the wallpaper)

@@ -102,8 +102,9 @@ Item {
         }
     }
 
-    // Open, a finger pulling it up takes it back the same way. Above everything and passive until
-    // it moves up, so its buttons and lists still get taps; then it takes the touch over.
+    // Open, a finger pulling it up takes it back the same way; the pill also goes on down into the
+    // dashboard. Above everything and passive until it moves, so its buttons and lists still get
+    // taps; then it takes the touch over.
     Item {
         anchors.fill: parent
         z: 1000
@@ -121,13 +122,13 @@ Item {
                 if (!active)
                     return;
                 if (fromPill) {
-                    // From the middle of the pill there's only half its height
+                    // Up, from the middle of the pill there's only half its height
                     // to the edge. Count the movement before the grab as well.
                     const dy = centroid.scenePosition.y - centroid.scenePressPosition.y;
-                    if (!root.pulling && dy < -6)
+                    if (!root.pulling && Math.abs(dy) > 6)
                         root.beginPull();
                     if (root.pulling)
-                        root.pullBy(2 * dy);
+                        root.pullBy(dy < 0 ? 2 * dy : dy);
                     return;
                 }
                 if (!root.pulling && activeTranslation.y < -Tokens.padding.large) {

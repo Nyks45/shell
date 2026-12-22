@@ -392,6 +392,7 @@ StyledWindow {
             screen: root.screen
             screenState: root.screenState
             popouts: panels.popouts
+            launcher: panels.launcher
 
             fullscreen: root.hasFullscreen
         }

@@ -101,7 +101,8 @@ CustomMouseArea {
             return;
         }
         // The left edge: the pill follows the finger out (hyprflow hands the edge's swipe here)
-        if (edgeTouch && !Config.bar.persistent && !bar.disabled && !screenState.bar && event.x <= Math.max(48, Config.border.clampedThickness)) {
+        // and further on opens the launcher
+        if (edgeTouch && !bar.disabled && !screenState.launcher && event.x <= Math.max(48, Config.border.clampedThickness)) {
             barPull = true;
             dragStart = Qt.point(0, event.y);
             pullLastY = 0;

@@ -67,34 +67,55 @@ Item {
 
     // A finger pulling the pill out from the left edge, or back in by the pill: it follows the
     // finger and settles at the nearer end (a flick decides), like the top island and the volume
-    // rail. Distance from the edge; -1 when not pulling.
+    // rail. Further on the launcher opens under the finger, and the pill goes back in meanwhile.
+    // Distance from the edge; -1 when not pulling.
     property real pull: -1
     property real pullBase
     readonly property bool pulling: pull >= 0
     readonly property real pullDistance: contentWidth + pillGap * 2
+    required property var launcher
+    readonly property bool canLaunch: Config.launcher.enabled
+    readonly property real launchStart: pullDistance + 24
+    readonly property real launchPull: launchStart + 260
+    readonly property real launching: canLaunch ? Math.max(0, Math.min(1, (pull - launchStart) / (launchPull - launchStart))) : 0
+
+    onLaunchingChanged: if (pulling)
+        launcher.follow(launching)
 
     function beginPull(): void {
         content.warm = true;
-        pullBase = screenState.bar ? pullDistance : 0;
+        pullBase = persistent || screenState.bar ? pullDistance : 0;
         pull = pullBase;
+        if (canLaunch)
+            launcher.beginFollow();
     }
 
     function pullBy(distance: real): void {
         if (pulling)
-            pull = Math.max(0, Math.min(pullDistance * 1.15, pullBase + distance));
+            pull = Math.max(persistent ? pullDistance : 0, Math.min(canLaunch ? launchPull : pullDistance * 1.15, pullBase + distance));
     }
 
     function endPull(vel: real): void {
         if (!pulling)
             return;
-        const show = pull + vel * 160 >= pullDistance / 2;
+        const projected = pull + Math.max(-1.5, Math.min(1.5, vel)) * 160;
+        // Only once the finger itself went on past the pill: a quick short swipe is for the pill
+        const launch = canLaunch && pull > launchStart && projected > (pullDistance + launchPull) / 2;
+        const show = !launch && projected >= pullDistance / 2;
         pull = -1;
+        if (canLaunch)
+            launcher.endFollow(launch);
+        if (persistent) {
+            if (launch)
+                screenState.touchOpened = true;
+            return;
+        }
         if (show && !screenState.bar)
             screenState.barOverlay = true;
         screenState.bar = show;
-        if (show)
+        if (show || launch)
             screenState.touchOpened = true;
-        else
+        if (!show)
             closeTray();
     }
 
@@ -115,7 +136,7 @@ Item {
 
         stiffness: root.pulling ? 1600 : 300
         damping: root.pulling ? 80 : 33
-        target: root.pulling ? root.pull / root.pullDistance : root.shouldBeVisible ? 1 : 0
+        target: root.pulling ? (root.persistent ? 1 : Math.min(1.15, root.pull / root.pullDistance) * (1 - root.launching)) : root.shouldBeVisible ? 1 : 0
     }
 
     visible: width > Config.border.thickness
@@ -168,7 +189,7 @@ Item {
 
             target: null
             acceptedDevices: PointerDevice.TouchScreen
-            enabled: root.shouldBeVisible && !root.persistent && !root.fullscreen
+            enabled: root.shouldBeVisible && !root.fullscreen
             yAxis.enabled: false
             dragThreshold: 10
             property real lastX
