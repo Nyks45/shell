@@ -20,9 +20,14 @@ Singleton {
     // Popups are held back (from a moment after the start, so its own message still shows)
     property bool quiet
     property int missed
+    // This session's length in minutes, and one that ran to its end
+    property int length
+
+    signal completed(minutes: real)
 
     function start(minutes: int): void {
         missed = 0;
+        length = minutes;
         props.end = Date.now() + minutes * 60000;
         quietDelay.restart();
         tick();
@@ -61,6 +66,7 @@ Singleton {
     function finish(): void {
         const n = missed;
         stop();
+        completed(length > 0 ? length : NotifRules.focusMinutes);
         if (NotifRules.focusSound)
             NotifRules.play("/usr/share/sounds/freedesktop/stereo/complete.oga");
         Toaster.toast(Tr.tr("Focus session done"), n === 0 ? Tr.tr("Nothing came in. Time for a break") : n === 1 ? Tr.tr("1 notification is waiting. Time for a break") : Tr.tr("%1 notifications are waiting. Time for a break").arg(n), "timer");

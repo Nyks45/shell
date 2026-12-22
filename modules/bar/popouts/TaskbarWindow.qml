@@ -189,6 +189,53 @@ Item {
             }
         }
 
+        // The app's own volume (while it plays something) and brightness
+        RowLayout {
+            id: controls
+
+            readonly property var streams: AppControls.streamsFor(root.app)
+            readonly property bool muted: streams.length > 0 && streams.every(s => Audio.getStreamMuted(s))
+            readonly property real dim: {
+                AppControls.dims; // (what it follows)
+                return AppControls.dimOf(root.app);
+            }
+
+            Layout.fillWidth: true
+            Layout.leftMargin: Tokens.padding.extraSmall
+            Layout.rightMargin: Tokens.padding.extraSmall
+            visible: root.cardCount > 0
+            spacing: Tokens.spacing.extraSmall
+
+            SmallAction {
+                visible: controls.streams.length > 0
+                icon: controls.muted ? "volume_off" : "volume_up"
+                filled: !controls.muted
+                onClicked: AppControls.toggleMute(controls.streams)
+            }
+
+            StyledSlider {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 60
+                visible: controls.streams.length > 0
+                opacity: controls.muted ? 0.5 : 1
+                value: Math.min(1, Audio.getStreamVolume(controls.streams[0] ?? null))
+                onInteraction: v => AppControls.setVolume(controls.streams, v)
+            }
+
+            SmallAction {
+                icon: controls.dim > 0 ? "brightness_low" : "brightness_high"
+                filled: controls.dim > 0
+                onClicked: AppControls.setDim(root.app, controls.dim > 0 ? 0 : 0.4)
+            }
+
+            StyledSlider {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 60
+                value: 1 - controls.dim / 0.8
+                onInteraction: v => AppControls.setDim(root.app, (1 - v) * 0.8)
+            }
+        }
+
         Row {
             id: cardsRow
 

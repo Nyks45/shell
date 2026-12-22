@@ -132,6 +132,62 @@ PageBase {
         }
 
         SectionHeader {
+            text: Tr.tr("Breaks and your day")
+        }
+
+        SelectRow {
+            label: Tr.tr("Remind me to take a break")
+            subtext: Tr.tr("After this long without five minutes away. Not during a focus session, do not disturb or anything fullscreen")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Never")
+                    value: 0
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(30)
+                    value: 30
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(45)
+                    value: 45
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(60)
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("%1 min").arg(90)
+                    value: 90
+                }
+            ]
+            active: menuItems.find(i => i.value === DayUse.breakEvery) ?? null
+            fallbackText: Tr.tr("%1 min").arg(DayUse.breakEvery)
+            onSelected: item => Laptop.set("breakEvery", item.value)
+        }
+
+        InfoRow {
+            icon: "today"
+            label: Tr.tr("Today")
+            value: BatteryUse.duration(DayUse.summary(0).total)
+            subtext: DayUse.summaryText(0) || Tr.tr("Which apps were in front, and for how long. Kept on this laptop only")
+        }
+
+        InfoRow {
+            visible: subtext !== ""
+            icon: "history"
+            label: Tr.tr("Yesterday")
+            value: BatteryUse.duration(DayUse.summary(1).total)
+            subtext: DayUse.summaryText(1)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Sum the day up in the evening")
+            subtext: Tr.tr("One notification at 21:00")
+            checked: DayUse.eveningNote
+            onToggled: Laptop.set("dayNote", checked)
+        }
+
+        SectionHeader {
             text: Tr.tr("Do not disturb")
         }
 
