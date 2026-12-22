@@ -24,21 +24,82 @@ Singleton {
         return HyprSettings.saved.colourModes?.[output] ?? "vivid";
     }
 
-    function setMode(output: string, mode: string): void {
-        const modes = Object.assign({}, HyprSettings.saved.colourModes ?? {});
-        modes[output] = mode;
+    // Output -> mode while an app fills it (PictureModes), not saved
+    property var overrides: ({})
+    readonly property string wanted: supported && Object.keys(primaries).length ? option(Object.assign({}, HyprSettings.saved.colourModes ?? {}, overrides), true) : ""
+    // What's on now, if it isn't what the config files say
+    property bool overriding
+
+    onWantedChanged: send()
+
+    function send(): void {
+        const own = option(HyprSettings.saved.colourModes ?? {}, true);
+        if (!supported || (wanted === own && !overriding))
+            return;
+        overriding = wanted !== own;
+        HyprSettings.setLive("render:panel_color", wanted);
+    }
+
+    Connections {
+        function onConfigReloaded(): void {
+            root.overriding = false;
+            root.send();
+        }
+
+        target: Hypr
+    }
+
+    // Working one out takes a fifth of a second: once per screen, then remembered
+    property var matrices: ({})
+
+    function matrixOf(output: string): var {
+        const key = JSON.stringify([1, gamma, primaries[output]]);
+        const known = matrices[key] ?? Laptop.saved.panelMatrices?.[key];
+        if (known)
+            return known;
+        matrices[key] = matrix(primaries[output]);
+        Qt.callLater(keep);
+        return matrices[key];
+    }
+
+    function keep(): void {
+        if (Laptop.loaded)
+            Laptop.set("panelMatrices", Object.assign({}, Laptop.saved.panelMatrices ?? {}, matrices));
+    }
+
+    // Before an app needs it
+    Timer {
+        interval: 9000
+        running: root.supported && Laptop.loaded && Object.values(root.primaries).some(p => p)
+        onTriggered: {
+            for (const [output, p] of Object.entries(root.primaries))
+                if (p)
+                    root.matrixOf(output);
+        }
+    }
+
+    // The option's value for these modes; live: not for an output in HDR, its colours are converted already
+    function option(modes: var, live: bool): string {
         const parts = [];
         for (const [name, m] of Object.entries(modes)) {
             if (m === "vivid" || !primaries[name])
                 continue;
             const amount = m === "balanced" ? 0.5 : 1;
-            const a = matrix(primaries[name]);
+            if (live && HyprSettings.saved.monitors?.[name]?.hdr)
+                continue;
+            const a = matrixOf(name);
             parts.push(`${name} ${gamma} ${a.map((row, r) => row.map((v, c) => ((r === c ? 1 - amount : 0) + v * amount).toFixed(5)).join(" ")).join(" ")}`);
         }
+        return parts.join(";");
+    }
+
+    function setMode(output: string, mode: string): void {
+        const modes = Object.assign({}, HyprSettings.saved.colourModes ?? {});
+        modes[output] = mode;
         HyprSettings.update({
             colourModes: modes
         });
-        HyprSettings.setOption("render:panel_color", parts.join(";"));
+        HyprSettings.setOption("render:panel_color", option(modes, false));
     }
 
     // --- the matrix ------------------------------------------------------------

@@ -559,16 +559,48 @@ Item {
                             lt.moved(target);
                         }
 
+                        // A finger may be scrolling the list: it takes the slider only once it moves along it
+                        property bool engaged
+                        property bool strayed
+                        property point start
+
                         anchors.fill: parent
                         hoverEnabled: true
-                        preventStealing: true
+                        preventStealing: engaged
                         cursorShape: Qt.PointingHandCursor
-                        onPressed: event => applyX(event.x)
-                        onPositionChanged: event => {
-                            if (pressed)
+                        onPressed: event => {
+                            strayed = false;
+                            start = Qt.point(event.x, event.y);
+                            engaged = event.source === Qt.MouseEventNotSynthesized;
+                            if (engaged)
                                 applyX(event.x);
                         }
-                        onReleased: lt.committed()
+                        onPositionChanged: event => {
+                            if (!pressed)
+                                return;
+                            if (!engaged) {
+                                const along = Math.abs(event.x - start.x);
+                                const across = Math.abs(event.y - start.y);
+                                strayed = strayed || Math.max(along, across) > 8;
+                                if (along < 6 || along < across * 1.5)
+                                    return;
+                                engaged = true;
+                            }
+                            applyX(event.x);
+                        }
+                        onCanceled: {
+                            if (engaged)
+                                lt.committed();
+                            engaged = false;
+                        }
+                        onReleased: event => {
+                            if (!engaged && strayed)
+                                return;
+                            if (!engaged)
+                                applyX(event.x);
+                            engaged = false;
+                            lt.committed();
+                        }
                     }
                 }
 

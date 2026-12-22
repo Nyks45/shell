@@ -158,25 +158,53 @@ Slider {
         property real pressStartX
         property real pressStartPos
         property real dragMovement
+        // A finger may be scrolling the page: it takes the slider only once it moves along it
+        property bool engaged
+        property bool strayed
+        property real pressStartY
 
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
 
-        preventStealing: true
+        preventStealing: engaged
         implicitHeight: handle.implicitHeight
 
         onPressed: e => {
             widthBehavior.enabled = false;
             pressStartX = e.x;
+            pressStartY = e.y;
             pressStartPos = root.visualPosition;
+            dragMovement = 0;
+            strayed = false;
+            engaged = e.source === Qt.MouseEventNotSynthesized;
+        }
+        onCanceled: {
+            widthBehavior.enabled = true;
+            dragMovement = 0;
+            engaged = false;
         }
         onPositionChanged: e => {
+            if (!engaged) {
+                const along = Math.abs(e.x - pressStartX);
+                const across = Math.abs(e.y - pressStartY);
+                strayed = strayed || Math.max(along, across) > 8;
+                if (along < 6 || along < across * 1.5)
+                    return;
+                engaged = true;
+                pressStartX = e.x;
+            }
             dragMovement = (e.x - pressStartX) / width;
             if (root.interactionOnMove)
                 root.interaction(posBinding.value);
         }
         onReleased: e => {
+            const scrolled = !engaged && strayed;
+            engaged = false;
+            if (scrolled) {
+                widthBehavior.enabled = true;
+                return;
+            }
             const clickPos = e.x / width;
             const finalPos = mouse.dragMovement !== 0 ? posBinding.value : CUtils.clamp(clickPos, 0, 1);
             root.interaction(finalPos);

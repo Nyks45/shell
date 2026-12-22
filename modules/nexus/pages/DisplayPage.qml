@@ -62,6 +62,8 @@ PageBase {
     // A laptop-style backlight (brightnessctl); external monitors go over DDC
     property bool hasBacklight
     readonly property bool internal: isInternal(monitor)
+    // Colours can change while an app fills this screen
+    readonly property bool appColours: PanelColours.supported && !!PanelColours.primaries[monitor?.name ?? ""] && monitor?.colorManagementPreset !== "hdr" && !HyprSettings.saved.monitors?.[monitor?.name ?? ""]?.icc
     // The ones showing a picture of their own (a mirror has no place of its own)
     readonly property var inUse: monitors.filter(m => !m.disabled)
     property bool hasDdcutil: true
@@ -436,6 +438,81 @@ PageBase {
             ]
             active: menuItems.find(i => i.value === PanelColours.mode(root.monitor?.name ?? "")) ?? null
             onSelected: item => PanelColours.setMode(root.monitor.name, item.value)
+        }
+
+        // The same while an app fills the screen, by what it shows or per app
+        SelectRow {
+            visible: root.appColours
+            label: Tr.tr("Games in fullscreen")
+            subtext: Tr.tr("Only while a game fills the screen; the desktop keeps its own colours")
+            menuItems: gameModes.instances
+            active: gameModes.instances.find(i => i.value === PictureModes.kindModes.game) ?? null
+            onSelected: item => PictureModes.setKind("game", item.value)
+
+            ColourModes {
+                id: gameModes
+            }
+        }
+
+        SelectRow {
+            visible: root.appColours
+            label: Tr.tr("Films and videos in fullscreen")
+            menuItems: videoModes.instances
+            active: videoModes.instances.find(i => i.value === PictureModes.kindModes.video) ?? null
+            onSelected: item => PictureModes.setKind("video", item.value)
+
+            ColourModes {
+                id: videoModes
+            }
+        }
+
+        SelectRow {
+            visible: root.appColours
+            label: Tr.tr("Photos in fullscreen")
+            menuItems: photoModes.instances
+            active: photoModes.instances.find(i => i.value === PictureModes.kindModes.photo) ?? null
+            onSelected: item => PictureModes.setKind("photo", item.value)
+
+            ColourModes {
+                id: photoModes
+            }
+        }
+
+        Repeater {
+            model: root.appColours ? PictureModes.apps : []
+
+            SelectRow {
+                id: appRow
+
+                required property var modelData
+
+                label: Tr.tr("%1 in fullscreen").arg(modelData.name)
+                menuItems: appModes.instances
+                active: appModes.instances.find(i => i.value === (PictureModes.appModes[modelData.cls] ?? "")) ?? null
+                onSelected: item => PictureModes.setApp(modelData.cls, item.value)
+
+                ColourModes {
+                    id: appModes
+
+                    none: ({
+                            game: Tr.tr("Like games"),
+                            video: Tr.tr("Like videos"),
+                            photo: Tr.tr("Like photos")
+                        })[appRow.modelData.kind] ?? Tr.tr("Like the desktop")
+                }
+            }
+        }
+
+        SliderRow {
+            readonly property real shadows: PictureModes.preview ? PictureModes.previewShadows : PictureModes.shadows
+
+            visible: PictureModes.supported && root.monitor?.colorManagementPreset !== "hdr"
+            icon: "movie"
+            label: Tr.tr("Shadow detail in films")
+            subtext: Tr.tr("Opens up dark scenes while a film or video fills the screen; black stays black. Shown on the whole screen while you set it")
+            valueLabel: shadows > 0 ? `${Math.round(shadows * 200)}%` : Tr.tr("Off")
+            value: shadows * 2
+            onMoved: v => PictureModes.setShadows(root.monitor.name, Math.round(v * 20) / 40)
         }
 
         ToggleRow {
@@ -998,6 +1075,21 @@ PageBase {
 
     // The monitors as boxes, to scale; drag one to move it. When dropped it snaps against the
     // nearest free side of another, so there are no gaps and no overlaps.
+    component ColourModes: Variants {
+        id: modes
+
+        property string none: Tr.tr("Like the desktop")
+
+        model: [["", none], ["vivid", Tr.tr("Vivid")], ["balanced", Tr.tr("Balanced")], ["natural", Tr.tr("Natural")]]
+
+        MenuItem {
+            required property var modelData
+
+            text: modelData[1]
+            value: modelData[0]
+        }
+    }
+
     component ArrangementView: ConnectedRect {
         id: arrangement
 
