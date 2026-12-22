@@ -68,6 +68,7 @@ ShellRoot {
             Notifs;
             Brightness;
             ScreenTone;
+            PadEdges;
             LiveStartFrame;
             Polkit;
         }

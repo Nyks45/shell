@@ -332,6 +332,50 @@ PageBase {
             onToggled: HyprSettings.setOption("input:touchpad:disable_while_typing", checked)
         }
 
+        SelectRow {
+            visible: root.hasTouchpad
+            label: Tr.tr("Slide along the left edge")
+            subtext: Tr.tr("One finger up or down at the very edge of the touchpad")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Volume")
+                    value: "volume"
+                },
+                MenuItem {
+                    text: Tr.tr("Brightness")
+                    value: "brightness"
+                },
+                MenuItem {
+                    text: Tr.tr("Nothing")
+                    value: "off"
+                }
+            ]
+            active: menuItems.find(i => i.value === PadEdges.left) ?? null
+            onSelected: item => Laptop.set("padEdgeLeft", item.value)
+        }
+
+        SelectRow {
+            visible: root.hasTouchpad
+            label: Tr.tr("Slide along the right edge")
+            subtext: Tr.tr("One finger up or down at the very edge of the touchpad")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("Volume")
+                    value: "volume"
+                },
+                MenuItem {
+                    text: Tr.tr("Brightness")
+                    value: "brightness"
+                },
+                MenuItem {
+                    text: Tr.tr("Nothing")
+                    value: "off"
+                }
+            ]
+            active: menuItems.find(i => i.value === PadEdges.right) ?? null
+            onSelected: item => Laptop.set("padEdgeRight", item.value)
+        }
+
         // Cursor
         SectionHeader {
             text: Tr.tr("Cursor")
