@@ -217,6 +217,34 @@ PageBase {
         }
 
         SectionHeader {
+            text: Tr.tr("Your own touchscreen gestures")
+        }
+
+        Repeater {
+            model: Gestures.touch
+
+            GestureRow {
+                screen: true
+            }
+        }
+
+        SectionHeader {
+            text: Tr.tr("Your own touchpad gestures")
+        }
+
+        InfoRow {
+            icon: "swipe"
+            label: Tr.tr("Four fingers sideways")
+            subtext: Tr.tr("Goes through the workspaces under your fingers")
+        }
+
+        Repeater {
+            model: Gestures.pad
+
+            GestureRow {}
+        }
+
+        SectionHeader {
             text: Tr.tr("Screen edge swipes")
         }
 
@@ -300,6 +328,77 @@ PageBase {
             id: appPicker
 
             hostFlickable: root.flickable
+        }
+    }
+
+    // What a gesture does: as usual, nothing, one of the actions, or an app
+    component GestureRow: SelectRow {
+        id: gestureRow
+
+        required property var modelData
+        property bool screen
+        readonly property string choice: Gestures.choice(screen ? `touch-${modelData.key}` : modelData.key)
+        readonly property string app: choice.startsWith("app:") ? choice.slice(4) : ""
+
+        function choose(value: string): void {
+            if (screen)
+                Gestures.setTouch(modelData.key, value);
+            else
+                Gestures.setPad(modelData.key, value);
+        }
+
+        enabled: !screen || root.hyprflowLoaded
+        opacity: enabled ? 1 : 0.38
+        segmentedAllowed: false
+        label: modelData.name
+        subtext: choice ? Tr.tr("Usually: %1").arg(modelData.usual) : ""
+        menuItems: gestureItems.instances
+        active: menuItems.find(i => i.value === (app ? "app" : choice)) ?? menuItems[0] ?? null
+        onSelected: item => {
+            if (item.value === "app")
+                appPicker.openPicker({
+                    header: Tr.tr("Open an app with this gesture"),
+                    includeRunning: false,
+                    allowCustom: false,
+                    onPicked: a => gestureRow.choose(`app:${String(a.id ?? "").replace(/\.desktop$/, "")}`)
+                });
+            else
+                choose(item.value);
+        }
+
+        Variants {
+            id: gestureItems
+
+            model: [
+                {
+                    value: "",
+                    text: gestureRow.modelData.usual,
+                    icon: "check_circle"
+                },
+                {
+                    value: "none",
+                    text: Tr.tr("Nothing"),
+                    icon: "block"
+                },
+                ...Gestures.actions.map(a => ({
+                            value: a.id,
+                            text: a.name,
+                            icon: a.icon
+                        })),
+                {
+                    value: "app",
+                    text: gestureRow.app ? (DesktopEntries.byId(gestureRow.app)?.name ?? gestureRow.app) : Tr.tr("Open an app…"),
+                    icon: "open_in_new"
+                }
+            ].filter((m, i) => i !== 1 || gestureRow.modelData.usual !== Tr.tr("Nothing"))
+
+            MenuItem {
+                required property var modelData
+
+                text: modelData.text
+                icon: modelData.icon
+                value: modelData.value
+            }
         }
     }
 

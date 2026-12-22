@@ -82,6 +82,7 @@ Scope {
         readonly property var notes: Notes.list
         readonly property bool call: CallMode.active
         readonly property var picture: PictureModes.shown
+        readonly property var gestures: Gestures.own
         readonly property bool phone: PhoneLock.near
         readonly property bool day: DayUse.loaded
         readonly property var dims: AppControls.dims
