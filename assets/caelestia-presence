@@ -4,13 +4,17 @@
     caelestia-presence probe   {"available": bool, "access": bool, "device": "/dev/hidrawN"}
     caelestia-presence watch   start the sensor and print one JSON line per change:
                                {"present": bool, "attention": bool, "distance": mm}
-                               until stdin closes or a signal arrives; then stop it
+                               until stdin closes or a signal arrives; then stop it.
+                               "off" on stdin lets the sensor rest, "on" starts it again
 
 The camera module has a HID sensor with two collections. The standard one (report
 0x01, the kernel's iio "prox" device) always reads 0. The vendor one works: feature
 report 0x11 switches it (bytes 3 and 4: 2/2 reporting, 0/6 the idle state it boots
 in), and input report 0x12 then carries presence (byte 5), attention (byte 8: the
 person faces the screen) and distance in mm (bytes 11-12, little endian).
+
+Open, the device keeps the whole webcam and the USB controller powered, and the
+processor out of its deepest sleep: hence "off", which closes it.
 
 /dev/hidrawN is root-only by default; 70-caelestia-presence.rules gives the seat's
 user access (uaccess).
@@ -108,9 +112,8 @@ def watch():
         set_mode(fd, START)
         last = None
         last_dist_out = 0.0
-        stdin_open = True
         while not stopping:
-            fds = [fd, sig_r] + ([sys.stdin] if stdin_open else [])
+            fds = [sig_r, sys.stdin] + ([fd] if fd is not None else [])
             try:
                 ready, _, _ = select.select(fds, [], [], None)
             except InterruptedError:
@@ -122,9 +125,20 @@ def watch():
                     pass
                 continue
             if sys.stdin in ready:
-                if not sys.stdin.buffer.read1(4096):
+                said = sys.stdin.buffer.read1(4096)
+                if not said:
                     break  # the shell went away
-            if fd not in ready:
+                word = said.split()[-1:]
+                if word == [b"off"] and fd is not None:
+                    set_mode(fd, STOP)
+                    os.close(fd)
+                    fd = None
+                elif word == [b"on"] and fd is None:
+                    fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+                    set_mode(fd, START)
+                    last = None
+                continue
+            if fd is None or fd not in ready:
                 continue
             try:
                 rep = os.read(fd, 64)
@@ -150,14 +164,15 @@ def watch():
             pass
         return 1
     finally:
-        try:
-            set_mode(fd, STOP)
-        except OSError:
-            pass
+        if fd is not None:
+            try:
+                set_mode(fd, STOP)
+            except OSError:
+                pass
+            os.close(fd)
         signal.set_wakeup_fd(prev_wakeup)
         os.close(sig_r)
         os.close(sig_w)
-        os.close(fd)
     return 0
 
 

@@ -111,6 +111,19 @@ Singleton {
     property bool attention
     property int distance: -1
     readonly property bool presenceRunning: presenceProc.running
+    // Nothing to find out: someone is typing or touching, or a video keeps the screen on (LaptopMonitor). The sensor is
+    // off then, and with it the webcam and the USB controller; whoever types counts as here and looking.
+    property bool presenceRest
+
+    onPresenceRestChanged: {
+        if (!presenceProc.running)
+            return;
+        presenceProc.write(presenceRest ? "off\n" : "on\n");
+        if (presenceRest) {
+            present = true;
+            attention = true;
+        }
+    }
     readonly property bool presenceWanted: presenceAccess && (presenceLock || presenceAwayOff || presenceWake || presenceDim || active)
     // Live status from caelestia-studio-effects
     property bool studioEffectsRunning: false
@@ -435,12 +448,21 @@ done
                     return;
                 }
                 root.presenceError = "";
+                if (root.presenceRest)
+                    return; // sent before it went off
                 root.present = r.present === true;
                 root.attention = r.attention === true;
                 root.distance = r.distance ?? -1;
             }
         }
-        onStarted: startedAt = Date.now()
+        onStarted: {
+            startedAt = Date.now();
+            if (root.presenceRest) {
+                write("off\n");
+                root.present = true;
+                root.attention = true;
+            }
+        }
         onExited: {
             if (!root.presenceWanted)
                 return;

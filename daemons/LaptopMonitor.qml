@@ -300,6 +300,42 @@ Scope {
     property bool here
     property bool facing
 
+    // The sensor works only from a few seconds without input on, and not while something keeps the screen on and plays
+    // (nothing dims or turns off then). It starts early enough to have its answer when the dimming is due.
+    readonly property int restDelay: Math.max(1, Math.min(5, Math.floor(Laptop.presenceDimDelay / 2)))
+    property real sensorSince
+
+    IdleMonitor {
+        id: restIdle
+
+        enabled: Laptop.presenceWanted
+        timeout: root.restDelay
+        respectInhibitors: false
+    }
+
+    IdleMonitor {
+        id: restFree
+
+        enabled: Laptop.presenceWanted
+        timeout: root.restDelay
+        respectInhibitors: true
+    }
+
+    Binding {
+        target: Laptop
+        property: "presenceRest"
+        value: !Laptop.active && !root.screenOff && !root.dimmed && (!restIdle.isIdle || (root.playing && !restFree.isIdle))
+    }
+
+    Connections {
+        function onPresenceRestChanged(): void {
+            if (!Laptop.presenceRest)
+                root.sensorSince = Date.now();
+        }
+
+        target: Laptop
+    }
+
     Connections {
         function onPresentChanged(): void {
             if (Laptop.present) {
@@ -315,6 +351,9 @@ Scope {
                 lookAwayDebounce.stop();
                 root.facing = true;
             } else {
+                // Just started: the seconds without input before it count too
+                const early = Date.now() - root.sensorSince < 2000 ? root.restDelay : 0;
+                lookAwayDebounce.interval = Math.max(1, Laptop.presenceDimDelay - early) * 1000;
                 lookAwayDebounce.restart();
             }
         }
@@ -332,7 +371,6 @@ Scope {
     Timer {
         id: lookAwayDebounce
 
-        interval: Math.max(1, Laptop.presenceDimDelay) * 1000
         onTriggered: root.facing = false
     }
 
