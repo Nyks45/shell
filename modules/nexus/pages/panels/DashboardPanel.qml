@@ -24,6 +24,8 @@ PageBase {
             keepAwake: Tr.tr("Keep awake"),
             recorder: Tr.tr("Screen recorder"),
             batterySaver: Tr.tr("Battery saver"),
+            nightLight: Tr.tr("Night light"),
+            reading: Tr.tr("Reading mode"),
             focus: Tr.tr("Focus timer")
         })
     // The pill's own toggles (utilities.pillQuickToggles; the full style's

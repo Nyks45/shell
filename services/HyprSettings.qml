@@ -31,7 +31,7 @@ Singleton {
     property var _pendingUndoFromDisk: null
 
     // Bumped when the generated Lua changes in a way old files need rewriting for
-    readonly property int generator: 5
+    readonly property int generator: 6
     readonly property string jsonPath: `${Paths.config}/hypr-settings.json`
     readonly property string luaPath: `${Paths.config}/hypr-settings.lua`
     readonly property string displayUndoPath: `${Paths.state}/display-undo.json`
@@ -304,14 +304,8 @@ Singleton {
         });
     }
 
-    // Night light's own schedule file (hyprsunset reads it). Kept here, not in
-    // the Display page, so "sunset to sunrise" follows the sun all year: each
-    // weather update recomputes it, and it is only rewritten (and hyprsunset
-    // restarted, which flashes the colours) when the times really changed.
-    readonly property string sunsetConfPath: `${Quickshell.env("XDG_CONFIG_HOME") || `${Quickshell.env("HOME")}/.config`}/hypr/hyprsunset.conf`
-
-    // "HH:MM" in this computer's local timezone (what hyprsunset compares its clock
-    // against). Uses the UTC timestamp from Open-Meteo's utc_offset_seconds when
+    // "HH:MM" in this computer's local timezone (what the night light in
+    // ScreenTone compares its clock against). Uses the UTC timestamp from Open-Meteo's utc_offset_seconds when
     // available so a different weather timezone still converts to local clock time;
     // falls back to extracting HH:MM from the raw string otherwise.
     function sunTime(raw: var, fallback: string, utcMs = NaN): string {
@@ -322,31 +316,6 @@ Singleton {
         }
         const m = String(raw ?? "").trim().match(/(\d{1,2}:\d{2})(?::\d{2})?$/);
         return m ? m[1].padStart(5, "0") : fallback;
-    }
-
-    function sunsetConfText(n: var): string {
-        const temp = n.temperature ?? 4000;
-        const sched = n.schedule ?? (n.always ? "always" : "custom");
-        let body;
-        if (sched === "always" || n.always) {
-            body = `profile {\n    time = 0:00\n    temperature = ${temp}\n}\n`;
-        } else {
-            const from = sched === "sun" ? sunTime(Weather.cc?.sunset, "20:00", Weather.cc?.sunsetUtcMs) : (n.from ?? "20:00");
-            const to = sched === "sun" ? sunTime(Weather.cc?.sunrise, "07:00", Weather.cc?.sunriseUtcMs) : (n.to ?? "07:00");
-            body = `profile {\n    time = ${to}\n    identity = true\n}\n\nprofile {\n    time = ${from}\n    temperature = ${temp}\n}\n`;
-        }
-        return `# Written by Caelestia's settings app (Display > Night light).\n\n${body}`;
-    }
-
-    // N: the night light settings to apply. restart: (re)start or stop
-    // hyprsunset even when the file stays the same (the person changed it)
-    function applyNightLight(n: var, restart: bool): void {
-        const text = sunsetConfText(n);
-        const changed = text !== sunsetFile.text();
-        if (changed)
-            sunsetFile.setText(text);
-        if (restart || (changed && n.enabled))
-            Quickshell.execDetached(["sh", "-c", n.enabled ? "pkill -x hyprsunset; sleep 0.3; exec hyprsunset" : "pkill -x hyprsunset"]);
     }
 
     function setAutostart(on: bool): void {
@@ -489,7 +458,6 @@ Singleton {
         // The built-in screen's rule, by the output it's saved under
         const builtIn = Object.keys(s.monitors ?? {}).find(name => /^(eDP|LVDS|DSI)/.test(name));
         const builtInOutput = builtIn ? luaValue(monitorRule(builtIn, s.monitors[builtIn]).output, "") : "nil";
-        const night = s.nightLight ?? {};
         const altTab = s.altTab ?? {};
         const altTabScope = altTab.scope ?? "all";
         const nextOpts = altTabScope === "tiled" ? "{ tiled = true }" : altTabScope === "floating" ? "{ floating = true }" : "{}";
@@ -606,6 +574,8 @@ end
 function S.apply()
     local config = known(${luaValue(nest(s.config), "    ")})
     if next(config) then hl.config(config) end
+    -- The shell fades the picture's light and tint itself (ScreenTone)
+    hl.config({ render = { ctm_animation = 0 } })
 
     -- Per mode: desktop mode (hyprflow) or the scrolling layout
     local hf = hl.plugin and hl.plugin.hyprflow
@@ -688,11 +658,6 @@ function S.apply()
     -- Alt + Tab window switcher (override hyprflow's overview switcher when set to Quick cycle)
     ${altTabLua}
 
-    -- Night light (hyprsunset, scheduled in ~/.config/hypr/hyprsunset.conf)
-    if ${night.enabled ? "true" : "false"} then
-        hl.on("hyprland.start", function() hl.exec_cmd("hyprsunset") end)
-    end
-
     -- Apps in ~/.config/autostart (the settings app's Startup apps; deferred until boot unlock if CAELESTIA_BOOT_LOCK=1)
     if ${s.autostart === false ? "false" : "true"} and os.getenv("CAELESTIA_BOOT_LOCK") ~= "1" then
         hl.on("hyprland.start", function()
@@ -738,26 +703,6 @@ return S
 
         interval: 400
         onTriggered: Hypr.extras.message("reload")
-    }
-
-    // A "sunset to sunrise" night light follows each weather update (hourly)
-    Connections {
-        function onCcChanged(): void {
-            const n = root.saved.nightLight ?? {};
-            if (Weather.cc && n.enabled && n.schedule === "sun")
-                root.applyNightLight(n, false);
-        }
-
-        target: Weather
-    }
-
-    FileView {
-        id: sunsetFile
-
-        path: root.sunsetConfPath
-        printErrors: false
-        // Read at once: compared before writing (a login must not restart it)
-        blockLoading: true
     }
 
     FileView {

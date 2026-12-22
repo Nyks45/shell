@@ -59,7 +59,6 @@ PageBase {
 
     readonly property var night: HyprSettings.saved.nightLight ?? {}
     readonly property string nightSchedule: night.schedule ?? (night.always ? "always" : "custom")
-    property bool sunsetInstalled
     // A laptop-style backlight (brightnessctl); external monitors go over DDC
     property bool hasBacklight
     readonly property bool internal: isInternal(monitor)
@@ -217,12 +216,7 @@ PageBase {
         const nextChanges = Object.assign({}, changes);
         if ("schedule" in nextChanges)
             nextChanges.always = nextChanges.schedule === "always";
-        const n = Object.assign({}, night, nextChanges);
-        HyprSettings.setNightLight(nextChanges);
-        // Its schedule file, and (re)start or stop it now; at login
-        // hypr-settings.lua starts it, and HyprSettings keeps "sunset to
-        // sunrise" following the sun from then on
-        HyprSettings.applyNightLight(n, true);
+        HyprSettings.setNightLight(nextChanges); // ScreenTone follows
     }
 
     title: Tr.tr("Display")
@@ -241,15 +235,10 @@ PageBase {
             nightDebounce.stop();
             const t = pendingTemp;
             pendingTemp = -1;
-            if (t >= 0) {
-                const n = Object.assign({}, night, {
-                    temperature: t
-                });
+            if (t >= 0)
                 HyprSettings.setNightLight({
                     temperature: t
                 });
-                HyprSettings.applyNightLight(n, n.enabled ?? false);
-            }
         }
     }
 
@@ -459,20 +448,40 @@ PageBase {
             })
         }
 
-        RowButton {
-            readonly property string what: Tr.tr("Install night light")
-            readonly property bool busy: Admin.jobs.some(j => j.what === what)
+        ToggleRow {
+            visible: root.internal && root.hasBacklight && root.monitor?.colorManagementPreset !== "hdr"
+            text: Tr.tr("Flicker-free dimming")
+            subtext: Tr.tr("At low brightness the picture gets darker instead of the panel, which would flicker there. Best together with 10-bit. Screenshots aren't darker")
+            checked: ScreenTone.flickerFree
+            onToggled: Laptop.set("flickerFree", checked)
+        }
 
-            visible: !root.sunsetInstalled
-            icon: "download"
-            text: what
-            subtext: busy ? Tr.tr("Installing…") : Tr.tr("Needs hyprsunset (asks for your password)")
-            disabled: busy
-            onClicked: Admin.run("install", ["hyprsunset"], what, () => whichSunset.running = true)
+        SliderRow {
+            visible: root.internal && root.hasBacklight && ScreenTone.flickerFree
+            icon: "flare"
+            label: Tr.tr("Keep the panel at least at")
+            subtext: Tr.tr("Higher if you still notice flicker, lower for finer dark shades")
+            valueLabel: `${Math.round(ScreenTone.flickerFloor * 100)}%`
+            value: (ScreenTone.flickerFloor - 0.1) / 0.5
+            onMoved: v => Laptop.set("flickerFloor", Math.round((0.1 + v * 0.5) * 20) / 20)
         }
 
         ToggleRow {
-            visible: root.sunsetInstalled
+            visible: root.internal && Laptop.hasColourSensor
+            text: Tr.tr("White follows the room's light")
+            subtext: checked && ScreenTone.roomTemp > 0 ? Tr.tr("White looks like paper would here (the room's light is about %1 K)").arg(Math.round(ScreenTone.roomTemp / 100) * 100) : Tr.tr("A little warmer in warm light, cooler in daylight, like paper would look")
+            checked: ScreenTone.roomWhite
+            onToggled: Laptop.set("roomWhite", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Reading mode")
+            subtext: Tr.tr("Softer white and calmer colours for long texts. Also in the quick settings")
+            checked: ScreenTone.reading
+            onToggled: ScreenTone.setReading(checked)
+        }
+
+        ToggleRow {
             text: Tr.tr("Night light")
             subtext: Tr.tr("Warmer colours in the evening, easier on the eyes")
             checked: root.night.enabled ?? false
@@ -484,7 +493,6 @@ PageBase {
         SliderRow {
             readonly property int effectiveTemp: root.pendingTemp >= 0 ? root.pendingTemp : (root.night.temperature ?? 4000)
 
-            visible: root.sunsetInstalled
             enabled: root.night.enabled ?? false
             icon: "thermostat"
             label: Tr.tr("Strength")
@@ -499,7 +507,6 @@ PageBase {
         }
 
         SelectRow {
-            visible: root.sunsetInstalled
             label: Tr.tr("Schedule")
             subtext: root.nightSchedule === "sun" ? Tr.tr("Sunset (%1) to sunrise (%2)").arg(root.sunTime(Weather.cc?.sunset, "20:00", Weather.cc?.sunsetUtcMs)).arg(root.sunTime(Weather.cc?.sunrise, "07:00", Weather.cc?.sunriseUtcMs)) : root.nightSchedule === "always" ? Tr.tr("Active all day") : Tr.tr("Turn on and off at chosen hours")
             menuItems: [
@@ -523,7 +530,7 @@ PageBase {
         }
 
         SelectRow {
-            visible: root.sunsetInstalled && root.nightSchedule === "custom"
+            visible: root.nightSchedule === "custom"
             label: Tr.tr("Turns on at")
             segmentedAllowed: false
             menuItems: fromItems.instances
@@ -548,7 +555,7 @@ PageBase {
         }
 
         SelectRow {
-            visible: root.sunsetInstalled && root.nightSchedule === "custom"
+            visible: root.nightSchedule === "custom"
             label: Tr.tr("Turns off at")
             segmentedAllowed: false
             menuItems: toItems.instances
@@ -570,6 +577,37 @@ PageBase {
                     value: modelData
                 }
             }
+        }
+
+        SelectRow {
+            visible: root.nightSchedule !== "always"
+            enabled: root.night.enabled ?? false
+            opacity: enabled ? 1 : 0.6
+            label: Tr.tr("Comes on slowly")
+            subtext: Tr.tr("So slowly that it isn't seen changing; in the morning it goes the same way")
+            menuItems: [
+                MenuItem {
+                    text: Tr.tr("At once")
+                    value: 0
+                },
+                MenuItem {
+                    text: Tr.tr("30 min")
+                    value: 30
+                },
+                MenuItem {
+                    text: Tr.tr("1 hour")
+                    value: 60
+                },
+                MenuItem {
+                    text: Tr.tr("2 hours")
+                    value: 120
+                }
+            ]
+            active: menuItems.find(i => i.value === ScreenTone.nightFade) ?? null
+            fallbackText: Tr.tr("%1 min").arg(ScreenTone.nightFade)
+            onSelected: item => root.setNight({
+                    fade: item.value
+                })
         }
 
         // No way to set this screen's brightness: say why
@@ -950,14 +988,6 @@ PageBase {
                         root.pendingSdr = -1;
                 }
             }
-        }
-
-        Process {
-            id: whichSunset
-
-            running: true
-            command: ["sh", "-c", "command -v hyprsunset"]
-            onExited: code => root.sunsetInstalled = code === 0
         }
 
         ConfirmDialog {

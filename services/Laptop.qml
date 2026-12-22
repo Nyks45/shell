@@ -143,6 +143,8 @@ Singleton {
     // The light sensor on its own while automatic brightness needs it (the
     // page's readings cover it while the page is open)
     property string alsPath
+    // The light sensor also tells the light's colour (ScreenTone's room white)
+    property bool hasColourSensor
     property real alsScale: 1
 
     function setKbd(level: int): void {
@@ -482,11 +484,12 @@ done
     property bool alsWanted: true
 
     Process {
-        running: (root.autoBrightness || root.active) && root.alsPath === ""
-        command: ["sh", "-c", "for i in /sys/bus/iio/devices/iio:device*; do [ \"$(cat $i/name 2>/dev/null)\" = als ] && [ -r $i/in_illuminance_raw ] && echo $i $(cat $i/in_illuminance_scale 2>/dev/null || echo 1) && break; done"]
+        running: (root.autoBrightness || root.active || (root.saved.roomWhite ?? false)) && root.alsPath === ""
+        command: ["sh", "-c", "for i in /sys/bus/iio/devices/iio:device*; do [ \"$(cat $i/name 2>/dev/null)\" = als ] && [ -r $i/in_illuminance_raw ] && echo $i $(cat $i/in_illuminance_scale 2>/dev/null || echo 1) $([ -r $i/in_colortemp_raw ] && echo colour) && break; done"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const [path, scale] = text.trim().split(" ");
+                const [path, scale, colour] = text.trim().split(" ");
+                root.hasColourSensor = colour === "colour";
                 root.alsPath = path ?? "";
                 root.alsScale = Number(scale) || 1;
             }

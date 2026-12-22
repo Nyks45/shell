@@ -202,8 +202,11 @@ Singleton {
                         value = monitor.backlightMax > 0 ? cur / monitor.backlightMax : NaN;
                     }
                     monitor.available = Number.isFinite(value) && value >= 0 && value <= 1;
-                    if (monitor.available)
+                    if (monitor.available) {
                         monitor.brightness = value;
+                        if (monitor.softDim)
+                            softStart.restart();
+                    }
                 }
             }
         }
@@ -232,7 +235,9 @@ Singleton {
                 return false;
             value = Math.max(0, Math.min(1, value));
             const rounded = Math.round(value * 100);
-            if (Math.round(brightness * 100) === rounded)
+            // (dimming the picture has finer steps than the panel's own)
+            const steps = softDim && value < ScreenTone.flickerFloor ? 1000 : 100;
+            if (Math.round(brightness * steps) === Math.round(value * steps))
                 return false;
 
             if (isDdc && timer.running) {
@@ -246,12 +251,59 @@ Singleton {
                 Quickshell.execDetached(["asdbctl", "set", rounded]);
             else if (isDdc)
                 Quickshell.execDetached(["ddcutil", "-b", busNum, "setvcp", "10", rounded]);
-            else if (!backlightDevice || backlightMax <= 0 || !SessionManager.setBrightness("backlight", backlightDevice, Math.round(value * backlightMax)))
-                Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${rounded}%`]);
+            else
+                applyLight();
 
             if (isDdc)
                 timer.restart();
             return true;
+        }
+
+        // The panel's own light. With flicker-free dimming (ScreenTone) it stays at that floor and the
+        // picture gets darker instead; what the panel should be left at then goes to its helper.
+        readonly property bool softDim: ScreenTone.dimming && hasBacklight && modelData.name === ScreenTone.internalName && backlightDevice !== "" && backlightMax > 0
+
+        function applyLight(): void {
+            const soft = softDim && brightness < ScreenTone.flickerFloor;
+            if (softDim)
+                ScreenTone.leave(backlightDevice, Math.round(brightness * backlightMax));
+            ScreenTone.brightnessChanged();
+            const light = soft ? ScreenTone.flickerFloor : brightness;
+            if (!backlightDevice || backlightMax <= 0)
+                Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${Math.round(light * 100)}%`]);
+            else if (Math.round(light * backlightMax) !== panelRaw || !soft) {
+                panelRaw = soft ? Math.round(light * backlightMax) : -1;
+                // (a test shell must not touch the real panel)
+                if (Quickshell.env("CAELESTIA_TEST_SHELL") || !SessionManager.setBrightness("backlight", backlightDevice, Math.round(light * backlightMax)))
+                    Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${Math.round(light * 100)}%`]);
+            }
+        }
+
+        property int panelRaw: -1
+
+        // Coming on, the picture is dark before the panel gets brighter; going, the panel first
+        onSoftDimChanged: {
+            panelRaw = -1;
+            if (!available)
+                return;
+            if (softDim)
+                softStart.restart();
+            else
+                applyLight();
+        }
+
+        readonly property Timer softStart: Timer {
+            interval: 60
+            onTriggered: monitor.applyLight()
+        }
+
+        readonly property Connections toneFloor: Connections {
+            function onFlickerFloorChanged(): void {
+                if (monitor.softDim)
+                    monitor.applyLight();
+            }
+
+            target: ScreenTone
         }
 
         function initBrightness(): void {

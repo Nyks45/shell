@@ -92,6 +92,8 @@ class UtilitiesConfig : public settings::ObjectNode {
             LIST_ENTRY(recorder, true),
             LIST_ENTRY(batterySaver, true),
             LIST_ENTRY(focus, true),
+            LIST_ENTRY(nightLight, true),
+            LIST_ENTRY(reading, true),
         }))
 };
 

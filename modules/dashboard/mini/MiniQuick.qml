@@ -33,7 +33,7 @@ Item {
     }
     readonly property Brightness.Monitor brightnessMonitor: Brightness.getMonitorForScreen((QsWindow.window as QsWindow)?.screen)
     readonly property var notifs: Notifs.notClosed
-    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder", "batterySaver", "focus"]
+    readonly property list<string> knownRoundIds: ["desktop", "mic", "dnd", "gameMode", "vpn", "wallpaperPlaying", "keepAwake", "recorder", "batterySaver", "focus", "nightLight", "reading"]
     // The pill's own toggles (Config.utilities.pillQuickToggles, not the full
     // style's quickToggles): known ids once each, missing ones shown at the end
     readonly property list<string> enabledRoundIds: {
@@ -287,6 +287,10 @@ Item {
                                             return "battery_saver";
                                         case "focus":
                                             return "timer";
+                                        case "nightLight":
+                                            return "nightlight";
+                                        case "reading":
+                                            return "menu_book";
                                         default:
                                             return "toggle_on";
                                         }
@@ -313,6 +317,10 @@ Item {
                                             return Tr.tr("Saver");
                                         case "focus":
                                             return FocusTimer.running ? Tr.tr("%1 min").arg(FocusTimer.left) : Tr.tr("Focus");
+                                        case "nightLight":
+                                            return Tr.tr("Night");
+                                        case "reading":
+                                            return Tr.tr("Reading");
                                         default:
                                             return modelData;
                                         }
@@ -339,6 +347,10 @@ Item {
                                             return BatterySaver.active;
                                         case "focus":
                                             return FocusTimer.running;
+                                        case "nightLight":
+                                            return ScreenTone.nightOn;
+                                        case "reading":
+                                            return ScreenTone.reading;
                                         default:
                                             return false;
                                         }
@@ -379,6 +391,14 @@ Item {
                                         case "focus":
                                             FocusTimer.toggle();
                                             break;
+                                        case "nightLight":
+                                            ScreenTone.setNight({
+                                                enabled: !ScreenTone.nightOn
+                                            });
+                                            break;
+                                        case "reading":
+                                            ScreenTone.setReading(!ScreenTone.reading);
+                                            break;
                                         }
                                     }
                                     onAltToggled: {
@@ -388,6 +408,8 @@ Item {
                                             root.openSettings("power");
                                         else if (modelData === "focus")
                                             root.openSettings("notifications");
+                                        else if (modelData === "nightLight" || modelData === "reading")
+                                            root.openSettings("display");
                                     }
                                 }
                             }

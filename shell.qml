@@ -67,6 +67,7 @@ ShellRoot {
         onTriggered: {
             Notifs;
             Brightness;
+            ScreenTone;
             LiveStartFrame;
             Polkit;
         }

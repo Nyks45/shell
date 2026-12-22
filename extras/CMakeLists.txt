@@ -38,6 +38,24 @@ target_include_directories(caelestia-boot-splash PRIVATE "${SPLASH_GEN}")
 target_link_libraries(caelestia-boot-splash PRIVATE PkgConfig::WAYLAND_CLIENT m)
 install(TARGETS caelestia-boot-splash DESTINATION "${INSTALL_LIBDIR}")
 
+# The picture's light and tint in the display hardware (night light, flicker-free dimming,
+# reading mode; see tone/main.c)
+set(TONE_GEN "${CMAKE_CURRENT_BINARY_DIR}/tone")
+file(MAKE_DIRECTORY "${TONE_GEN}")
+set(TONE_XML "${CMAKE_CURRENT_SOURCE_DIR}/tone/hyprland-ctm-control-v1.xml")
+add_custom_command(
+    OUTPUT "${TONE_GEN}/hyprland-ctm-control-v1-client-protocol.h" "${TONE_GEN}/hyprland-ctm-control-v1-protocol.c"
+    COMMAND "${WAYLAND_SCANNER}" client-header "${TONE_XML}" "${TONE_GEN}/hyprland-ctm-control-v1-client-protocol.h"
+    COMMAND "${WAYLAND_SCANNER}" private-code "${TONE_XML}" "${TONE_GEN}/hyprland-ctm-control-v1-protocol.c"
+    DEPENDS "${TONE_XML}"
+    VERBATIM
+)
+add_executable(caelestia-tone tone/main.c "${TONE_GEN}/hyprland-ctm-control-v1-client-protocol.h" "${TONE_GEN}/hyprland-ctm-control-v1-protocol.c")
+set_target_properties(caelestia-tone PROPERTIES C_STANDARD 11 COMPILE_OPTIONS "-O2")
+target_include_directories(caelestia-tone PRIVATE "${TONE_GEN}")
+target_link_libraries(caelestia-tone PRIVATE PkgConfig::WAYLAND_CLIENT m)
+install(TARGETS caelestia-tone DESTINATION "${INSTALL_LIBDIR}")
+
 # Fast native boot launcher & deferred Plymouth DRM handoff helper
 pkg_check_modules(LIBPNG REQUIRED IMPORTED_TARGET libpng)
 
