@@ -200,12 +200,17 @@ Singleton {
                         const max = parseInt(parts[2]);
                         monitor.backlightMax = Number.isFinite(max) && max > 0 ? max : 0;
                         value = monitor.backlightMax > 0 ? cur / monitor.backlightMax : NaN;
+                        // (the shell started again while in HDR)
+                        if (monitor.hdr)
+                            value = Math.min(1, (Hypr.monitorFor(monitor.modelData)?.lastIpcObject?.sdrMaxLuminance ?? 80) / HyprSettings.sdrScale(monitor.modelData.name) / monitor.panelNits);
                     }
                     monitor.available = Number.isFinite(value) && value >= 0 && value <= 1;
                     if (monitor.available) {
                         monitor.brightness = value;
                         if (monitor.softDim)
                             softStart.restart();
+                        else
+                            monitor.setWhite();
                     }
                 }
             }
@@ -236,7 +241,7 @@ Singleton {
             value = Math.max(0, Math.min(1, value));
             const rounded = Math.round(value * 100);
             // (dimming the picture has finer steps than the panel's own)
-            const steps = softDim && value < ScreenTone.flickerFloor ? 1000 : 100;
+            const steps = hdr || (softDim && value < ScreenTone.flickerFloor) ? 1000 : 100;
             if (Math.round(brightness * steps) === Math.round(value * steps))
                 return false;
 
@@ -263,16 +268,39 @@ Singleton {
         // picture gets darker instead; what the panel should be left at then goes to its helper.
         readonly property bool softDim: ScreenTone.dimming && hasBacklight && modelData.name === ScreenTone.internalName && backlightDevice !== "" && backlightMax > 0
 
+        // In HDR the picture says how many nits it means and the panel stays fully up: the brightness is
+        // how bright normal content's white is, the same nits as without HDR. Not from the moment it's
+        // turned off (the panel must be down before the picture is a normal one again).
+        readonly property bool hdr: hasBacklight && HyprSettings.hdrSupported && (HyprSettings.saved.monitors?.[modelData.name]?.hdr ?? false) && HyprSettings.inHdr(modelData.name)
+        // The backlight's steps are nits on such a panel
+        readonly property real panelNits: backlightMax >= 200 && backlightMax <= 2000 ? backlightMax : 400
+
+        function setWhite(): void {
+            if (hasBacklight && available && HyprSettings.hdrSupported && HyprSettings.saved.monitors?.[modelData.name]?.hdr)
+                HyprSettings.setSdrWhite(modelData.name, Math.max(2, Math.round(brightness * panelNits)));
+        }
+
+        onHdrChanged: {
+            panelRaw = -1;
+            if (available)
+                applyLight();
+        }
+
+        // (before the switch, so it starts with the right one)
+        readonly property bool hdrWanted: HyprSettings.saved.monitors?.[modelData.name]?.hdr ?? false
+        onHdrWantedChanged: setWhite()
+
         function applyLight(): void {
-            const soft = softDim && brightness < ScreenTone.flickerFloor;
+            setWhite();
+            const soft = !hdr && softDim && brightness < ScreenTone.flickerFloor;
             if (softDim)
                 ScreenTone.leave(backlightDevice, Math.round(brightness * backlightMax));
             ScreenTone.brightnessChanged();
-            const light = soft ? ScreenTone.flickerFloor : brightness;
+            const light = hdr ? 1 : soft ? ScreenTone.flickerFloor : brightness;
             if (!backlightDevice || backlightMax <= 0)
                 Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${Math.round(light * 100)}%`]);
-            else if (Math.round(light * backlightMax) !== panelRaw || !soft) {
-                panelRaw = soft ? Math.round(light * backlightMax) : -1;
+            else if (Math.round(light * backlightMax) !== panelRaw || !(soft || hdr)) {
+                panelRaw = soft || hdr ? Math.round(light * backlightMax) : -1;
                 // (a test shell must not touch the real panel)
                 if (Quickshell.env("CAELESTIA_TEST_SHELL") || !SessionManager.setBrightness("backlight", backlightDevice, Math.round(light * backlightMax)))
                     Quickshell.execDetached(["brightnessctl", "--class=backlight", "s", `${Math.round(light * 100)}%`]);

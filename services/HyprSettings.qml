@@ -57,7 +57,7 @@ Singleton {
         // Scrolling layout (hyprscroller)
         "plugin:hyprscrolling:column_width", "plugin:hyprscrolling:new_window_placement", "plugin:hyprscrolling:stack_after_columns", "plugin:hyprscrolling:focus_fit_method", "plugin:hyprscrolling:center_active_column", "plugin:hyprscrolling:follow_hover", "plugin:hyprscrolling:hover_delay_ms", "plugin:hyprscrolling:peek_width", "plugin:hyprscrolling:stretch_to_fill", "plugin:hyprscrolling:fullscreen_on_one_column", "plugin:hyprscrolling:column_scroll", "plugin:hyprscrolling:focus_wrap", "plugin:hyprscrolling:explicit_column_widths", "plugin:hyprscrolling:column_widths", "plugin:hyprscrolling:overview_zoom", "plugin:hyprscrolling:overview_titles", "plugin:hyprscrolling:overview_animate", "plugin:hyprscrolling:fullscreen_screen_sized",
         // Gaming, accessibility
-        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader", "render:panel_color",
+        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader", "render:panel_color", "render:shadow_detail", "render:sdr_white",
         // Privacy
         "ecosystem:enforce_permissions"]
 
@@ -75,6 +75,48 @@ Singleton {
         update({
             config
         });
+    }
+
+    // An option only for now: not saved, gone with the next config reload
+    function setLive(name: string, val: var): void {
+        Hypr.extras.message(`eval hl.config(${luaValue(nest({
+            [name]: val
+        }), "").replace(/\n\s*/g, " ")})`);
+    }
+
+    // --- HDR -------------------------------------------------------------------
+    // The running Hyprland can leave HDR again and set how bright normal content is in it (the shell's
+    // own build; there after the login that follows its update)
+    readonly property bool hdrSupported: values["render:sdr_white"] !== undefined
+    // Output -> nits of normal content's white in HDR (the built-in screen's from its brightness)
+    property var sdrWhites: ({})
+
+    // In HDR right now, not only set to be
+    function inHdr(name: string): bool {
+        return Hypr.monitors?.values.find(m => m.name === name)?.lastIpcObject?.colorManagementPreset === "hdr";
+    }
+
+    // How much brighter or darker than that normal content should be (the slider on the Display page)
+    function sdrScale(name: string): real {
+        return Math.max(0.5, Math.min(2, saved.monitors?.[name]?.sdrbrightness || 1));
+    }
+
+    function sdrWhite(s: var): string {
+        return Object.entries(s.monitors ?? {}).filter(([, m]) => m.hdr).map(([name, m]) => `${name} ${Math.round(Math.max(2, Math.min(1000, (sdrWhites[name] ?? 203) * Math.max(0.5, Math.min(2, m.sdrbrightness || 1)))))}`).join(";");
+    }
+
+    function setSdrWhite(name: string, nits: real): void {
+        if (sdrWhites[name] === nits)
+            return;
+        sdrWhites = Object.assign({}, sdrWhites, {
+            [name]: nits
+        });
+        sendSdrWhite();
+    }
+
+    function sendSdrWhite(): void {
+        if (hdrSupported && sdrWhite(saved))
+            setLive("render:sdr_white", sdrWhite(saved));
     }
 
     // Back to what the config files say for an option
@@ -416,8 +458,12 @@ Singleton {
         if (m.hdr) {
             rule.cm = "hdr";
             rule.bitdepth = 10;
-            if (m.sdrbrightness && m.sdrbrightness !== 1)
-                rule.sdrbrightness = m.sdrbrightness;
+            // (said, or what the SDR rule set stays)
+            rule.supports_hdr = 0;
+            // Normal content's black: Hyprland's own 0.2 nits is a visible grey on an OLED. Its white:
+            // render:sdr_white. sdrbrightness multiplies the encoded signal, a small step is a huge one
+            rule.sdr_min_luminance = 0.005;
+            rule.sdrbrightness = 1;
         } else {
             // HDR off: tell Hyprland the monitor has none. For an HDR-capable monitor it
             // otherwise "clears" the HDR metadata on its first frame (an all-zero block
@@ -455,6 +501,12 @@ Singleton {
 
     function toLua(s: var): string {
         const monitors = Object.entries(s.monitors ?? {}).map(([name, m]) => monitorRule(name, m));
+        // In HDR a screen's colours are converted already: its colour mode waits until it's off again
+        const options = Object.assign({}, s.config ?? {}, {
+            "render:sdr_white": sdrWhite(s)
+        });
+        if (options["render:panel_color"])
+            options["render:panel_color"] = options["render:panel_color"].split(";").filter(p => !s.monitors?.[p.trim().split(" ")[0]]?.hdr).join(";");
         // The built-in screen's rule, by the output it's saved under
         const builtIn = Object.keys(s.monitors ?? {}).find(name => /^(eDP|LVDS|DSI)/.test(name));
         const builtInOutput = builtIn ? luaValue(monitorRule(builtIn, s.monitors[builtIn]).output, "") : "nil";
@@ -566,13 +618,15 @@ local function known(config)
     end
     if config.plugin and next(config.plugin) == nil then config.plugin = nil end
     -- (in the shell's own Hyprland build only)
-    if config.render and config.render.panel_color and hl.get_config("render:panel_color") == nil then config.render.panel_color = nil end
+    for _, k in ipairs({ "panel_color", "shadow_detail", "sdr_white" }) do
+        if config.render and config.render[k] and hl.get_config("render:" .. k) == nil then config.render[k] = nil end
+    end
     if config.render and next(config.render) == nil then config.render = nil end
     return config
 end
 
 function S.apply()
-    local config = known(${luaValue(nest(s.config), "    ")})
+    local config = known(${luaValue(nest(options), "    ")})
     if next(config) then hl.config(config) end
     -- The shell fades the picture's light and tint itself (ScreenTone)
     hl.config({ render = { ctm_animation = 0 } })
@@ -691,8 +745,11 @@ return S
 
     Connections {
         function onRawEvent(event: var): void {
-            if (event.name === "configreloaded")
+            if (event.name === "configreloaded") {
                 root.refresh();
+                Hyprland.refreshMonitors();
+                root.sendSdrWhite();
+            }
         }
 
         target: Hyprland

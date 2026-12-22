@@ -109,7 +109,7 @@ PageBase {
             disabled: !!m.disabled,
             mirror: HyprSettings.mirrorSource(m, monitors),
             icc: HyprSettings.saved.monitors?.[m.name]?.icc ?? "",
-            sdrbrightness: m.sdrBrightness ?? 1,
+            sdrbrightness: HyprSettings.sdrScale(m.name),
             tenBit: HyprSettings.saved.monitors?.[m.name]?.tenBit
         };
     }
@@ -791,24 +791,23 @@ PageBase {
             id: hdrRow
 
             text: Tr.tr("HDR")
-            subtext: Tr.tr("Brighter highlights and wider colours on HDR screens (experimental)")
+            readonly property bool usable: HyprSettings.hdrSupported || root.monitor?.colorManagementPreset === "hdr"
+            subtext: usable ? Tr.tr("Brighter highlights and wider colours in HDR films and games. Everything else shows its own colours, less vivid than usual") : Tr.tr("Can be changed after the next login (it needs the updated Hyprland)")
+            enabled: usable
+            opacity: enabled ? 1 : 0.6
             checked: root.monitor?.colorManagementPreset === "hdr"
-            onToggled: {
-                if (checked && PanelColours.mode(root.monitor.name) !== "vivid")
-                    PanelColours.setMode(root.monitor.name, "vivid");
-                root.change({
-                    hdr: checked
-                });
-            }
+            onToggled: root.change({
+                hdr: checked
+            })
         }
 
         SliderRow {
             visible: root.monitor?.colorManagementPreset === "hdr"
             icon: "brightness_high"
             label: Tr.tr("Brightness of normal content in HDR")
-            valueLabel: `${Math.round((root.pendingSdr >= 0 ? root.pendingSdr : (root.monitor?.sdrBrightness ?? 1)) * 100)}%`
+            valueLabel: `${Math.round((root.pendingSdr >= 0 ? root.pendingSdr : HyprSettings.sdrScale(root.monitor?.name ?? "")) * 100)}%`
             // 50% .. 200%
-            value: ((root.pendingSdr >= 0 ? root.pendingSdr : (root.monitor?.sdrBrightness ?? 1)) - 0.5) / 1.5
+            value: ((root.pendingSdr >= 0 ? root.pendingSdr : HyprSettings.sdrScale(root.monitor?.name ?? "")) - 0.5) / 1.5
             onMoved: v => {
                 root.pendingSdr = Math.round((0.5 + v * 1.5) * 20) / 20;
                 sdrDebounce.restart();

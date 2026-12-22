@@ -27,7 +27,9 @@ Singleton {
     // enough steps need 10 bits a colour, so by default it goes with those.
     readonly property var internalName: Quickshell.screens.find(s => /^(eDP|LVDS|DSI)(-|$)/i.test(s.name))?.name ?? ""
     readonly property var internalRule: HyprSettings.saved.monitors?.[internalName] ?? {}
-    readonly property bool flickerFree: internalName !== "" && !(internalRule.hdr ?? false) && (Laptop.saved.flickerFree ?? (internalRule.tenBit ?? false))
+    // (as it is, not as set: the switch takes a moment)
+    readonly property bool internalHdr: HyprSettings.inHdr(internalName)
+    readonly property bool flickerFree: internalName !== "" && !internalHdr && (Laptop.saved.flickerFree ?? (internalRule.tenBit ?? false))
     readonly property real flickerFloor: Math.max(0.1, Math.min(1, Laptop.saved.flickerFloor ?? 0.25))
 
     readonly property bool wanted: nightOn || roomWhite || reading || flickerFree
@@ -118,12 +120,24 @@ Singleton {
         let k = reading ? 0.9 : 1;
         if (dimming && output === internalName)
             k *= dimFactor(Brightness.getMonitor(output)?.brightness ?? 1);
+        // In HDR the hardware's matrix gets HDR's encoding: the same light as factors of that
+        const tint = HyprSettings.inHdr(output) ? w.map(v => pqFactor((v * k) ** 2.2, output)) : w.map(v => v * k);
         const luma = [0.2126, 0.7152, 0.0722];
         const out = [];
         for (let r = 0; r < 3; r++)
             for (let c = 0; c < 3; c++)
-                out.push(k * w[r] * (luma[c] * (1 - s) + (r === c ? s : 0)));
+                out.push(tint[r] * (luma[c] * (1 - s) + (r === c ? s : 0)));
         return out;
+    }
+
+    // What a share of the light is in HDR's encoding (exact for normal content's white)
+    function pqFactor(light: real, output: string): real {
+        const pq = nits => {
+            const y = (nits / 10000) ** 0.1593017578125;
+            return ((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y)) ** 78.84375;
+        };
+        const white = (HyprSettings.sdrWhites[output] ?? 203) * HyprSettings.sdrScale(output);
+        return pq(light * white) / pq(white);
     }
 
     // The picture's encoded factor for a brightness under the floor (light goes with about its 2.2nd power)
@@ -179,6 +193,7 @@ Singleton {
     // (going, the panel gets dark first)
     onDimmingChanged: change(dimming ? 0 : 150)
     onFlickerFloorChanged: change(0)
+    onInternalHdrChanged: change(0)
 
     Connections {
         function onScreensChanged(): void {
