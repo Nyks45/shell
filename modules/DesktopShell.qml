@@ -79,6 +79,7 @@ Scope {
         readonly property bool notices: BatteryUse.notices
         readonly property bool warm: AppWarm.active
         readonly property var layouts: WindowLayouts.list
+        readonly property var notes: Notes.list
         readonly property bool day: DayUse.loaded
         readonly property var dims: AppControls.dims
     }

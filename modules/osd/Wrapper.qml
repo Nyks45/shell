@@ -25,6 +25,9 @@ Item {
     readonly property bool pulling: pull >= 0
     readonly property real railDistance: 76
     readonly property real mixerDistance: 300
+    // Further still, the quick notes come in its place
+    readonly property real notesDistance: 440
+    readonly property bool toNotes: pull > notesDistance
     readonly property real expansion: pulling ? Math.max(0, Math.min(1, (pull - railDistance) / (mixerDistance - railDistance))) : -1
 
     function beginPull(): void {
@@ -41,8 +44,10 @@ Item {
     function endPull(): void {
         if (!pulling)
             return;
-        const showRail = pull >= 20;
-        screenState.osdExpanded = expansion >= 0.5;
+        const showRail = pull >= 20 && !toNotes;
+        if (toNotes)
+            screenState.touchOpened = true;
+        screenState.osdExpanded = !toNotes && expansion >= 0.5;
         screenState.osd = showRail;
         touchPinned = showRail;
         if (showRail)
@@ -51,7 +56,12 @@ Item {
         pull = -1;
     }
 
+    onToNotesChanged: if (pull >= 0)
+        screenState.notes = toNotes
+
     function cancelPull(): void {
+        if (toNotes)
+            screenState.notes = false;
         pull = -1;
         if (shouldBeActive && !screenState.touchOpened && !screenState.osdExpanded)
             timer.restart();
@@ -110,7 +120,7 @@ Item {
 
         stiffness: root.pulling ? 1600 : 260
         damping: root.pulling ? 80 : 33
-        target: root.pulling ? Math.min(1, root.pull / root.railDistance) : root.shouldBeActive ? 1 : 0
+        target: root.toNotes ? 0 : root.pulling ? Math.min(1, root.pull / root.railDistance) : root.shouldBeActive ? 1 : 0
     }
 
     // Only the user's own changes open it (keys, the shell's controls; hovering

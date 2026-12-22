@@ -4,6 +4,7 @@ import qs.components
 import qs.modules.bar as Bar
 import qs.modules.dashboard as Dashboard
 import qs.modules.launcher as Launcher
+import qs.modules.notes as NotesPanel
 import qs.modules.notifications as Notifications
 import qs.modules.osd as Osd
 import qs.modules.bar.popouts as BarPopouts
@@ -20,6 +21,7 @@ Item {
 
     readonly property alias osd: osd
     readonly property alias osdWrapper: osdWrapper
+    readonly property alias notes: notes
     readonly property alias notifications: notifications
     readonly property alias launcher: launcher
     readonly property alias dashboard: dashboard
@@ -54,6 +56,17 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             anchors.right: parent.right
         }
+    }
+
+    NotesPanel.Wrapper {
+        id: notes
+
+        beside: osdWrapper.implicitWidth
+        screen: root.screen
+        screenState: root.screenState
+
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.right: parent.right
     }
 
     Notifications.Wrapper {

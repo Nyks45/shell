@@ -78,6 +78,11 @@ Region {
     }
 
     R {
+        panel: root.panels.notes
+        width: panel.width > 1 ? panel.width : 0
+    }
+
+    R {
         panel: root.panels.notifications
         y: 0
         height: panel.height + root.borderThickness

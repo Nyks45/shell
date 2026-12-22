@@ -51,6 +51,7 @@ PageBase {
             kbRestoreLock: Tr.tr("Restore lock screen"),
             kbShowPanels: Tr.tr("Show all shell panels"),
             kbClearNotifs: Tr.tr("Clear notifications"),
+            kbNotes: Tr.tr("Quick notes"),
             kbClipboardDel: Tr.tr("Delete from clipboard history"),
             kbClipboardPasteLatest: Tr.tr("Paste latest clipboard item"),
             kbScreenshotFreeze: Tr.tr("Screenshot (freeze screen)"),

@@ -14,6 +14,8 @@ PersistentProperties {
     }
     property bool osd
     property bool osdExpanded
+    // Quick notes (modules/notes)
+    property bool notes
     property bool session
     // The power menu is the bar's popout on this screen (it has a power button)
     property bool sessionAtBar

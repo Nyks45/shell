@@ -105,6 +105,19 @@ Scope {
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
+        name: "notes"
+        description: "Quick notes"
+        onPressed: {
+            if (root.hasFullscreen)
+                return;
+            const s = ShellState.forActive();
+            s.notes = !s.notes;
+        }
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
         name: "launcherInterrupt"
         description: "Interrupt launcher keybind"
         onPressed: root.launcherInterrupted = true

@@ -135,6 +135,20 @@ Singleton {
         return /\d/.test(q) && /^[\d\s.,+\-*/^()%×÷=!π√]+$/.test(plain) && !/[-+*/^×÷]\s*$/.test(plain);
     }
 
+    // "note buy milk"
+    function findNote(q: string): var {
+        const text = q.match(/^(note|not)\s+(\S.*)$/i)?.[2].trim();
+        return text ? [
+            {
+                kind: "note",
+                icon: "edit_note",
+                title: Tr.tr("Note “%1”").arg(text),
+                sub: Tr.tr("Enter keeps it in your notes"),
+                run: () => Notes.add(text)
+            }
+        ] : [];
+    }
+
     // A saved layout by its name, or "layout work"; "save layout work" keeps the present one
     function findLayouts(q: string): var {
         const saving = q.match(/^save layout\s+(\S.*)$/i)?.[1].trim();
@@ -220,7 +234,7 @@ Singleton {
 
         interval: 140
         onTriggered: {
-            root.layouts = root.findLayouts(root.query);
+            root.layouts = [...root.findNote(root.query), ...root.findLayouts(root.query)];
             root.windows = root.findWindows(root.query);
             root.settings = root.findSettings(root.query);
             find.running = false;

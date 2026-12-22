@@ -67,6 +67,7 @@ StyledWindow {
 
     onHasFullscreenChanged: {
         screenState.launcher = false;
+        screenState.notes = false;
         screenState.dashboard = false;
         screenState.osdExpanded = false;
         panels.popouts.close();
@@ -82,6 +83,8 @@ StyledWindow {
         || panels.launcher.width > 1
         || screenState.osd
         || panels.osd.width > 1
+        || screenState.notes
+        || panels.notes.width > 1
         || bar.shouldBeVisible
         || bar.reveal > 0.002
         || panels.popouts.hasCurrent
@@ -102,7 +105,7 @@ StyledWindow {
 
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen && overlayActive) || (hasSpecialWorkspace && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
-    WlrLayershell.keyboardFocus: screenState.launcher || (screenState.dashboard && screenState.dashboardSticky) || (screenState.osd && screenState.osdExpanded) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: screenState.launcher || screenState.notes || (screenState.dashboard && screenState.dashboardSticky) || (screenState.osd && screenState.osdExpanded) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: hasFullscreen ? emptyRegion : regions
 
@@ -144,7 +147,7 @@ StyledWindow {
     }
 
     // All that touch brought out is away (however it went): back to the pointer's ways
-    readonly property bool touchShowing: !!screenState && (screenState.bar || screenState.dashboard || screenState.touchPeek || screenState.osd || screenState.launcher || panels.popouts.hasCurrent)
+    readonly property bool touchShowing: !!screenState && (screenState.bar || screenState.dashboard || screenState.touchPeek || screenState.osd || screenState.notes || screenState.launcher || panels.popouts.hasCurrent)
     onTouchShowingChanged: {
         if (!touchShowing && screenState?.touchOpened)
             screenState.touchOpened = false;
@@ -159,6 +162,8 @@ StyledWindow {
             if (!s || !conf) // the screen went away (shell reload, monitor unplugged)
                 return false;
             if (s.launcher && conf.launcher.enabled)
+                return true;
+            if (s.notes)
                 return true;
             if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
                 return true;
@@ -182,6 +187,7 @@ StyledWindow {
             root.screenState.touchOpened = false;
             root.screenState.touchPeek = false;
             root.screenState.launcher = false;
+            root.screenState.notes = false;
             root.screenState.dashboard = false;
             root.screenState.osdExpanded = false;
             root.screenState.osd = false;
@@ -226,6 +232,10 @@ StyledWindow {
 
         IslandShadow {
             target: osdBg
+        }
+
+        IslandShadow {
+            target: notesBg
         }
 
         IslandShadow {
@@ -275,6 +285,19 @@ StyledWindow {
             y: panels.osdWrapper.y + panels.osd.y + root.borderThickness
             implicitWidth: panels.osd.width
             implicitHeight: panels.osd.height
+            radius: Math.min(Tokens.rounding.extraLarge, width / 2)
+
+            IslandEdge {}
+        }
+
+        PanelBg {
+            id: notesBg
+
+            group: islandGroup
+            visible: panels.notes.width > 1
+            panel: panels.notes
+            deformAmount: 0
+            opacity: root.surfaceColour.a
             radius: Math.min(Tokens.rounding.extraLarge, width / 2)
 
             IslandEdge {}
