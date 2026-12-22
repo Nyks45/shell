@@ -821,6 +821,7 @@ Singleton {
         disconnectCmd: iface => ["nmcli", "connection", "down", iface]
         statusCmd: ["nmcli", "-t", "-f", "NAME,TYPE,DEVICE,STATE", "connection", "show", "--active"]
         parse: (out, iface) => root.parseNmVpnStatus(out, iface)
+        connectHint: error => error.includes("unknown connection") ? Tr.mark("There is no saved connection called %1 on this computer. Edit the VPN or remove it", [root.active.interface]) : ""
     }
 
     Adapter {
