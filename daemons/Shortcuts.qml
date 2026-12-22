@@ -283,7 +283,8 @@ Scope {
                 playlists: [4, 6],
                 workshop: [4, 7],
                 wallpapers: [1],
-                colours: [3]
+                colours: [3],
+                batteryUse: [1]
             };
             WindowFactory.createAt(page, subs[sub] ?? []);
         }

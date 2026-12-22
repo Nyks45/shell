@@ -6,6 +6,7 @@
 mod battery;
 mod edges;
 mod mouse;
+mod rest;
 mod warm;
 
 use std::collections::HashSet;
@@ -26,6 +27,7 @@ const USAGE: &str = "Caelestia settings: a Logitech mouse (runs as the user; JSO
                                            two fingers in from the right edge open the notifications
     caelestia-devices battery-record       stay running: on battery, note what each app uses (hourly, for a week)
     caelestia-devices battery-use [HOURS]  what used the battery over the last HOURS (24)
+    caelestia-devices app-rest             stay running: pause the apps whose process ids come on stdin while they're busy
     caelestia-devices warm learn CLASS PID note which files an app that just started uses
     caelestia-devices warm load [--now]    on the charger, read the most used apps' files into free memory
     caelestia-devices warm forget          what it learnt
@@ -251,6 +253,7 @@ pub fn run(args: &[String]) -> i32 {
         "mouse-set" => mouse::cmd_mouse_set(&args[1..]),
         "keep" => Ok(cmd_keep()),
         "touchpad-edges" => Ok(edges::cmd_touchpad_edges()),
+        "app-rest" => Ok(rest::cmd_rest()),
         "warm" => warm::cmd_warm(&args[1..]),
         "battery-record" => Ok(battery::cmd_record()),
         "battery-use" => battery::cmd_show(args.get(1).map_or("24", String::as_str)),

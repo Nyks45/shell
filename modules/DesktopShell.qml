@@ -86,6 +86,7 @@ Scope {
         readonly property bool phone: PhoneLock.near
         readonly property bool day: DayUse.loaded
         readonly property var dims: AppControls.dims
+        readonly property var resting: AppRest.resting
     }
     IdleMonitors {
         lock: root.lock

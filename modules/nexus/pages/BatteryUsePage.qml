@@ -241,6 +241,39 @@ PageBase {
             }
         }
 
+        SectionHeader {
+            text: Tr.tr("Hidden apps")
+        }
+
+        ToggleRow {
+            text: Tr.tr("Hidden apps rest on battery")
+            subtext: Tr.tr("An app you haven't seen for %1 minutes that keeps the processor busy is paused and only takes a breath every two seconds. Never one that plays sound, listens, is in a call or downloads, and it runs again the moment you look at it").arg(AppRest.minutes)
+            checked: AppRest.enabled
+            onToggled: Laptop.set("restApps", checked)
+        }
+
+        InfoRow {
+            visible: AppRest.enabled
+            icon: "bedtime"
+            label: Tr.tr("Resting now")
+            value: !AppRest.active ? Tr.tr("On the charger, nothing rests") : AppRest.names.map(n => DesktopEntries.heuristicLookup(n)?.name ?? n).join(", ") || Tr.tr("None")
+        }
+
+        SectionHeader {
+            visible: AppRest.enabled
+            text: Tr.tr("Apps that never rest")
+        }
+
+        AppListEditor {
+            visible: AppRest.enabled
+            hostFlickable: root.flickable
+            values: AppRest.except
+            useWmClass: true
+            includeRunning: true
+            emptyText: Tr.tr("None of your own. Terminals, remote desktops, virtual machines, games, recorders and download managers never do")
+            onEdited: values => Laptop.set("restExcept", values)
+        }
+
         StyledText {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.padding.small

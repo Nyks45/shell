@@ -408,7 +408,7 @@ Item {
                 model: {
                     const i = root.diskInfo[parent.name] ?? {};
                     const kind = parent.name.startsWith("nvme") ? "NVMe SSD" : i.rota === false ? "SSD" : i.rota ? "HDD" : "—";
-                    const mounts = (i.parts ?? []).flatMap(p => p.mounts).filter(m => !m.startsWith("/.") && m !== "[SWAP]");
+                    const mounts = (i.parts ?? []).reduce((all, p) => all.concat(p.mounts ?? []), []).filter(m => !m.startsWith("/.") && m !== "[SWAP]");
                     return [[qsTr("Active time"), root.window.percent(parent.d.busy ?? 0)], [qsTr("Read"), root.window.rate(parent.d.read ?? 0)], [qsTr("Write"), root.window.rate(parent.d.write ?? 0)], [qsTr("Capacity"), i.size ? root.window.bytes(i.size) : "—"], [qsTr("Type"), `${kind}${i.tran ? " (" + i.tran.toUpperCase() + ")" : ""}`], [qsTr("File systems"), [...new Set((i.parts ?? []).map(p => p.fstype).filter(f => f))].join(", ") || "—"], [qsTr("Mounted at"), mounts.slice(0, 4).join(", ") || "—"], [qsTr("Removable"), parent.d.removable ? qsTr("Yes") : qsTr("No")]];
                 }
             }
