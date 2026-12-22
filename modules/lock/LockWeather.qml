@@ -5,6 +5,8 @@ import qs.services
 Item {
     id: root
 
+    property bool still
+
     readonly property var cc: Weather.cc
     readonly property int shapeType: {
         const code = Number(cc?.weatherCode ?? -1);
@@ -36,6 +38,7 @@ Item {
             duration: 70000
             loops: Animation.Infinite
             running: root.visible
+            paused: running && root.still
         }
     }
 

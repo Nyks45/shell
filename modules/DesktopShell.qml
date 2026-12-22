@@ -72,6 +72,10 @@ Scope {
     GameMode {}
     LiveWallpaperKeys {}
     IdleInhibit {}
+    // (counts the panel's hours from the start, not from the first look at them)
+    QtObject {
+        readonly property bool due: PanelHours.due
+    }
     IdleMonitors {
         lock: root.lock
     }

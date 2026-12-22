@@ -7,6 +7,8 @@ Item {
     id: root
 
     property real flash: 0
+    // The lock screen rests: nothing turns
+    property bool still
 
     function triggerErrorFlash(): void {
         flashAnim.restart();
@@ -41,6 +43,7 @@ Item {
             duration: 50000
             loops: Animation.Infinite
             running: root.visible
+            paused: running && root.still
         }
     }
 

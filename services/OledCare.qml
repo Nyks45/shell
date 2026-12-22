@@ -23,6 +23,20 @@ Singleton {
     // Where they sit now (logical px)
     readonly property point shift: enabled ? spots[spot] : Qt.point(0, 0)
 
+    // Desktop widgets and icons also wander further, over days: a loose loop around where they were
+    // put, so slow (and only taken up as you come back) that they never seem to move
+    readonly property bool drifts: enabled && (Laptop.saved.oledDrift ?? true)
+    property double driftAt: Date.now()
+    readonly property point drift: driftFor(16, 12)
+    readonly property point iconDrift: driftFor(8, 6)
+
+    function driftFor(reachX: real, reachY: real): point {
+        if (!drifts)
+            return shift;
+        const days = driftAt / 86400000;
+        return Qt.point(Math.round(reachX * Math.sin(days * 2 * Math.PI / 6.3)) + shift.x, Math.round(reachY * Math.sin(days * 2 * Math.PI / 8.9)) + shift.y);
+    }
+
     // A slow loop through the spots around the centre, two px at most
     readonly property list<point> spots: [Qt.point(0, 0), Qt.point(1, 0), Qt.point(1, 1), Qt.point(0, 1), Qt.point(-1, 1), Qt.point(-1, 0), Qt.point(-1, -1), Qt.point(0, -1), Qt.point(1, -1), Qt.point(2, 0), Qt.point(0, 2), Qt.point(-2, 0), Qt.point(0, -2)]
     property int spot: 0
@@ -45,8 +59,10 @@ Singleton {
 
     onRestingChanged: {
         console.info(`oled-care: ${resting ? "rest" : "wake"} (dim ${Laptop.oledStaticStrength}, after ${Laptop.oledStaticDelay} s)`);
-        if (!resting && enabled)
+        if (!resting && enabled) {
             spot = (spot + 1) % spots.length;
+            driftAt = Date.now();
+        }
     }
     onEnabledChanged: if (!enabled) {
         spot = 0;

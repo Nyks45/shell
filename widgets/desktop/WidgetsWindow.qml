@@ -170,11 +170,12 @@ Variants {
             for (let i = 0; i < repeater.count; i++) {
                 const item = repeater.itemAt(i);
                 if (!item || !item.active || item.leaving || item.width <= 0 || item.height <= 0) continue;
-                rects.push({ x: item.x, y: item.y, w: item.width, h: item.height });
-                left = Math.min(left, item.x);
-                top = Math.min(top, item.y);
-                right = Math.max(right, item.x + item.width);
-                bottom = Math.max(bottom, item.y + item.height);
+                const ix = item.x + item.careX, iy = item.y + item.careY;
+                rects.push({ x: ix, y: iy, w: item.width, h: item.height });
+                left = Math.min(left, ix);
+                top = Math.min(top, iy);
+                right = Math.max(right, ix + item.width);
+                bottom = Math.max(bottom, iy + item.height);
             }
             activeRects = rects;
             hasActiveWidgets = rects.length > 0;
@@ -494,6 +495,12 @@ Variants {
                 readonly property real restY: ghost ? Widgets.dragY - window.modelData.y
                     : pos.y < 0 ? maxY - Theme.nowPlaying.margin : Math.min(pos.y, maxY)
 
+                // Where screen care has it now, inside the screen (not while it's being placed)
+                readonly property real careX: Widgets.editing ? 0 : Math.max(-x, Math.min(window.width - width - x, OledCare.drift.x))
+                readonly property real careY: Widgets.editing ? 0 : Math.max(-y, Math.min(window.height - height - y, OledCare.drift.y))
+                onCareXChanged: window.scheduleBounds()
+                onCareYChanged: window.scheduleBounds()
+
                 readonly property bool isTop: window.topHover === modelData
                 readonly property real offX: ghost ? 0 : ((cfg.size ?? width) - width) / 2
                 readonly property real offY: ghost || cfg.size === undefined ? 0 : (cfg.size * Widgets.aspectOf(cfg) - height) / 2
@@ -570,8 +577,8 @@ Variants {
                 opacity: (cfg.opacity ?? 1) * Math.min(shown, 1) * (1 - OledCare.level)
                 // (OLED care: resting a little dimmer, a pixel or two elsewhere each time)
                 transform: Translate {
-                    x: OledCare.shift.x
-                    y: OledCare.shift.y
+                    x: slot.careX
+                    y: slot.careY
                 }
                 active: cfg.enabled === true && Widgets.types[cfg.type] !== undefined && (ghost || Widgets.shownOn(cfg, window.modelData.name))
                 x: restX + offX + (drag.active ? drag.translation.x + snapX : 0) + glide * (fromX - restX - offX)

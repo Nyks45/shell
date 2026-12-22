@@ -11,6 +11,8 @@ import qs.services
 Item {
     id: root
 
+    property bool still
+
     property real morph: 0
     property real spin: 0
     property real trackPos: player?.position ?? 0
@@ -65,7 +67,7 @@ Item {
     }
 
     ServiceRef {
-        service: root.visible && root.playing && !ShellState.dpmsOff ? Audio.cava : null
+        service: root.visible && root.playing && !root.still && !ShellState.dpmsOff ? Audio.cava : null
     }
 
     Connections {
@@ -89,7 +91,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.playing && root.visible && !ShellState.dpmsOff
+        running: root.playing && root.visible && !root.still && !ShellState.dpmsOff
         onTriggered: root.spin += frameTime * 15
     }
 
@@ -281,7 +283,7 @@ Item {
                 width: parent.width
                 height: 14
                 progress: root.progress
-                animated: root.playing
+                animated: root.playing && !root.still
                 color: LockTheme.colors.primary
             }
 

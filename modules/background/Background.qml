@@ -115,8 +115,8 @@ Variants {
             opacity: Config.background.desktopIconOpacity * (1 - OledCare.level)
             // (OLED care: resting a little dimmer, a pixel or two elsewhere each time)
             transform: Translate {
-                x: OledCare.shift.x
-                y: OledCare.shift.y
+                x: OledCare.iconDrift.x
+                y: OledCare.iconDrift.y
             }
 
             source: active ? Qt.resolvedUrl("DesktopIcons.qml") : ""

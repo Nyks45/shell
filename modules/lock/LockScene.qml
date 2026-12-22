@@ -32,6 +32,78 @@ FocusScope {
     property real shakeX: 0
     property real seconds: 0
 
+    // Left alone for a while, the lock screen rests: the backdrop goes black (its video and blur
+    // stop with it), everything else dims, and it all stands still but for a glide on once a
+    // minute, so no pixel stays lit and nothing is drawn in between. Any input brings it back.
+    readonly property bool restful: Laptop.saved.lockRest ?? true
+    property bool resting: false
+    property real rest: 0
+    readonly property bool still: resting && rest === 1
+
+    onRestingChanged: {
+        if (resting && active)
+            active = false;
+        // (set before it starts: a Behavior would wake with the slow going's duration)
+        restAnim.stop();
+        restAnim.to = resting ? 1 : 0;
+        restAnim.duration = resting ? 5000 : 350;
+        restAnim.easing.type = resting ? Easing.InOutSine : Easing.OutCubic;
+        restAnim.start();
+    }
+
+    NumberAnimation {
+        id: restAnim
+
+        target: root
+        property: "rest"
+    }
+
+    Timer {
+        id: restTimer
+
+        interval: (Laptop.saved.lockRestAfter ?? 30) * 1000
+        running: root.restful && root.visible && !root.resting && !root.bootLoading && !root.closing && root.pam.buffer.length === 0 && !root.pam.passwd.active && !root.pam.howdy.active
+        onTriggered: root.resting = true
+    }
+
+    NumberAnimation {
+        id: glide
+
+        target: root
+        property: "seconds"
+        duration: 4000
+        easing.type: Easing.InOutSine
+    }
+
+    Timer {
+        interval: 60000
+        running: root.still && !ShellState.dpmsOff
+        repeat: true
+        onTriggered: {
+            glide.to = root.seconds + 5;
+            glide.restart();
+        }
+    }
+
+    HoverHandler {
+        property point at
+
+        onPointChanged: {
+            // (it also fires as things move under a still pointer)
+            const p = point.position;
+            if (Math.abs(p.x - at.x) + Math.abs(p.y - at.y) <= 3)
+                return;
+            at = p;
+            root.unrest();
+        }
+    }
+
+    function unrest(): void {
+        resting = false;
+        if (restTimer.running)
+            restTimer.restart();
+    }
+
     readonly property real o: openT * LockTheme.lock.openDuration
     readonly property real c: closeT * LockTheme.lock.closeDuration
     readonly property real m: modeT * LockTheme.lock.modeDuration
@@ -112,10 +184,10 @@ FocusScope {
             sum += v[i] ?? 0;
         return Math.min(1, sum / limit * 1.8);
     }
-    property real pulse: mediaPlaying && !active ? bass : 0
+    property real pulse: mediaPlaying && !active && !resting ? bass : 0
 
     readonly property var bandLevels: {
-        if (!mediaPlaying || active)
+        if (!mediaPlaying || active || resting)
             return [];
         const v = Audio.cava.values;
         if (!v || v.length < 10)
@@ -183,7 +255,7 @@ FocusScope {
     readonly property real inputT: Curves.outBack(Curves.phase(m, 560, 300), LockTheme.lock.wingOvershoot)
 
     ServiceRef {
-        service: root.visible && root.mediaPlaying && !root.active && !ShellState.dpmsOff ? Audio.cava : null
+        service: root.visible && root.mediaPlaying && !root.active && !root.resting && !ShellState.dpmsOff ? Audio.cava : null
     }
 
     function wing(openDelay: real, closeDelay: real): real {
@@ -219,6 +291,7 @@ FocusScope {
     }
 
     function wake(): void {
+        unrest();
         idleTimer.restart();
         if (closing)
             return;
@@ -232,6 +305,7 @@ FocusScope {
     }
 
     function startUnlock(): void {
+        unrest();
         if (closing)
             return;
         closing = true;
@@ -277,6 +351,7 @@ FocusScope {
         }
 
         idleTimer.restart();
+        unrest();
         if (event.key === Qt.Key_Escape) {
             if (pam.buffer.length > 0)
                 pam.buffer = "";
@@ -357,7 +432,7 @@ FocusScope {
     }
 
     FrameAnimation {
-        running: root.visible && !ShellState.dpmsOff
+        running: root.visible && !ShellState.dpmsOff && !root.still
         onTriggered: root.seconds += frameTime
     }
 
@@ -473,8 +548,16 @@ FocusScope {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+        visible: root.rest > 0
+    }
+
     LockBackdrop {
         anchors.fill: parent
+        opacity: 1 - root.rest
+        visible: opacity > 0
         screen: root.screen
         openT: root.openT
         closeT: root.closeT
@@ -485,13 +568,16 @@ FocusScope {
 
     LockStars {
         anchors.fill: parent
-        opacity: root.closing
+        visible: root.rest < 1
+        opacity: (1 - root.rest) * (root.closing
             ? 1 - Curves.inQuad(Curves.phase(root.c, 250, 750))
-            : (root.bootLock ? 1 : Math.min(1, root.openT * 2.5))
+            : (root.bootLock ? 1 : Math.min(1, root.openT * 2.5)))
     }
 
     LockClouds {
         anchors.fill: parent
+        opacity: 1 - root.rest
+        visible: root.rest < 1
         spread: root.cloudSpread
     }
 
@@ -506,7 +592,8 @@ FocusScope {
         bootLoading: root.bootLoading
         levels: root.bandLevels
         iconOpacity: root.iconOpacity
-        visible: root.holeScale > 0.002
+        opacity: 1 - root.rest
+        visible: root.holeScale > 0.002 && root.rest < 1
     }
 
     OrbitSlot {
@@ -531,6 +618,7 @@ FocusScope {
             id: centralClock
 
             anchors.fill: parent
+            still: root.still
         }
     }
 
@@ -554,6 +642,7 @@ FocusScope {
 
         LockMusic {
             anchors.fill: parent
+            still: root.still
             morph: root.settle(60)
         }
     }
@@ -628,6 +717,7 @@ FocusScope {
 
         LockWeather {
             anchors.fill: parent
+            still: root.still
         }
     }
 
@@ -709,6 +799,15 @@ FocusScope {
         LockStats {
             anchors.fill: parent
         }
+    }
+
+    // (over everything: the resting dimness)
+    Rectangle {
+        anchors.fill: parent
+        z: 100
+        color: "black"
+        opacity: 0.5 * root.rest
+        visible: opacity > 0
     }
 
     MouseArea {

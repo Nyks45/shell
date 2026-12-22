@@ -500,6 +500,42 @@ PageBase {
             onClicked: Laptop.set("autoBrightnessOffset", 0)
         }
 
+        ToggleRow {
+            visible: Laptop.oledStaticDim
+            text: Tr.tr("Widgets and icons wander")
+            subtext: Tr.tr("OLED care: desktop widgets and icons drift a few millimetres around their place over days, too slowly to notice, so their edges don't wear in. They move only while you're away from the keys")
+            checked: Laptop.saved.oledDrift ?? true
+            onToggled: Laptop.set("oledDrift", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Lock screen rests")
+            subtext: Tr.tr("After half a minute the lock screen's background goes black and the clock dims and stands still, gliding to a new place once a minute. Easier on the panel and the battery; any input brings it all back")
+            checked: Laptop.saved.lockRest ?? true
+            onToggled: Laptop.set("lockRest", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("True black")
+            subtext: Colours.light ? Tr.tr("Panels, menus and settings on pure black, where an OLED panel's pixels are off. For the dark mode: the light mode is on now") : Tr.tr("Panels, menus and settings on pure black, where an OLED panel's pixels are off. They are no longer see-through then")
+            checked: Colours.trueBlack
+            onToggled: Laptop.set("trueBlack", checked)
+        }
+
+        ToggleRow {
+            visible: PanelHours.available
+            text: Tr.tr("Panel rests while you're away")
+            subtext: Tr.tr("After four hours of light, the panel is turned off once you've been away for five minutes, music or not, so it can even out its pixels. Never while a video plays, and any input brings it back")
+            checked: PanelHours.autoRest
+            onToggled: Laptop.set("oledAutoRest", checked)
+        }
+
+        InfoRow {
+            visible: PanelHours.available
+            label: Tr.tr("Panel hours")
+            value: PanelHours.hours < 0.1 ? Tr.tr("Counting from now") : Tr.tr("%1 h since %2 (%3 h at full brightness), %4 h since its last rest").arg(PanelHours.hours.toFixed(PanelHours.hours < 10 ? 1 : 0)).arg(Qt.formatDate(new Date(PanelHours.since), "d MMM yyyy")).arg(PanelHours.weighed.toFixed(PanelHours.weighed < 10 ? 1 : 0)).arg(PanelHours.sinceRest.toFixed(1))
+        }
+
         RowButton {
             icon: "auto_awesome"
             text: Tr.tr("Pixel refresh now")

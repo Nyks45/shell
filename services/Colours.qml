@@ -67,7 +67,36 @@ Singleton {
         return Qt.hsla(c.hslHue, c.hslSaturation, 0.1, 1);
     }
 
+    // True black (dark mode only): backgrounds off altogether on an OLED panel, the cards on them
+    // just light enough to tell apart
+    readonly property bool trueBlack: Laptop.saved.trueBlack ?? false
+    readonly property var blackened: ({
+            background: 0,
+            surface: 0,
+            surfaceDim: 0,
+            surfaceContainerLowest: 0,
+            surfaceContainerLow: 0.35,
+            surfaceContainer: 0.45,
+            surfaceContainerHigh: 0.6,
+            surfaceContainerHighest: 0.75
+        })
+    property string _loaded
+
+    function blacken(c: color, keep: real): color {
+        return Qt.rgba(c.r * keep, c.g * keep, c.b * keep, 1);
+    }
+
+    onTrueBlackChanged: {
+        if (_loaded)
+            load(_loaded, false);
+        requestReloadHyprRules();
+    }
+    onLightChanged: if (trueBlack)
+        requestReloadHyprRules()
+
     function load(data: string, isPreview: bool): void {
+        if (!isPreview)
+            _loaded = data;
         const colours = isPreview ? preview : current;
         const scheme = JSON.parse(data);
 
@@ -82,7 +111,7 @@ Singleton {
         for (const [name, colour] of Object.entries(scheme.colours)) {
             const propName = name.startsWith("term") ? name : `m3${name}`;
             if (colours.hasOwnProperty(propName))
-                colours[propName] = `#${colour}`;
+                colours[propName] = trueBlack && scheme.mode !== "light" && blackened[name] !== undefined ? blacken(`#${colour}`, blackened[name]) : `#${colour}`;
         }
     }
 
@@ -164,8 +193,11 @@ Singleton {
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", match = { namespace = "caelestia-widgets-widgets" }, blur = true, ignore_alpha = 0.1, enabled = ${wantWidgetsBlur} })`);
                 // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
                 cmds.push(`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`);
+                // (true black: so are the shell's own windows)
+                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", match = { class = "^org.quickshell$" }, opacity = "1 override", enabled = ${trueBlack && !light} })`);
                 _rulesRegistered = true;
             } else {
+                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", enabled = ${trueBlack && !light} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", enabled = ${wantDrawersBlur} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", enabled = ${wantWidgetsBlur} })`);
             }
@@ -284,7 +316,8 @@ Singleton {
     }
 
     component Transparency: QtObject {
-        readonly property bool enabled: Tokens.transparency.enabled
+        // (true black is only black when nothing shines through)
+        readonly property bool enabled: Tokens.transparency.enabled && !(root.trueBlack && !root.light)
         readonly property real base: Math.max(0, Math.min(1, Tokens.transparency.base - (root.light ? 0.1 : 0)))
         readonly property real layers: Math.max(0, Math.min(1, Tokens.transparency.layers))
 
