@@ -112,7 +112,8 @@ PageBase {
             mirror: HyprSettings.mirrorSource(m, monitors),
             icc: HyprSettings.saved.monitors?.[m.name]?.icc ?? "",
             sdrbrightness: HyprSettings.sdrScale(m.name),
-            tenBit: HyprSettings.saved.monitors?.[m.name]?.tenBit
+            tenBit: HyprSettings.saved.monitors?.[m.name]?.tenBit,
+            hdrFilms: HyprSettings.saved.monitors?.[m.name]?.hdrFilms
         };
     }
 
@@ -875,6 +876,18 @@ PageBase {
             checked: root.monitor?.colorManagementPreset === "hdr"
             onToggled: root.change({
                 hdr: checked
+            })
+        }
+
+        ToggleRow {
+            visible: root.monitor?.colorManagementPreset !== "hdr"
+            text: Tr.tr("HDR only for fullscreen films")
+            subtext: HyprSettings.hdrFilmsSupported ? Tr.tr("When an HDR film in Arcadia (or an HDR game) fills the screen, the screen switches to HDR and back afterwards. The desktop stays as it is") : Tr.tr("Can be changed after the next login (it needs the updated Hyprland)")
+            enabled: HyprSettings.hdrFilmsSupported
+            opacity: enabled ? 1 : 0.6
+            checked: HyprSettings.saved.monitors?.[root.monitor?.name ?? ""]?.hdrFilms ?? false
+            onToggled: root.change({
+                hdrFilms: checked
             })
         }
 

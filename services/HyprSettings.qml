@@ -57,7 +57,7 @@ Singleton {
         // Scrolling layout (hyprscroller)
         "plugin:hyprscrolling:column_width", "plugin:hyprscrolling:new_window_placement", "plugin:hyprscrolling:stack_after_columns", "plugin:hyprscrolling:focus_fit_method", "plugin:hyprscrolling:center_active_column", "plugin:hyprscrolling:follow_hover", "plugin:hyprscrolling:hover_delay_ms", "plugin:hyprscrolling:peek_width", "plugin:hyprscrolling:stretch_to_fill", "plugin:hyprscrolling:fullscreen_on_one_column", "plugin:hyprscrolling:column_scroll", "plugin:hyprscrolling:focus_wrap", "plugin:hyprscrolling:explicit_column_widths", "plugin:hyprscrolling:column_widths", "plugin:hyprscrolling:overview_zoom", "plugin:hyprscrolling:overview_titles", "plugin:hyprscrolling:overview_animate", "plugin:hyprscrolling:fullscreen_screen_sized",
         // Gaming, accessibility
-        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader", "render:panel_color", "render:shadow_detail", "render:sdr_white",
+        "general:allow_tearing", "render:direct_scanout", "cursor:no_hardware_cursors", "misc:render_unfocused_fps", "misc:vrr", "cursor:zoom_factor", "misc:animate_manual_resizes", "decoration:screen_shader", "render:panel_color", "render:shadow_detail", "render:sdr_white", "render:hdr_light",
         // Privacy
         "ecosystem:enforce_permissions"]
 
@@ -91,10 +91,30 @@ Singleton {
     // Output -> nits of normal content's white in HDR (the built-in screen's from its brightness)
     property var sdrWhites: ({})
 
+    // Outputs a fullscreen HDR film or game switched to HDR (or back), as Hyprland tells it: name -> bool
+    property var hdrNow: ({})
+    // It can, and how bright such a picture is can be set (the shell's own build)
+    readonly property bool hdrFilmsSupported: values["render:hdr_light"] !== undefined
+
     // In HDR right now, not only set to be
     function inHdr(name: string): bool {
-        return Hypr.monitors?.values.find(m => m.name === name)?.lastIpcObject?.colorManagementPreset === "hdr";
+        const m = Hypr.monitors?.values.find(m => m.name === name)?.lastIpcObject;
+        return m?.colorManagementPreset === "hdr" || (hdrNow[name] ?? m?.hdrActive ?? false);
     }
+
+    // The same by a fullscreen app, with HDR itself turned off
+    function inHdrFilm(name: string): bool {
+        return hdrFilmsSupported && !saved.monitors?.[name]?.hdr && inHdr(name);
+    }
+
+    // The picture's light in an HDR film, a share of the panel's (0: no film), and normal content's white
+    function setFilmLight(name: string, light: real, white: real): void {
+        setLive("render:hdr_light", light > 0 ? `${name} ${Math.max(0.002, Math.min(1, light)).toFixed(4)}` : "");
+        filmWhite = light > 0 ? `${name} ${Math.round(white)}` : "";
+    }
+
+    property string filmWhite
+    onFilmWhiteChanged: setLive("render:sdr_white", [sdrWhite(saved), filmWhite].filter(s => s).join(";"))
 
     // How much brighter or darker than that normal content should be (the slider on the Display page)
     function sdrScale(name: string): real {
@@ -115,8 +135,8 @@ Singleton {
     }
 
     function sendSdrWhite(): void {
-        if (hdrSupported && sdrWhite(saved))
-            setLive("render:sdr_white", sdrWhite(saved));
+        if (hdrSupported && (sdrWhite(saved) || filmWhite))
+            setLive("render:sdr_white", [sdrWhite(saved), filmWhite].filter(s => s).join(";"));
     }
 
     // Back to what the config files say for an option
@@ -470,7 +490,8 @@ Singleton {
             // where there was none), which the NVIDIA driver takes as an HDR signalling
             // change and re-initialises the output: the screen blinked when Hyprland took
             // over from the boot animation (kernel: "Infoframe changed ... hdr=1").
-            rule.supports_hdr = -1;
+            // With HDR for fullscreen films it's needed: Hyprland switches by itself then.
+            rule.supports_hdr = m.hdrFilms ? 0 : -1;
             // Ten bits a colour: finer steps in dark gradients (the colours stay the desktop's own,
             // or "auto" would switch the screen to BT.2020). Said when turned off too, see above.
             if (m.tenBit !== undefined) {
@@ -745,7 +766,12 @@ return S
 
     Connections {
         function onRawEvent(event: var): void {
-            if (event.name === "configreloaded") {
+            if (event.name === "monitorhdr") {
+                const [name, on] = event.data.split(",");
+                root.hdrNow = Object.assign({}, root.hdrNow, {
+                    [name]: on === "1"
+                });
+            } else if (event.name === "configreloaded") {
                 root.refresh();
                 Hyprland.refreshMonitors();
                 root.sendSdrWhite();

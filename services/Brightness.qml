@@ -201,7 +201,10 @@ Singleton {
                         monitor.backlightMax = Number.isFinite(max) && max > 0 ? max : 0;
                         value = monitor.backlightMax > 0 ? cur / monitor.backlightMax : NaN;
                         // (the shell started again while in HDR)
-                        if (monitor.hdr)
+                        const film = String(HyprSettings.values["render:hdr_light"] ?? "").split(";").map(p => p.trim().split(" ")).find(p => p[0] === monitor.modelData.name);
+                        if (monitor.filmHdr)
+                            value = film ? parseFloat(film[1]) : value;
+                        else if (monitor.hdr)
                             value = Math.min(1, (Hypr.monitorFor(monitor.modelData)?.lastIpcObject?.sdrMaxLuminance ?? 80) / HyprSettings.sdrScale(monitor.modelData.name) / monitor.panelNits);
                     }
                     monitor.available = Number.isFinite(value) && value >= 0 && value <= 1;
@@ -271,13 +274,34 @@ Singleton {
         // In HDR the picture says how many nits it means and the panel stays fully up: the brightness is
         // how bright normal content's white is, the same nits as without HDR. Not from the moment it's
         // turned off (the panel must be down before the picture is a normal one again).
-        readonly property bool hdr: hasBacklight && HyprSettings.hdrSupported && (HyprSettings.saved.monitors?.[modelData.name]?.hdr ?? false) && HyprSettings.inHdr(modelData.name)
+        readonly property bool hdr: hasBacklight && HyprSettings.hdrSupported && HyprSettings.inHdr(modelData.name) && (filmHdr || (HyprSettings.saved.monitors?.[modelData.name]?.hdr ?? false))
+        // By a fullscreen film or game: the brightness is the whole picture's then
+        readonly property bool filmHdr: hasBacklight && HyprSettings.inHdrFilm(modelData.name)
         // The backlight's steps are nits on such a panel
         readonly property real panelNits: backlightMax >= 200 && backlightMax <= 2000 ? backlightMax : 400
 
         function setWhite(): void {
+            if (filmHdr && available)
+                HyprSettings.setFilmLight(modelData.name, brightness, panelNits);
             if (hasBacklight && available && HyprSettings.hdrSupported && HyprSettings.saved.monitors?.[modelData.name]?.hdr)
                 HyprSettings.setSdrWhite(modelData.name, Math.max(2, Math.round(brightness * panelNits)));
+        }
+
+        // (the panel goes down before the picture gets its full light back)
+        onFilmHdrChanged: filmHdr ? filmEnd.stop() : filmEnd.restart()
+
+        readonly property Timer filmEnd: Timer {
+            interval: 300
+            onTriggered: HyprSettings.setFilmLight(monitor.modelData.name, 0, 0)
+        }
+
+        readonly property Connections filmReload: Connections {
+            function onConfigReloaded(): void {
+                if (monitor.filmHdr)
+                    monitor.setWhite();
+            }
+
+            target: Hypr
         }
 
         onHdrChanged: {
