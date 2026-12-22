@@ -16,7 +16,8 @@ cleanup() {
 trap cleanup TERM INT HUP
 
 # Quickshell allocates through jemalloc, which by default keeps a pool per CPU thread (32 here), each with its own
-# half-used pages: 110 MB more than with four. Only for qs: the shell drops the variable once it runs (cutils.cpp).
+# half-used pages: 110 MB more than with four. Apps opened from the shell inherit the variable (Quickshell passes on the
+# environment it started with); only programs linked to the system's jemalloc read it, and few pools suit those too.
 shell_malloc="${CAELESTIA_MALLOC_CONF-narenas:4,dirty_decay_ms:3000,muzzy_decay_ms:0,background_thread:true}"
 
 while :; do

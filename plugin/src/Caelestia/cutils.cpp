@@ -20,10 +20,6 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcCUtils, "caelestia.cutils", QtInfoMsg)
 
-// caelestia-shell-run's memory settings are for the shell alone. The allocator read them at start; apps opened from the
-// shell must not inherit them.
-[[maybe_unused]] const bool mallocConfDropped = qunsetenv("MALLOC_CONF");
-
 } // namespace
 
 namespace caelestia::shell {
