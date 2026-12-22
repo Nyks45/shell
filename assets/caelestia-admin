@@ -26,6 +26,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import syslog
 import sys
 import termios
 import time
@@ -549,7 +550,7 @@ def scan_face(user, label, device):
     import cv2
     import numpy as np
     store = FACE_STORE + user + ".dat"
-    det = cv2.FaceDetectorYN.create(FACE_MODELS + "face_detection_yunet_2026may.onnx", "", (640, 400), 0.8, 0.3, 50)
+    det = cv2.FaceDetectorYN.create(FACE_MODELS + "face_detection_yunet_2026may.onnx", "", (640, 400), 0.6, 0.3, 50)
     rec = cv2.FaceRecognizerSF.create(FACE_MODELS + "face_recognition_sface_2021dec_int8.onnx", "")
     clahe = cv2.createCLAHE(1.25, (8, 8))  # as Howdy's clahe_ settings
     cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
@@ -562,9 +563,12 @@ def scan_face(user, label, device):
     # (what to do, pictures, seconds before it goes on without them)
     poses = [("straight", 7, 20), ("side", 5, 14), ("otherside", 5, 14), ("up", 4, 12), ("down", 4, 12), ("back", 4, 12)]
     taken, first, marks, base, side = [], [], [], None, 0
+    seen = []  # per pose, for the log: numbers only
     try:
         for pose, want, limit in poses:
             have, last, start = 0, 0.0, time.monotonic()
+            no = {"face": 0, "light": 0, "angle": 0, "person": 0}
+            scores, turns, tilts, alike = [], [], [], []
             print(f"SCAN {pose} 0 {want}", flush=True)
             while have < want and time.monotonic() - start < limit:
                 ok, frame = cap.read()
@@ -580,28 +584,46 @@ def scan_face(user, label, device):
                 img = cv2.cvtColor(clahe.apply(gray), cv2.COLOR_GRAY2BGR)
                 det.setInputSize((w, h))
                 _, faces = det.detect(img)
-                if faces is None or len(faces) != 1:
+                # (a turned face is a less certain one; that it's the same person is checked below)
+                faces = [f for f in (faces if faces is not None else []) if f[14] >= (0.8 if pose == "straight" else 0.6)]
+                if len(faces) != 1:
+                    no["face"] += 1
                     continue
                 f = faces[0]
+                scores.append(float(f[14]))
                 x, y, bw, bh = (int(v) for v in f[:4])
                 light = float(gray[max(0, y):y + bh, max(0, x):x + bw].mean())
                 if not 30 < light < 200:  # still finding its exposure
+                    no["light"] += 1
                     continue
                 lm = f[4:14].reshape(5, 2)
                 eyes, span = (lm[0] + lm[1]) / 2, max(1.0, abs(float(lm[1][0] - lm[0][0])))
                 yaw, pitch = float((lm[2][0] - eyes[0]) / span), float((lm[2][1] - eyes[1]) / span)
+                if pose == "straight" and abs(yaw) > 0.25:  # (what the others are compared with)
+                    no["angle"] += 1
+                    continue
                 if base:
                     dy, dp, size = yaw - base[0], pitch - base[1], bw / base[2]
-                    fits = {"side": 0.16 < abs(dy) < 0.8, "otherside": 0.16 < -side * dy < 0.8,
-                            "up": dp < -0.08, "down": dp > 0.08, "back": size < 0.85}[pose]
+                    fits = {"side": 0.09 < abs(dy) < 0.8, "otherside": 0.09 < (-side * dy if side else abs(dy)) < 0.8,
+                            "up": dp < -0.045, "down": dp > 0.045, "back": size < 0.92}[pose]
+                    turns.append(dy)
+                    tilts.append(dp)
                     if pose in ("up", "down", "back"):
                         fits = fits and abs(dy) < 0.3
                     if not fits:
+                        no["angle"] += 1
                         continue
                 code = rec.feature(rec.alignCrop(img, f)).flatten()
                 # The same person all along, turning bit by bit (a poor picture would let others in)
-                if taken and (max(cos(code, c) for c in taken) < 0.6 or max(cos(code, c) for c in first) < 0.45):
-                    continue
+                if taken:
+                    alike.append(max(cos(code, c) for c in taken))
+                    if alike[-1] < 0.6 or max(cos(code, c) for c in first) < 0.45:
+                        no["person"] += 1
+                        # The first picture was the odd one (blinking, moving): begin again from this one
+                        if pose == "straight" and have == 1 and no["person"] % 4 == 0:
+                            taken, first, marks, have = [], [], [], 0
+                        else:
+                            continue
                 if pose == "side":
                     side = side or (1 if dy > 0 else -1)
                     if side * dy < 0:
@@ -613,12 +635,16 @@ def scan_face(user, label, device):
                     first.append(code)
                     marks.append((yaw, pitch, bw))
                 print(f"SCAN {pose} {have} {want}", flush=True)
+            span_of = lambda v: f"{min(v):.2f}..{max(v):.2f}" if v else "-"
+            seen.append(f"{pose} {have}/{want} skipped {no} score {span_of(scores)} turn {span_of(turns)} tilt {span_of(tilts)} alike {span_of(alike)}")
             if pose == "straight":
                 if have < want:
                     raise Refused("your face wasn't clear enough: sit straight in front of the camera, about an arm's length away")
                 base = [float(np.median([m[i] for m in marks])) for i in range(3)]
     finally:
         cap.release()
+        for line in seen:
+            syslog.syslog("face scan: " + line)
 
     lock = os.open(FACE_STORE + ".howdy-writers.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
@@ -635,7 +661,7 @@ def scan_face(user, label, device):
         os.replace(store + ".new", store)
     finally:
         os.close(lock)
-    print(f"SCAN done {len(taken)} {len(taken)}", flush=True)
+    print(f"SCAN done {len(taken)} {sum(p[1] for p in poses)}", flush=True)
 
 
 def act_face(args):

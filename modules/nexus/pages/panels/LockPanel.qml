@@ -54,6 +54,10 @@ PageBase {
             root.faceBusy = "";
             if (ok) {
                 root.newFaceLabel = "";
+                // (half of the angles at least, or it is little better than one picture)
+                const done = (output ?? "").match(/SCAN done (\d+) (\d+)/);
+                if (done && Number(done[1]) < Number(done[2]) * 0.6)
+                    root.faceError = Tr.tr("Saved, but only %1 of %2 pictures: scan again and turn your head as it says").arg(done[1]).arg(done[2]);
                 // Like Windows Hello: a face set up is a face that unlocks
                 GlobalConfig.lock.enableHowdy = true;
             } else if (!cancelled) {
