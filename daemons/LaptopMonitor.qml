@@ -244,9 +244,10 @@ Scope {
         target: root.panel
     }
 
-    // Battery saver: a little dimmer, and back where it was (automatic brightness finds its own
-    // level; a level the user picks meanwhile stays)
+    // Battery saver: a little dimmer, and back to exactly where it was, unless the light in the room
+    // or the user changed it meanwhile
     property real saverRestore: NaN
+    property real saverLog
 
     Connections {
         function onActiveChanged(): void {
@@ -254,14 +255,16 @@ Scope {
                 return;
             if (root.dimmed) {
                 root.dimRestore *= BatterySaver.active ? BatterySaver.brightness : 1 / 0.8;
-            } else if (root.autoActive && root.smoothLog >= 0) {
-                root.autoStep(true);
             } else if (BatterySaver.active) {
                 root.saverRestore = root.panel.brightness;
-                root.fadeTo(Math.max(0.02, root.panel.brightness * BatterySaver.brightness));
-            } else if (Number.isFinite(root.saverRestore)) {
-                root.fadeTo(root.saverRestore);
+                root.saverLog = root.smoothLog;
+                root.fadeTo(Math.max(0.01, root.panel.brightness * BatterySaver.brightness), root.autoActive);
+            } else if (Number.isFinite(root.saverRestore) && (!root.autoActive || Math.abs(root.smoothLog - root.saverLog) < 0.2)) {
+                root.fadeTo(root.saverRestore, root.autoActive);
                 root.saverRestore = NaN;
+            } else {
+                root.saverRestore = NaN;
+                root.autoStep(true);
             }
         }
 
