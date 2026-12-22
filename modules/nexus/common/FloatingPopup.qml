@@ -212,6 +212,7 @@ MouseArea {
             radius: parent.radius
             color: root.inDrawer
                 ? Colours.tPalette.m3surfaceContainer
+                : Colours.black ? Colours.palette.m3surfaceContainerHigh // (above the cards it opens over)
                 : (Colours.transparency.enabled ? Qt.alpha(Colours.palette.m3surfaceContainer, Math.max(Colours.transparency.base, 0.88)) : Colours.palette.m3surfaceContainer)
             border.width: 1
             border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)

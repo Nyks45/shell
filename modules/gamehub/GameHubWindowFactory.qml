@@ -139,7 +139,7 @@ Singleton {
             property string startGame: ""
             readonly property alias hubItem: hub
 
-            color: Colours.tPalette.m3surface
+            color: Colours.windowSurface
             surfaceFormat.opaque: false
 
             onClosed: visible = false

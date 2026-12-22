@@ -564,7 +564,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("True black")
-            subtext: Colours.light ? Tr.tr("Panels, menus and settings on pure black, where an OLED panel's pixels are off. For the dark mode: the light mode is on now") : Tr.tr("Panels, menus and settings on pure black, where an OLED panel's pixels are off. They are no longer see-through then")
+            subtext: Colours.light ? Tr.tr("Settings and other windows on pure black, where an OLED panel's pixels are off, and panels as dark glass. For the dark mode: the light mode is on now") : Tr.tr("Settings and other windows on pure black, where an OLED panel's pixels are off. Panels on the desktop turn into dark glass, and text and large coloured areas get a little calmer")
             checked: Colours.trueBlack
             onToggled: Laptop.set("trueBlack", checked)
         }

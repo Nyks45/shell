@@ -20,7 +20,7 @@ Item {
 
         onClose: root.close()
     }
-    property color blobColour: Colours.tPalette.m3surfaceContainerLow
+    property color blobColour: Colours.windowFrame
     // Has focus: a password request (polkit) then shows inside this window
     readonly property bool windowActive: Window.active
 
@@ -113,6 +113,16 @@ Item {
         borderRight: Tokens.padding.medium
         borderTop: Tokens.padding.medium
         borderBottom: Tokens.padding.medium
+    }
+
+    // On true black the frame is as black as the page: a line parts the sidebar from it
+    Rectangle {
+        visible: Colours.black
+        x: navPane.x + navPane.width + navPane.anchors.margins
+        y: Tokens.padding.large
+        width: 1
+        height: parent.height - Tokens.padding.large * 2
+        color: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
     }
 
     Rectangle {

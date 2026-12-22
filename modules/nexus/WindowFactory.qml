@@ -152,7 +152,7 @@ Singleton {
             property var startEntry: null
             readonly property alias nexusItem: nexus
 
-            color: Colours.tPalette.m3surface
+            color: Colours.windowSurface
             surfaceFormat.opaque: false
 
             onClosed: visible = false

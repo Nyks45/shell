@@ -44,8 +44,10 @@ Singleton {
 
     function alterColour(c: color, a: real, layer: int): color {
         const luminance = getLuminance(c);
+        if (luminance <= 0)
+            return Qt.rgba(0, 0, 0, a);
 
-        const offset = (!light || layer == 1 ? 1 : -layer / 2) * (light ? 0.2 : 0.3) * (1 - transparency.base) * (1 + wallLuminance * (light ? (layer == 1 ? 3 : 1) : 2.5));
+        const offset = (black ? 0.3 : 1) * (!light || layer == 1 ? 1 : -layer / 2) * (light ? 0.2 : 0.3) * (1 - transparency.base) * (1 + wallLuminance * (light ? (layer == 1 ? 3 : 1) : 2.5));
         const scale = (luminance + offset) / luminance;
         const r = Math.max(0, Math.min(1, c.r * scale));
         const g = Math.max(0, Math.min(1, c.g * scale));
@@ -67,19 +69,41 @@ Singleton {
         return Qt.hsla(c.hslHue, c.hslSaturation, 0.1, 1);
     }
 
-    // True black (dark mode only): backgrounds off altogether on an OLED panel, the cards on them
-    // just light enough to tell apart
+    // True black (dark mode only), made for an OLED panel in a dark room:
+    // - the pages of the shell's own windows are off altogether, their cards stand out clearly
+    // - panels on the desktop are smoked glass: solid black there is a hole in the wallpaper, and
+    //   saves nothing, they're small and soon gone
+    // - text and large coloured areas are a little calmer: full brightness on black glares and halos
     readonly property bool trueBlack: Laptop.saved.trueBlack ?? false
+    readonly property bool black: trueBlack && !light
+    // The page of a window (see-through like the panels otherwise)
+    readonly property color windowSurface: black ? palette.m3surface : tPalette.m3surface
+    // What is around the page: the frame with the sidebar (one with the page on black, a line parts them)
+    readonly property color windowFrame: black ? palette.m3surface : tPalette.m3surfaceContainerLow
+    // How much of a colour stays
     readonly property var blackened: ({
             background: 0,
             surface: 0,
             surfaceDim: 0,
-            surfaceContainerLowest: 0,
-            surfaceContainerLow: 0.35,
-            surfaceContainer: 0.45,
-            surfaceContainerHigh: 0.6,
-            surfaceContainerHighest: 0.75
+            surfaceContainerLowest: 0.55,
+            surfaceContainerLow: 0.8,
+            surfaceContainer: 0.88,
+            onSurface: 0.93,
+            onBackground: 0.93,
+            onSurfaceVariant: 0.93
         })
+    // Filled areas, only where light text stays readable on them (darker is more contrast then)
+    readonly property list<string> calmed: ["primaryContainer", "secondaryContainer", "tertiaryContainer", "errorContainer", "successContainer"]
+
+    function blackShare(name: string, colours: var): real {
+        if (calmed.includes(name)) {
+            const on = colours[`on${name[0].toUpperCase()}${name.slice(1)}`];
+            const own = getLuminance(`#${colours[name]}`);
+            return on && getLuminance(`#${on}`) > own + 0.2 ? Math.min(1, Math.max(0.6, 0.3 / own)) : 1;
+        }
+        return blackened[name] ?? 1;
+    }
+
     property string _loaded
 
     function blacken(c: color, keep: real): color {
@@ -111,7 +135,7 @@ Singleton {
         for (const [name, colour] of Object.entries(scheme.colours)) {
             const propName = name.startsWith("term") ? name : `m3${name}`;
             if (colours.hasOwnProperty(propName))
-                colours[propName] = trueBlack && scheme.mode !== "light" && blackened[name] !== undefined ? blacken(`#${colour}`, blackened[name]) : `#${colour}`;
+                colours[propName] = trueBlack && scheme.mode !== "light" ? blacken(`#${colour}`, blackShare(name, scheme.colours)) : `#${colour}`;
         }
     }
 
@@ -194,10 +218,10 @@ Singleton {
                 // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
                 cmds.push(`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`);
                 // (true black: so are the shell's own windows)
-                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", match = { class = "^org.quickshell$" }, opacity = "1 override", enabled = ${trueBlack && !light} })`);
+                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", match = { class = "^org.quickshell$" }, opacity = "1 override", enabled = ${black} })`);
                 _rulesRegistered = true;
             } else {
-                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", enabled = ${trueBlack && !light} })`);
+                cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", enabled = ${black} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", enabled = ${wantDrawersBlur} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", enabled = ${wantWidgetsBlur} })`);
             }
@@ -316,10 +340,11 @@ Singleton {
     }
 
     component Transparency: QtObject {
-        // (true black is only black when nothing shines through)
-        readonly property bool enabled: Tokens.transparency.enabled && !(root.trueBlack && !root.light)
-        readonly property real base: Math.max(0, Math.min(1, Tokens.transparency.base - (root.light ? 0.1 : 0)))
-        readonly property real layers: Math.max(0, Math.min(1, Tokens.transparency.layers))
+        readonly property bool enabled: Tokens.transparency.enabled
+        // (black needs less of itself to be dark)
+        readonly property real base: Math.max(0, Math.min(root.black ? 0.78 : 1, Tokens.transparency.base - (root.light ? 0.1 : 0)))
+        // (on black a thin card would hardly be there)
+        readonly property real layers: Math.max(root.black ? 0.8 : 0, Math.min(1, Tokens.transparency.layers))
 
         onEnabledChanged: {
             if (enabled)
@@ -344,7 +369,8 @@ Singleton {
         readonly property color m3neutral_variant_paletteKeyColor: root.layer(root.palette.m3neutral_variant_paletteKeyColor)
         readonly property color m3background: root.layer(root.palette.m3background, 0)
         readonly property color m3onBackground: root.layer(root.palette.m3onBackground)
-        readonly property color m3surface: root.layer(root.palette.m3surface, 0)
+        // (panels: a breath above black, or they'd have no edge in front of a black window)
+        readonly property color m3surface: root.layer(root.black ? root.blacken(root.palette.m3surfaceContainer, 0.75) : root.palette.m3surface, 0)
         readonly property color m3surfaceDim: root.layer(root.palette.m3surfaceDim, 0)
         readonly property color m3surfaceBright: root.layer(root.palette.m3surfaceBright, 0)
         readonly property color m3surfaceContainerLowest: root.layer(root.palette.m3surfaceContainerLowest)

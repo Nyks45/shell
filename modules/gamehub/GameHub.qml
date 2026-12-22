@@ -15,7 +15,7 @@ Item {
     property string initialSection: "library"
     property string initialGame: ""
     property bool _active: false
-    property color blobColour: Colours.tPalette.m3surfaceContainerLow
+    property color blobColour: Colours.windowFrame
     readonly property bool windowActive: Window.active
 
     readonly property GameHubState hubState: GameHubState {
@@ -123,6 +123,16 @@ Item {
         borderRight: Tokens.padding.medium
         borderTop: Tokens.padding.medium
         borderBottom: Tokens.padding.medium
+    }
+
+    // On true black the frame is as black as the page: a line parts the sidebar from it
+    Rectangle {
+        visible: Colours.black
+        x: navPane.x + navPane.width + navPane.anchors.margins
+        y: Tokens.padding.large
+        width: 1
+        height: parent.height - Tokens.padding.large * 2
+        color: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
     }
 
     GameHubNavPane {

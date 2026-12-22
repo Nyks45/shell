@@ -159,6 +159,9 @@ StyledWindow {
         height: Math.min(800, parent.height - 64)
         radius: Tokens.rounding.large
         color: Colours.palette.m3surface
+        // (its only edge in front of a black window)
+        border.width: Colours.black ? 1 : 0
+        border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.55)
         focus: true
 
         Keys.onEscapePressed: win.closeRequested()
