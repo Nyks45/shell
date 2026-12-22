@@ -580,7 +580,11 @@ PageBase {
         InfoRow {
             visible: PanelHours.available
             label: Tr.tr("Panel hours")
-            value: PanelHours.hours < 0.1 ? Tr.tr("Counting from now") : Tr.tr("%1 h since %2 (%3 h at full brightness), %4 h since its last rest").arg(PanelHours.hours.toFixed(PanelHours.hours < 10 ? 1 : 0)).arg(Qt.formatDate(new Date(PanelHours.since), "d MMM yyyy")).arg(PanelHours.weighed.toFixed(PanelHours.weighed < 10 ? 1 : 0)).arg(PanelHours.sinceRest.toFixed(1))
+            subtext: PanelHours.hours < 0.1 ? Tr.tr("Counting from now") : Tr.tr("%1 h since %2 (%3 h at full brightness), %4 h since its last rest").arg(PanelHours.hours.toFixed(PanelHours.hours < 10 ? 1 : 0)).arg(Qt.formatDate(new Date(PanelHours.since), "d MMM yyyy")).arg(PanelHours.weighed.toFixed(PanelHours.weighed < 10 ? 1 : 0)).arg(PanelHours.sinceRest.toFixed(1))
+        }
+
+        WearMapRow {
+            visible: PanelHours.available
         }
 
         RowButton {
