@@ -28,6 +28,8 @@ PersistentProperties {
     }
     property bool dashboard
     property bool utilities
+    // The page the island shows while it's open
+    property string islandPage
     property bool sidebar
     // Brought out by touch (a swipe in from an edge, a tap on the bar): a finger can't hover, so
     // it stays until a tap outside it (ContentWindow's focus grab) or the same swipe again

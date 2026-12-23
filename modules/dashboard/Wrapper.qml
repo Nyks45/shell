@@ -213,6 +213,20 @@ Item {
         screenState.dashboard = true;
     }
 
+    // The same shortcut again closes it
+    function togglePage(key: string): void {
+        if (shouldBeActive && pages[screenState.dashboardTab]?.key === key)
+            screenState.dashboard = false;
+        else
+            openPage(key);
+    }
+
+    Binding {
+        target: root.screenState
+        property: "islandPage"
+        value: root.shouldBeActive ? root.pages[root.screenState.dashboardTab]?.key ?? "" : ""
+    }
+
     // The overview page (the first page shown when it's turned off)
     function openAll(): void {
         openPage(pages.some(p => p.key === "dashboard") ? "dashboard" : (pages[0]?.key ?? ""));
@@ -248,24 +262,21 @@ Item {
         function onSidebarChanged(): void {
             if (root.screenState.sidebar) {
                 root.screenState.sidebar = false;
-                root.openPage("notifications");
+                root.togglePage("notifications");
             }
         }
 
         function onUtilitiesChanged(): void {
             if (root.screenState.utilities) {
                 root.screenState.utilities = false;
-                if (root.shouldBeActive && root.pages[root.screenState.dashboardTab]?.key === "quick")
-                    root.screenState.dashboard = false;
-                else
-                    root.openPage("quick");
+                root.togglePage("quick");
             }
         }
 
         function onSessionChanged(): void {
             if (root.screenState.session) {
                 root.screenState.session = false;
-                root.openPage("power");
+                root.togglePage("power");
             }
         }
 

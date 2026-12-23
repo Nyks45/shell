@@ -248,7 +248,13 @@ Scope {
             const screenState = ShellState.forActive();
             if (typeof screenState[drawer] !== "boolean")
                 return "unknown";
-            return screenState[drawer] ? "1" : "0";
+            // (these are pages of the island now)
+            const page = ({
+                    sidebar: "notifications",
+                    utilities: "quick",
+                    session: "power"
+                })[drawer];
+            return screenState[drawer] || (page && screenState.islandPage === page) ? "1" : "0";
         }
 
         target: "drawers"
