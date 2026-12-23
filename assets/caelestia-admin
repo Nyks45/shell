@@ -2915,6 +2915,40 @@ ACTIONS = {
 }
 
 
+# Never to be cut off halfway: packages half unpacked, a kernel without its initramfs, a partition half moved
+NO_SHUTDOWN = {
+    "install": "Installing apps",
+    "upgrade": "Updating the system",
+    "remove": "Removing apps",
+    "remove-orphans": "Removing apps",
+    "downgrade": "Changing an app's version",
+    "install-shell": "Updating the desktop",
+    "move-partition": "Moving a partition",
+    "fwupd-update": "Updating firmware",
+    "snapper-restore": "Restoring files",
+    "snapper-rollback": "Going back to a snapshot",
+    "boot-setup": "Changing the boot menu",
+    "boot-apply": "Changing the boot menu",
+    "boot-theme": "Changing the boot menu",
+    "boot-restore": "Changing the boot menu",
+    "kernel-install": "Installing a kernel",
+    "kernel-remove": "Removing a kernel",
+    "gpu-xe": "Changing the graphics driver",
+    "hibernation": "Setting up hibernation",
+    "adblock-setup": "Installing apps",
+}
+
+
+def hold_shutdown(why):
+    """Shutting down and restarting ask first while this runs. The lock ends with this process: its
+    holder waits on a pipe that closes then. (Sleep is harmless: everything goes on afterwards.)"""
+    try:
+        return subprocess.Popen(["systemd-inhibit", "--what=shutdown", "--mode=block", "--who=Settings", "--why=" + why, "cat"],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return None  # better an update without the lock than none
+
+
 def main(argv):
     global DRY
     if argv[:1] == ["--dry-run"]:
@@ -2929,6 +2963,7 @@ def main(argv):
     os.environ["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/bin"
     os.environ["LC_ALL"] = "C.UTF-8"
     sys.stdout, sys.stderr = Output(sys.stdout), Output(sys.stderr)
+    lock = hold_shutdown(NO_SHUTDOWN[argv[0]]) if argv[0] in NO_SHUTDOWN and not DRY else None  # noqa: F841 (held, not used)
     try:
         ACTIONS[argv[0]](argv[1:])
     except Refused as e:
