@@ -100,7 +100,14 @@ Singleton {
             pendingChanges = next;
             return;
         }
+        // Where it was when this was planned: names move on (logical partitions
+        // renumber, another stick becomes sda), a name alone isn't enough
+        const b = op.partId && op.type !== "create" ? previewBlock(op.partId) : null;
         const entry = Object.assign({
+            was: b ? {
+                offset: b.offset ?? -1,
+                size: b.size
+            } : null,
             id: `pending:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
         }, op);
         if (entry.type === "create" && !entry.partId)
@@ -273,40 +280,48 @@ Singleton {
         return null;
     }
 
+    // For caelestia-disks: the drive and place this is meant for, checked
+    // there against the disk itself (an offset of -1: a drive without partitions)
+    function seenArgs(op: var, offset: real, size: real): list<string> {
+        return [`--drive=${op.driveId}`, ...(offset >= 0 ? [`--at=${offset}`] : []), ...(size >= 0 ? [`--size=${size}`] : [])];
+    }
+
     function executeOp(op: var, next: var): void {
         if (op.type === "delete") {
-            run("delete", [op.partId], op.summary, ok => next(ok), "");
+            run("delete", [op.partId, ...seenArgs(op, op.was?.offset ?? -1, op.was?.size ?? -1)], op.summary, ok => next(ok), "");
             return;
         }
         if (op.type === "format") {
-            run("format", [op.partId, op.fstype, op.label || "", ...(op.flags ?? [])], op.summary, ok => next(ok), op.passphrase || "");
+            run("format", [op.partId, op.fstype, op.label || "", ...(op.flags ?? []), ...seenArgs(op, op.was?.offset ?? -1, op.was?.size ?? -1)], op.summary, ok => next(ok), op.passphrase || "");
             return;
         }
         if (op.type === "create") {
-            run("create", [op.driveBlock, String(op.offset), String(op.size), op.fstype, op.label || "", op.name || "", ...(op.flags ?? [])], op.summary, ok => next(ok), op.passphrase || "");
+            run("create", [op.driveBlock, String(op.offset), String(op.size), op.fstype, op.label || "", op.name || "", ...(op.flags ?? []), ...seenArgs(op, -1, -1)], op.summary, ok => next(ok), op.passphrase || "");
             return;
         }
         if (op.type === "reshape") {
+            const move = [op.driveDevice, String(op.partNumber), String(op.offset), String(op.oldOffset)];
+            const resize = (from, done) => run("resize", [op.partId, String(op.size), ...seenArgs(op, from, op.oldSize)], op.summary, done, "");
             if (op.size < op.oldSize && op.offset !== op.oldOffset) {
-                run("resize", [op.partId, String(op.size)], op.summary, ok => {
+                resize(op.oldOffset, ok => {
                     if (!ok) {
                         next(false);
                         return;
                     }
-                    Admin.run("move-partition", [op.driveDevice, String(op.partNumber), String(op.offset)], op.summary, ok2 => next(ok2));
-                }, "");
+                    Admin.run("move-partition", move, op.summary, ok2 => next(ok2));
+                });
             } else if (op.size > op.oldSize && op.offset !== op.oldOffset) {
-                Admin.run("move-partition", [op.driveDevice, String(op.partNumber), String(op.offset)], op.summary, ok => {
+                Admin.run("move-partition", move, op.summary, ok => {
                     if (!ok) {
                         next(false);
                         return;
                     }
-                    run("resize", [op.partId, String(op.size)], op.summary, ok2 => next(ok2), "");
+                    resize(op.offset, ok2 => next(ok2));
                 });
             } else if (op.offset !== op.oldOffset) {
-                Admin.run("move-partition", [op.driveDevice, String(op.partNumber), String(op.offset)], op.summary, ok => next(ok));
+                Admin.run("move-partition", move, op.summary, ok => next(ok));
             } else {
-                run("resize", [op.partId, String(op.size)], op.summary, ok => next(ok), "");
+                resize(op.oldOffset, ok => next(ok));
             }
             return;
         }
@@ -317,8 +332,13 @@ Singleton {
     // unplugged or changed by another program since.) EXPECTED: partitions this
     // batch already changed, { partId: { offset, size } }
     function queuedProblem(op: var, expected: var): string {
-        if (!drive(op.driveId))
+        const d = drive(op.driveId);
+        if (!d)
             return Tr.tr("The drive isn't connected any more");
+        // The same names can be another drive's by now
+        const changed = Tr.tr("The partition changed since this was planned");
+        if (d.block !== op.driveBlock || d.device !== op.driveDevice)
+            return changed;
         if (op.type === "create")
             return "";
         const b = block(op.partId);
@@ -328,8 +348,12 @@ Singleton {
         } : null);
         if (!cur)
             return Tr.tr("The partition isn't there any more");
+        if (driveOf(op.partId)?.id !== op.driveId)
+            return changed;
         if (op.type === "reshape" && (cur.offset !== op.oldOffset || cur.size !== op.oldSize))
-            return Tr.tr("The partition changed since this was planned");
+            return changed;
+        if (op.was && ((cur.offset ?? -1) !== op.was.offset || Math.abs(cur.size - op.was.size) > 4 * 1048576))
+            return changed;
         return "";
     }
 

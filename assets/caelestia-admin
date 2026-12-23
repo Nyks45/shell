@@ -1350,15 +1350,18 @@ DISK = re.compile(r"^/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|mmcblk[0-9]+|loop
 
 
 def act_move_partition(args):
-    """move-partition DISK NUMBER START: moves the partition (and its data) to start at
-    byte START, keeping its size. Never a mounted or system partition."""
-    need(args, 3, "move-partition DISK NUMBER START")
-    disk, num, start = args
-    if not DISK.match(disk) or not num.isdigit() or not start.isdigit():
+    """move-partition DISK NUMBER START FROM: moves the partition (and its data) that starts
+    at byte FROM to start at byte START, keeping its size. Never a mounted or system partition."""
+    need(args, 4, "move-partition DISK NUMBER START FROM")
+    disk, num, start, was = args
+    if not DISK.match(disk) or not num.isdigit() or not start.isdigit() or not was.isdigit():
         raise Refused("bad arguments")
     part = f"{disk}p{num}" if disk[-1].isdigit() else f"{disk}{num}"
     if not os.path.exists(part):
         raise Refused(f"no {part}")
+    # The number can be another partition's by now (sysfs counts in 512 bytes)
+    if int(open(f"/sys/class/block/{os.path.basename(part)}/start").read()) * 512 != int(was):
+        raise Refused(f"{part} isn't where it was when this was planned; look again and plan it anew")
     # mounted (directly, through a holder like LUKS/LVM, or as swap)?
     holders = os.listdir(f"/sys/class/block/{os.path.basename(part)}/holders")
     if holders:

@@ -460,7 +460,10 @@ subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
                     const lines = text.trim().split("\n");
                     root.homeBackupSameDev = lines[0] === "same";
                     const mnt = (lines[1] ?? "").trim();
-                    if (mnt && mnt !== (root.homeBackup.destMount ?? ""))
+                    // Only for a folder just picked: with the drive unplugged the
+                    // empty folder is on "/", which must not become its drive
+                    const away = ["/", "/home"].includes(mnt) && /^\/(mnt|media|run\/media)\//.test(root.homeBackup.dest ?? "");
+                    if (mnt && !away && !root.homeBackup.destMount)
                         root.saveHomeBackup({
                             destMount: mnt
                         });
@@ -737,10 +740,12 @@ subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
             visible: root.allowed
             icon: "add_a_photo"
             text: Tr.tr("Make a snapshot now")
-            subtext: root.config === "home" ? Tr.tr("Of your home folder (/home), as it is right now") : Tr.tr("Of the system drive, as it is right now")
+            subtext: root.config === "home" ? Tr.tr("Of your home folder (/home), as it is right now; kept until you delete it") : Tr.tr("Of the system drive, as it is right now; kept until you delete it")
             disabled: snapperProc.running
             onClicked: {
-                root.snapper(["create", "--cleanup-algorithm", "number", "--description", root.newDescription || Tr.tr("Made in Settings")]);
+                // No clean-up class: "number" would drop it after some ten
+                // package changes; made by hand it stays until deleted by hand
+                root.snapper(["create", "--description", root.newDescription || Tr.tr("Made in Settings")]);
                 root.newDescription = "";
             }
         }

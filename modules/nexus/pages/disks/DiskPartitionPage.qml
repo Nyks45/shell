@@ -336,14 +336,15 @@ PageBase {
 
         // ---- Mount at startup ---------------------------------------------
         SectionHeader {
-            visible: root.hasFs && !root.locked && root.fs?.type !== "swap"
+            visible: root.hasFs && !root.locked && root.fs?.type !== "swap" && (!root.p?.crypto || root.fs.fstab.length > 0)
             text: Tr.tr("At startup")
         }
 
         ToggleRow {
             readonly property var entry: root.fs?.fstab[0] ?? null
 
-            visible: root.hasFs && !root.locked && root.fs?.type !== "swap"
+            // An encrypted one stays locked at startup: nothing there to mount
+            visible: root.hasFs && !root.locked && root.fs?.type !== "swap" && (!root.p?.crypto || !!entry)
             text: Tr.tr("Mount at startup")
             subtext: root.p?.system ? Tr.tr("The system's own: managed by the system") : entry ? Tr.tr("At %1").arg(entry.dir) : Tr.tr("Off: mounted only when opened")
             checked: !!entry

@@ -42,11 +42,23 @@ ColumnLayout {
         return new Date(ts * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat);
     }
 
+    // The newest backup made on purpose: a restore first makes a safety copy
+    // of the state being left, which is newer but the wrong one to go back to
+    function latest(backups: var): var {
+        return backups.find(b => !b.auto) ?? backups[0];
+    }
+
+    // Its date, and whether it's such a safety copy
+    function backupName(b: var): string {
+        const when = formatEpoch(b.created) || b.id;
+        return b.auto ? Tr.tr("%1 (safety copy made before a restore)").arg(when) : when;
+    }
+
     function askRestoreSave(saveItem: var, backupItem: var): void {
         const runningWarn = Games.repoSaves?.gameRunning ? Tr.tr("R.E.P.O. is currently running. Close the game first so it does not overwrite the restored save.") : "";
         confirmDialog.ask({
             header: Tr.tr("Restore R.E.P.O. save?"),
-            body: Tr.tr("Restores \"%1\" from backup %2. If this save slot currently exists, a safety backup is created automatically first.").arg(saveItem.displayName || saveItem.id).arg(formatEpoch(backupItem.created) || backupItem.id),
+            body: Tr.tr("Restores \"%1\" from backup %2. If this save slot currently exists, a safety backup is created automatically first.").arg(saveItem.displayName || saveItem.id).arg(backupName(backupItem)),
             warning: runningWarn,
             confirmLabel: Tr.tr("Restore"),
             icon: "restore",
@@ -58,7 +70,7 @@ ColumnLayout {
         const runningWarn = Games.repoSaves?.gameRunning ? Tr.tr("R.E.P.O. is currently running. Close the game first so it does not overwrite the restored saves.") : "";
         confirmDialog.ask({
             header: Tr.tr("Restore all R.E.P.O. saves?"),
-            body: Tr.tr("Replaces the entire R.E.P.O. saves folder with full backup %1 (%2 saves, %3 files). Your current saves are backed up automatically first.").arg(formatEpoch(backupItem.created) || backupItem.id).arg(backupItem.saveCount ?? 0).arg(backupItem.fileCount ?? 0),
+            body: Tr.tr("Replaces the entire R.E.P.O. saves folder with full backup %1 (%2 saves, %3 files). Your current saves are backed up automatically first.").arg(backupName(backupItem)).arg(backupItem.saveCount ?? 0).arg(backupItem.fileCount ?? 0),
             warning: runningWarn,
             confirmLabel: Tr.tr("Restore all"),
             icon: "restore",
@@ -164,7 +176,7 @@ ColumnLayout {
                 disabled: root.busy
                 onClicked: {
                     if (root.allBackupsList.length > 0)
-                        root.askRestoreAll(root.allBackupsList[0]);
+                        root.askRestoreAll(root.latest(root.allBackupsList));
                 }
             }
 
@@ -333,7 +345,7 @@ ColumnLayout {
                             disabled: root.busy
                             onClicked: {
                                 if (saveRow.backups.length > 0)
-                                    root.askRestoreSave(saveRow.modelData, saveRow.backups[0]);
+                                    root.askRestoreSave(saveRow.modelData, root.latest(saveRow.backups));
                             }
                         }
 

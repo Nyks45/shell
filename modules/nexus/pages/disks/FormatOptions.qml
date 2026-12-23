@@ -98,7 +98,8 @@ ColumnLayout {
         text: root.spec.label
         placeholderText: Tr.tr("Name (optional)")
         leadingIcon: "label"
-        maximumLength: root.spec.fstype === "vfat" ? 11 : 32
+        maximumLength: root.spec.labelMax
+        supportingText: root.spec.labelFits ? "" : Tr.tr("Too long for this filesystem (letters like ş and ü count twice)")
         onTextChanged: root.spec.label = text
     }
 

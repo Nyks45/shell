@@ -10,7 +10,16 @@ QtObject {
     property bool erase
 
     readonly property bool encrypting: encrypt && fstype !== "swap" && fstype !== "empty"
-    readonly property bool valid: !encrypting || (passphrase.length > 0 && passphrase === repeat)
+    // The filesystems' own limits (bytes for most; caelestia-disks checks again)
+    readonly property int labelMax: ({
+            ext4: 16,
+            xfs: 12,
+            exfat: 11,
+            vfat: 11,
+            swap: 15
+        })[fstype] ?? 32
+    readonly property bool labelFits: (fstype === "exfat" || fstype === "ntfs" ? label.length : unescape(encodeURIComponent(label)).length) <= (fstype === "btrfs" || fstype === "f2fs" ? 255 : labelMax)
+    readonly property bool valid: labelFits && (!encrypting || (passphrase.length > 0 && passphrase === repeat))
 
     // Arguments for caelestia-disks after the type and label
     readonly property list<string> flags: [...(encrypting ? ["--encrypt"] : []), ...(erase ? ["--erase"] : [])]

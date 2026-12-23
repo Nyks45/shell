@@ -1227,6 +1227,107 @@ fn guard<'a>(
     Ok((d, p))
 }
 
+/// What the caller saw when it planned a change, as `--drive=ID --at=OFFSET --size=SIZE`:
+/// block names move on (logical partitions renumber, another stick becomes sda), so a name
+/// alone could mean another partition by the time the change runs.
+#[derive(Default)]
+struct Seen {
+    drive: Option<String>,
+    at: Option<u64>,
+    size: Option<u64>,
+}
+
+impl Seen {
+    fn from_args(args: &[String]) -> Result<Self, DiskErr> {
+        let num = |v: &str| {
+            v.parse::<u64>()
+                .map_err(|_| DiskErr::Usage("--at=OFFSET --size=SIZE: bytes".into()))
+        };
+        let mut seen = Self::default();
+        for a in args {
+            if let Some(v) = a.strip_prefix("--drive=") {
+                seen.drive = Some(v.to_string());
+            } else if let Some(v) = a.strip_prefix("--at=") {
+                seen.at = Some(num(v)?);
+            } else if let Some(v) = a.strip_prefix("--size=") {
+                seen.size = Some(num(v)?);
+            }
+        }
+        Ok(seen)
+    }
+
+    fn matches(&self, d: &DriveEntry, p: Option<&BlockEntry>) -> bool {
+        // A resize may end a little below the size asked for (alignment)
+        let near = |a: u64, b: u64| a.abs_diff(b) <= 4 * MIB;
+        self.drive.as_ref().is_none_or(|id| *id == d.id)
+            && self
+                .at
+                .is_none_or(|at| p.and_then(|p| p.offset) == Some(at))
+            && self
+                .size
+                .is_none_or(|s| near(p.map_or(d.size, |p| p.size), s))
+    }
+}
+
+/// A fresh snapshot in which PATH is still what the caller saw. udisks can be a moment behind
+/// right after another step (a partition just moved), so it gets a few seconds to agree.
+async fn seen_snapshot(
+    conn: &zbus::Connection,
+    path: &str,
+    args: &[String],
+) -> Result<Snapshot, DiskErr> {
+    let seen = Seen::from_args(args)?;
+    for round in 0.. {
+        let snap = fetch_snapshot(conn).await?;
+        let there = find_target(&snap, path).is_ok_and(|(d, p)| seen.matches(d, p));
+        if there {
+            return Ok(snap);
+        }
+        if round >= 12 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    Err(DiskErr::Refused(format!(
+        "{} isn't the partition this was planned for any more; look again and plan it anew",
+        path.rsplit('/').next().unwrap_or(path)
+    )))
+}
+
+/// Refused before anything is touched: mkfs would only complain after the partition was made.
+fn check_label(fstype: &str, label: &str) -> Result<(), DiskErr> {
+    let (len, max) = match fstype {
+        "ext2" | "ext3" | "ext4" => (label.len(), 16),
+        "swap" => (label.len(), 15),
+        "xfs" => (label.len(), 12),
+        "vfat" => (label.len(), 11),
+        "exfat" => (label.encode_utf16().count(), 11),
+        "ntfs" => (label.encode_utf16().count(), 128),
+        _ => (label.len(), 255),
+    };
+    if len > max {
+        return Err(DiskErr::Refused(format!(
+            "the name is too long for {fstype} (at most {max} letters; ç, ş, ü and the like count twice)"
+        )));
+    }
+    Ok(())
+}
+
+/// Mounting over a folder the system lives in would hide it at the next start.
+fn system_folder(dir: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    let exact = ["", "/home", "/root", "/mnt", "/media", "/opt", "/srv", "/var"];
+    let below = [
+        "/usr", "/etc", "/boot", "/efi", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/sys", "/dev", "/run",
+        "/tmp", "/var/lib", "/var/log", "/var/cache", "/var/tmp", "/.snapshots",
+    ];
+    dir.split('/').any(|c| c == "..")
+        || exact.contains(&dir)
+        || below
+            .iter()
+            .any(|b| dir.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with('/')))
+}
+
 fn build_format_opts(
     label: &str,
     encrypt: bool,
@@ -1332,7 +1433,7 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             Ok(0)
         }
         "format" => {
-            let u = "format BLOCK TYPE [LABEL] [--encrypt] [--erase]  (passphrase on stdin with --encrypt)";
+            let u = "format BLOCK TYPE [LABEL] [--encrypt] [--erase] [--drive=ID --at=OFFSET --size=SIZE]  (passphrase on stdin with --encrypt)";
             let path = arg(args, 0, u)?;
             let fstype = arg(args, 1, u)?;
             let label = args[2..]
@@ -1343,7 +1444,8 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             if !FS_TYPES.contains(&fstype.as_str()) {
                 return Err(DiskErr::Refused(format!("unknown filesystem {fstype}")));
             }
-            let snap = fetch_snapshot(conn).await?;
+            check_label(&fstype, label)?;
+            let snap = seen_snapshot(conn, &path, args).await?;
             guard(&snap, &path, "Format", true, false)?;
             let opts = build_format_opts(
                 label,
@@ -1388,7 +1490,8 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             if !FS_TYPES.contains(&fstype.as_str()) {
                 return Err(DiskErr::Refused(format!("unknown filesystem {fstype}")));
             }
-            let snap = fetch_snapshot(conn).await?;
+            check_label(&fstype, label)?;
+            let snap = seen_snapshot(conn, &path, args).await?;
             let (d, _) = find_target(&snap, &path)?;
             if d.table.is_empty() {
                 return Err(DiskErr::Refused("the drive has no partition table".into()));
@@ -1424,8 +1527,8 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             Ok(0)
         }
         "delete" => {
-            let path = arg(args, 0, "delete PARTITION")?;
-            let snap = fetch_snapshot(conn).await?;
+            let path = arg(args, 0, "delete PARTITION [--drive=ID --at=OFFSET --size=SIZE]")?;
+            let snap = seen_snapshot(conn, &path, args).await?;
             guard(&snap, &path, "Delete", true, false)?;
             let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
             opts.insert("tear-down", Value::Bool(true));
@@ -1438,7 +1541,7 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             let new_size: u64 = arg(args, 1, u)?
                 .parse()
                 .map_err(|_| DiskErr::Usage(u.into()))?;
-            let snap = fetch_snapshot(conn).await?;
+            let snap = seen_snapshot(conn, &path, args).await?;
             let (d, p_opt) = find_target(&snap, &path)?;
             let p = p_opt.filter(|p| p.number.is_some()).ok_or_else(|| {
                 DiskErr::Refused("not a partition".into())
@@ -1662,6 +1765,11 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                     .any(|c| matches!(c, ' ' | '\t' | '\n' | '#'))
             {
                 return Err(DiskErr::Refused("bad mount point or options".into()));
+            }
+            if system_folder(&dirpath) {
+                return Err(DiskErr::Refused(format!(
+                    "{dirpath} is the system's own folder; pick another one (such as /mnt/NAME)"
+                )));
             }
             let snap = fetch_snapshot(conn).await?;
             let (d, p) = find_target(&snap, &path)?;
@@ -2325,5 +2433,38 @@ mod tests {
     #[test]
     fn self_test_ok() {
         assert!(self_test().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod seen_tests {
+    use super::{Seen, check_label, system_folder};
+
+    #[test]
+    fn labels_fit_their_filesystem() {
+        assert!(check_label("ext4", "External backup disk").is_err());
+        assert!(check_label("ext4", "sixteen-letters-").is_ok());
+        assert!(check_label("ext4", "şşşşşşşşş").is_err());
+        assert!(check_label("exfat", "şşşşşşşşş").is_ok());
+        assert!(check_label("xfs", "thirteen-char").is_err());
+        assert!(check_label("btrfs", "External backup disk").is_ok());
+    }
+
+    #[test]
+    fn system_folders_are_no_mount_points() {
+        for d in ["/", "//", "/home", "/home/", "/usr/share", "/etc", "/boot/efi", "/var/lib/x", "/mnt/../etc", "/mnt"] {
+            assert!(system_folder(d), "{d}");
+        }
+        for d in ["/mnt/Backup", "/home/me/Games", "/media/x", "/usrdata", "/data", "/var/games"] {
+            assert!(!system_folder(d), "{d}");
+        }
+    }
+
+    #[test]
+    fn seen_is_read_from_the_flags() {
+        let a = ["x".to_string(), "--at=1048576".into(), "--size=5".into(), "--drive=/d".into()];
+        let s = Seen::from_args(&a).ok().unwrap();
+        assert_eq!((s.at, s.size, s.drive.as_deref()), (Some(1_048_576), Some(5), Some("/d")));
+        assert!(Seen::from_args(&["--at=x".to_string()]).is_err());
     }
 }
