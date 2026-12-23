@@ -20,6 +20,7 @@ qml_module(caelestia-services
         lyriccandidate.cpp
         lyrics.cpp
         sessionmanager.cpp
+        screenkeeper.cpp
         networkusage.cpp
         hyprdevices.cpp
         hyprextras.cpp

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia.Services
 import Caelestia.State
 
 Scope {
@@ -16,12 +17,37 @@ Scope {
         target: RuntimeState
     }
 
+    // Asked for by hand, or by an app showing a video, a stream or a call
     LazyLoader {
-        active: RuntimeState.inhibitIdle
+        active: RuntimeState.inhibitIdle || ScreenKeeper.active
 
         Scope {
+            id: keeper
+
+            // Hyprland looks at a request once, as it comes, and drops it when its window isn't on the
+            // screen yet (then only a window switch made it count): asked once the window is there, and
+            // again after a screen came or went
+            property bool ready
+
+            Timer {
+                id: settle
+
+                interval: 400
+                running: true
+                onTriggered: keeper.ready = true
+            }
+
+            Connections {
+                function onScreensChanged(): void {
+                    keeper.ready = false;
+                    settle.restart();
+                }
+
+                target: Quickshell
+            }
+
             IdleInhibitor {
-                enabled: true
+                enabled: keeper.ready
                 window: PanelWindow {
                     implicitWidth: 0
                     implicitHeight: 0

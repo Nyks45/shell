@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
+import Caelestia.Services
 import qs.services
 import qs.utils
 import qs.modules.lock
@@ -614,7 +615,8 @@ Scope {
     property bool dimmed
     property bool dimOff  // "dimmed" all the way: the screen off
     property real dimRestore: NaN
-    readonly property bool playing: Players.list.some(p => p.isPlaying)
+    // (an app that asks to keep the screen on plays too: a stream or a call isn't a media player)
+    readonly property bool playing: ScreenKeeper.active || Players.list.some(p => p.isPlaying)
     readonly property bool shouldDim: Laptop.presenceDim && here && !facing && shortIdle.isIdle && !playing && !locked && !screenOff && panel !== null
 
     onShouldDimChanged: {

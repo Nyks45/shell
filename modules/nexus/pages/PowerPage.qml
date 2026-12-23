@@ -114,6 +114,9 @@ PageBase {
         for (const item of activeInhibitors)
             if (!reasons.includes(item))
                 reasons.push(item);
+        for (const app of ScreenKeeper.apps)
+            if (!reasons.includes(app))
+                reasons.push(app);
         if (GlobalConfig.general.idle.inhibitWhenAudio) {
             for (const p of Players.list) {
                 if (p?.isPlaying) {
