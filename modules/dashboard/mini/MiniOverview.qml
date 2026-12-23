@@ -139,7 +139,8 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: root.player ? (root.player.trackArtist || Players.getIdentity(root.player)) : Music.last ? Tr.tr("Last played · %1").arg(Music.last.artist) : Tr.tr("Play your liked songs")
+                                text: root.player ? (root.player.trackArtist || Players.getIdentity(root.player)) : Music.last ? Tr.tr("Last played · %1").arg(Music.last.artist) : ""
+                                visible: text !== ""
                                 color: musicCard.hasArt ? Qt.rgba(1, 1, 1, 0.72) : Colours.palette.m3onSurfaceVariant
                                 font: Tokens.font.label.small
                                 elide: Text.ElideRight
@@ -171,7 +172,7 @@ Item {
                         IconButton {
                             type: IconButton.Text
                             icon: "skip_next"
-                            disabled: !root.player
+                            visible: !!root.player
                             inactiveOnColour: musicCard.hasArt ? "#ffffff" : Colours.palette.m3onSurfaceVariant
                             activeOnColour: musicCard.hasArt ? musicCard.accent : Colours.palette.m3primary
                             onClicked: root.player?.next()

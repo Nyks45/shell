@@ -125,7 +125,7 @@ Item {
 
                         StyledText {
                             Layout.alignment: Qt.AlignHCenter
-                            text: day.index === 0 ? Tr.trCtx("Today", "forecast column") : new Date(day.modelData.date).toLocaleDateString(Qt.locale(), "ddd")
+                            text: day.index === 0 ? Tr.trCtx("Today", "forecast column") : Qt.formatDate(new Date(day.modelData.date), "ddd")
                             font: Tokens.font.label.medium
                         }
 

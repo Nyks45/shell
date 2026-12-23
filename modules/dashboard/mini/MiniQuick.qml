@@ -807,7 +807,7 @@ Item {
 
                                 target: card
                                 property: "dx"
-                                to: card.width + Tokens.padding.large
+                                to: card.width + card.Tokens.padding.large
                                 duration: Tokens.anim.durations.normal
                                 easing: Tokens.anim.emphasizedAccel
                             }

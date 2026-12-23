@@ -598,7 +598,7 @@ PageBase {
                         TextButton {
                             required property var modelData
 
-                            text: new Date(modelData.started * 1000).toLocaleString(Qt.locale(), "d MMM HH:mm")
+                            text: Qt.formatDateTime(new Date(modelData.started * 1000), "d MMM HH:mm")
                             isToggle: true
                             followChecked: true
                             checked: modelData.path === root.log?.path

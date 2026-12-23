@@ -59,6 +59,9 @@ Item {
     readonly property real pullPeek: Math.max(0, Math.min(1, pull / pillPull))
     readonly property real pullMorph: Math.max(0, Math.min(1, (pull - pillPull) / (openPull - pillPull)))
 
+    // A finger is on the open island (or just left it)
+    property bool fingerIn
+
     function beginPull(): void {
         content.warm = true;
         if (!shouldBeActive && !screenState.dashboardSolo) {
@@ -109,6 +112,32 @@ Item {
         anchors.fill: parent
         z: 1000
         visible: root.shouldBeActive || root.screenState.touchPeek || root.peeking || root.pulling
+
+        // Opened by a shortcut or the pointer and now used by finger: it's touch's from here on, so it
+        // doesn't go when the finger lifts, and a tap outside puts it away
+        PointHandler {
+            acceptedDevices: PointerDevice.TouchScreen
+            onActiveChanged: {
+                if (active) {
+                    fingerOff.stop();
+                    root.fingerIn = root.shouldBeActive;
+                } else if (root.fingerIn) {
+                    fingerOff.restart();
+                }
+            }
+        }
+
+        // (only once the tap is through: the grab for taps outside would cancel it)
+        Timer {
+            id: fingerOff
+
+            interval: 80
+            onTriggered: {
+                if (root.shouldBeActive)
+                    root.screenState.touchOpened = true;
+                root.fingerIn = false;
+            }
+        }
 
         DragHandler {
             id: pullUp

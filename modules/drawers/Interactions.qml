@@ -141,7 +141,7 @@ CustomMouseArea {
     }
     onContainsMouseChanged: {
         // What touch brought out doesn't go when a finger lifts (which is a leave)
-        if (!containsMouse && !screenState.touchOpened) {
+        if (!containsMouse && !screenState.touchOpened && !panels.dashboard.fingerIn) {
             // Only hide if not activated by shortcut
             if (!osdShortcutActive && !screenState.osdExpanded) {
                 screenState.osd = false;
@@ -301,7 +301,7 @@ CustomMouseArea {
         const showDashboard = Config.dashboard.showOnHover && inTopPanel(panels.dashboard, x, y);
         panels.dashboard.peeking = showDashboard && event.source === Qt.MouseEventNotSynthesized && !screenState.touchOpened;
 
-        if (screenState.touchOpened) {
+        if (screenState.touchOpened || panels.dashboard.fingerIn) {
             // Brought out by touch: it stays (a tap outside puts it away)
         } else if (!dashboardShortcutActive) {
             if (!showDashboard && !screenState.dashboardSticky)
