@@ -16,6 +16,7 @@ import codecs
 import errno
 import fcntl
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -1423,13 +1424,17 @@ KERN_BEGIN = "    # BEGIN caelestia-kernels (other kernels, managed by Settings 
 KERN_END = "    # END caelestia-kernels"
 
 
-def refind_lines():
+def refind_path():
     path = REFIND_CONF
     if DRY and not os.access(path, os.R_OK):
         exported = os.path.join(BOOT_EXPORT, "EFI/refind/refind.conf")
         if os.access(exported, os.R_OK):
             path = exported
-    return open(path).read().split("\n")
+    return path
+
+
+def refind_lines():
+    return open(refind_path()).read().split("\n")
 
 
 def refind_write(lines, backup=True):
@@ -1821,6 +1826,13 @@ def act_boot_restore(args):
     if not os.path.isfile(prev):
         raise Refused("no previous boot menu backup found")
     prev_lines = open(prev).read().split("\n")
+    # Kernels removed since then would come back in the menu, one of them maybe as the default
+    here = sorted(f[len("vmlinuz-"):] for f in os.listdir("/boot") if f.startswith("vmlinuz-"))
+    named = {m.group(1) for l in prev_lines if (m := re.match(r"^\s*loader\s+/?vmlinuz-(\S+)\s*$", l))}
+    for gone in sorted(named - set(here)):
+        _drop_kernel(prev_lines, gone, [k for k in (running_kernel(), *here) if k in here])
+    if find_linux_entry(prev_lines) is not None:
+        _rebuild_kernels_block(prev_lines)
     refind_write(prev_lines)
     print("Restored the previous boot menu", flush=True)
 
@@ -1903,8 +1915,8 @@ def entry_icon(lines, name, spec, user_home):
 
 def act_boot_apply(args):
     """boot-apply: the settings' draft of the boot menu, all at once (JSON on
-    stdin: set, theme, background, entries [{name, newName, icon, visible}],
-    order, options), written once."""
+    stdin: seen (sha256 of the refind.conf it was made from), set, theme, background,
+    entries [{name, newName, icon, visible}], order, options), written once."""
     need(args, 0, "boot-apply  (JSON on stdin)")
     try:
         d = json.loads(sys.stdin.read() or "{}")
@@ -1913,6 +1925,12 @@ def act_boot_apply(args):
     user = caller()
     home = pwd.getpwnam(user).pw_dir
     lines = refind_lines()
+    # The draft holds whole lists (Linux options, tools, order) made from the copy the settings
+    # read: were that copy older than the menu itself, writing them would undo what changed since
+    if d.get("seen") != hashlib.sha256(open(refind_path(), "rb").read()).hexdigest():
+        boot_export()
+        raise Refused("the boot menu has changed since the settings read it; nothing was written. "
+                      "The page shows it as it is now: make your change again")
     # Menu settings (each checked like boot-set)
     # entry renames first, so a default_selection can name the new name
     for key, val in (d.get("set") or {}).items():
@@ -2061,10 +2079,18 @@ def kernel_pkgs(name):
 
 
 def running_kernel():
+    """The running kernel's package name, "" when it can't be told."""
     try:
         return open(f"/usr/lib/modules/{os.uname().release}/pkgbase").read().strip()
     except OSError:
-        return ""
+        pass
+    # Updated since the start: its modules folder is gone, but the initramfs it started with
+    # (rEFInd puts it on the command line) carries the name
+    try:
+        m = re.search(r"\binitrd=\S*initramfs-(linux[a-z0-9-]*?)(?:-fallback)?\.img", open("/proc/cmdline").read())
+    except OSError:
+        m = None
+    return m.group(1) if m else ""
 
 
 def act_kernel_install(args):
@@ -2129,7 +2155,10 @@ def act_kernel_remove(args):
     name = args[0]
     if not KERNEL.match(name):
         raise Refused("not a kernel package name")
-    if name == running_kernel():
+    running = running_kernel()
+    if not running:
+        raise Refused("can't tell which kernel is running now; restart first")
+    if name == running:
         raise Refused("that's the kernel running now")
     installed = [f[len("vmlinuz-"):] for f in os.listdir("/boot") if f.startswith("vmlinuz-")]
     if name not in installed:

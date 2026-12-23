@@ -6,6 +6,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use sha2::{Digest, Sha256};
+
 use crate::{out_json, sh, strip_html_collapse};
 
 const BOOT_EXPORT: &str = "/var/lib/caelestia/boot";
@@ -461,6 +463,8 @@ pub fn cmd_boot() -> i32 {
         "exported": true,
         "setup": setup,
         "exportedAt": exported_at,
+        // boot-apply refuses a draft made from another state of the file
+        "seen": format!("{:x}", Sha256::digest(fs::read(&conf).unwrap_or_default())),
         "linuxEntry": main_entry.as_ref().and_then(|e| e.get("name")).and_then(|v| v.as_str()).unwrap_or(""),
         "defaultKernel": default_kernel,
         "installedKernels": installed_kernels,
@@ -535,6 +539,18 @@ fn is_kernel_pkg_name(n: &str) -> bool {
     !excluded
 }
 
+/// The kernel's package name from `initrd=\initramfs-NAME.img` on the command line.
+fn initrd_kernel(cmdline: &str) -> Option<String> {
+    let file = cmdline
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("initrd="))?
+        .rsplit(['/', '\\'])
+        .next()?;
+    let name = file.strip_prefix("initramfs-")?.strip_suffix(".img")?;
+    let name = name.strip_suffix("-fallback").unwrap_or(name);
+    name.starts_with("linux").then(|| name.to_string())
+}
+
 pub fn cmd_kernels() -> i32 {
     let running_rel = uname_release();
     let (q_out, l_out) = std::thread::scope(|s| {
@@ -560,6 +576,19 @@ pub fn cmd_kernels() -> i32 {
         .filter(|p| p.is_file())
         .collect();
     pkgbase_files.sort();
+
+    // After an update without a restart the running kernel's folder is gone: go by the
+    // initramfs it started with
+    let running_name = if pkgbase_files
+        .iter()
+        .any(|p| p.parent().is_some_and(|d| d.ends_with(&running_rel)))
+    {
+        None
+    } else {
+        fs::read_to_string("/proc/cmdline")
+            .ok()
+            .and_then(|c| initrd_kernel(&c))
+    };
 
     let mut installed = Vec::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -590,7 +619,7 @@ pub fn cmd_kernels() -> i32 {
             "name": base,
             "version": ver,
             "release": rel,
-            "running": rel == running_rel,
+            "running": rel == running_rel || running_name.as_ref() == Some(&base),
             "headers": headers,
             "nvidia": nv,
         }));
@@ -941,7 +970,16 @@ pub fn cmd_fwupd(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::said;
+    use super::{initrd_kernel, said};
+
+    #[test]
+    fn kernel_name_from_the_command_line() {
+        let k = |c: &str| initrd_kernel(c);
+        assert_eq!(k("rw quiet initrd=\\initramfs-linux-cachyos.img").as_deref(), Some("linux-cachyos"));
+        assert_eq!(k("initrd=/boot/initramfs-linux-lts-fallback.img rw").as_deref(), Some("linux-lts"));
+        assert_eq!(k("rw quiet"), None);
+        assert_eq!(k("initrd=\\intel-ucode.img"), None);
+    }
 
     #[test]
     fn error_line_with_words() {

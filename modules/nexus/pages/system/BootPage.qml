@@ -29,6 +29,7 @@ PageBase {
     // The draft and what it started from (see makeDraft)
     property var draft: null
     property var start: null
+    property bool keepDraft
     // An entry being changed (its editor below the list open)
     property string editing
     readonly property int editIndex: draft ? draft.entries.findIndex(e => e.name === editing) : -1
@@ -155,6 +156,7 @@ PageBase {
     // The draft's changes for boot-apply
     function payload(): var {
         const p = {
+            seen: boot.seen,
             set: {}
         };
         if (draft.timeout !== start.timeout)
@@ -201,8 +203,11 @@ PageBase {
     }
 
     function apply(): void {
-        Admin.exec(["pkexec", Admin.helper, "boot-apply"], applyWhat, ok => {
-            if (ok)
+        Admin.exec(["pkexec", Admin.helper, "boot-apply"], applyWhat, (ok, output, cancelled) => {
+            // Also after a refusal: the menu may have changed since it was read
+            // (if it hasn't, what was being changed stays)
+            root.keepDraft = !ok;
+            if (!cancelled)
                 root.load();
         }, JSON.stringify(payload()));
     }
@@ -1040,8 +1045,11 @@ PageBase {
             stdout: StdioCollector {
                 onStreamFinished: {
                     try {
+                        const seen = root.boot?.seen;
                         root.boot = JSON.parse(text);
-                        if (root.boot.exported) {
+                        const keep = root.keepDraft && root.draft && seen === root.boot.seen;
+                        root.keepDraft = false;
+                        if (root.boot.exported && !keep) {
                             root.start = root.makeDraft(root.boot);
                             root.draft = JSON.parse(JSON.stringify(root.start));
                         }
