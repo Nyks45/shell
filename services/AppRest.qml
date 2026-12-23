@@ -132,7 +132,11 @@ Singleton {
                 const name = n === "workspace" ? event.data : event.parse(2)[0];
                 root.update(Hyprland.toplevels.values.filter(t => (t.workspace?.name ?? t.lastIpcObject?.workspace?.name) === name).map(t => t.address));
                 soon.restart();
-            } else if (["focusedmon", "movewindow", "closewindow", "pin", "monitoradded", "monitorremoved"].includes(n)) {
+            } else if (n === "movewindow") {
+                // (perhaps into sight: at once, not when the new list has come)
+                root.update([event.parse(2)[0]]);
+                soon.restart();
+            } else if (["focusedmon", "closewindow", "pin", "monitoradded", "monitorremoved"].includes(n)) {
                 root.update([]);
                 soon.restart();
             }
