@@ -44,10 +44,16 @@ PageBase {
     property string passwordStatus
     property string passwordWarning
     property bool passwordFailed
+    // The keyring dialog's
+    property string keyringPassword
+    property string keyringError
 
     title: Tr.tr("Account")
 
-    Component.onCompleted: Users.reload()
+    Component.onCompleted: {
+        Users.reload();
+        Keyring.reload();
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -426,6 +432,8 @@ PageBase {
                         root.passwordFailed = false;
                         root.passwordWarning = warn ? warn.replace(/^KEYRING_WARN:\s*/, "") : "";
                         root.passwordStatus = Tr.tr("Password changed");
+                        if (Keyring.kept && !warn)
+                            Keyring.remember(pw, Tr.tr("Keep the new keyring password"), null);
                         passwordStatusReset.restart();
                     } else {
                         root.passwordStatus = "";
@@ -454,6 +462,82 @@ PageBase {
             iconColour: root.passwordFailed ? Colours.palette.m3error : Colours.palette.m3primary
             label: root.passwordFailed ? Tr.tr("Password wasn't changed") : Tr.tr("Keyring note")
             subtext: root.passwordWarning
+        }
+
+        DialogRowButton {
+            id: keyringDialog
+
+            readonly property string what: Tr.tr("Keep the keyring password")
+            readonly property bool busy: Admin.jobs.some(j => j.what === what)
+
+            visible: Keyring.possible && (!Keyring.kept || Keyring.stale)
+            rootParent: root.flickable
+            openHeight: Math.min(root.flickable.height * 0.95, 400)
+            icon: "key_vertical"
+            label: busy ? Tr.tr("Checking the password…") : Keyring.stale ? Tr.tr("Saved passwords: type the password again") : Tr.tr("Open saved passwords after face unlock")
+            header: Tr.tr("Open saved passwords after face unlock")
+            acceptLabel: Tr.trCtx("Save", "button")
+            acceptAllowed: root.keyringPassword.length > 0 && !busy
+
+            content: Component {
+                ColumnLayout {
+                    spacing: Tokens.spacing.large
+
+                    StyledText {
+                        Layout.fillWidth: true
+                        Layout.topMargin: Tokens.spacing.medium
+                        text: Tr.tr("Apps then don't ask for the keyring password when your face unlocked the computer first. It's usually your sign-in password. It is kept encrypted by this computer's security chip, and your apps can't read it.")
+                        color: Colours.palette.m3onSurfaceVariant
+                        font: Tokens.font.body.small
+                        wrapMode: Text.WordWrap
+                    }
+
+                    StyledTextField {
+                        Layout.fillWidth: true
+                        echoMode: TextInput.Password
+                        placeholderText: Tr.tr("Keyring password")
+                        leadingIcon: "lock"
+                        Component.onCompleted: forceActiveFocus()
+                        onTextChanged: root.keyringPassword = text
+                        onAccepted: if (keyringDialog.acceptAllowed) {
+                            keyringDialog.accepted();
+                            keyringDialog.open = false;
+                        }
+                    }
+
+                    Item {
+                        Layout.fillHeight: true
+                    }
+                }
+            }
+
+            onOpenChanged: if (!open)
+                root.keyringPassword = ""
+            onAccepted: {
+                const pw = root.keyringPassword;
+                root.keyringPassword = "";
+                root.keyringError = "";
+                Keyring.remember(pw, what, (ok, out, cancelled) => {
+                    if (!ok && !cancelled)
+                        root.keyringError = out.trim() || Tr.tr("Couldn't keep the password.");
+                });
+            }
+        }
+
+        InfoRow {
+            visible: root.keyringError !== ""
+            icon: "error"
+            iconColour: Colours.palette.m3error
+            label: Tr.tr("The keyring password wasn't kept")
+            subtext: root.keyringError
+        }
+
+        RowButton {
+            visible: Keyring.kept && !Keyring.stale
+            icon: "key_vertical"
+            text: Tr.tr("Saved passwords open after face unlock")
+            subtext: Tr.tr("Tap to remove the kept password")
+            onClicked: Keyring.forget(Tr.tr("Remove the kept keyring password"))
         }
 
         // ---- Your groups ----------------------------------------------------

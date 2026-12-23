@@ -52,6 +52,11 @@ SENT="$1"
 touch "$SENT"
 # A keyring prompt left from before the unlock (only on this first run)
 pkill -x gcr-prompter >/dev/null 2>&1 || true
+# Unlocked by face, nothing opened the keyring: with the kept password (Settings > Account),
+# before the apps below can ask for it
+if "$2" status 2>/dev/null | grep -q '"kept": true' && busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null | grep -q true; then
+    timeout 10 pkexec "$2" open >/dev/null 2>&1 || true
+fi
 python3 - <<'PY'
 import glob, os, re, subprocess
 d = os.path.expanduser("~/.config/autostart")
@@ -69,7 +74,7 @@ for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
     if cmd:
         subprocess.Popen(["sh", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 PY
-`, "sh", sentinel]);
+`, "sh", sentinel, Keyring.helper]);
     }
 
     WlSessionLock {

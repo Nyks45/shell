@@ -115,6 +115,7 @@ if("shell" IN_LIST ENABLE_MODULES)
     install(PROGRAMS assets/caelestia-presence DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-camera DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-face-list DESTINATION "${INSTALL_LIBDIR}")
+install(PROGRAMS assets/caelestia-keyring DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-studio-effects DESTINATION "${INSTALL_LIBDIR}")
     install(FILES assets/udev/70-caelestia-presence.rules DESTINATION "${CMAKE_INSTALL_LIBDIR}/udev/rules.d")
     # Lets the VPN toggle start and stop on-demand VPN services (WARP) without a password

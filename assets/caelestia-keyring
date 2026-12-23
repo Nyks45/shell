@@ -1,0 +1,145 @@
+#!/usr/bin/python3 -I
+"""Opens the login keyring after an unlock without a password (your face).
+
+  status     what's kept (JSON; needs no root)
+  remember   keeps the keyring's password, read as one line on stdin
+  open       opens the keyring with it, if it's locked
+  forget     removes it
+
+All but status run as root, through pkexec (org.caelestia.shell.keyring, no
+password for the user at the seat), for the calling user only. The password is
+also the sign-in one, so it's never readable for the user's programs: sealed by
+the TPM to this computer and its Secure Boot state (systemd-creds, PCR 7) in a
+file only root can read, and handed to the keyring daemon's own socket, never
+over the session bus.
+"""
+
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+
+DIR = "/var/lib/caelestia/keyring"
+RUN = "/run/user/%d/keyring/control"
+# (its socket may be systemd's: socket activation)
+DAEMONS = ("/usr/bin/gnome-keyring-daemon", "/usr/lib/systemd/systemd")
+CREDS = "/usr/bin/systemd-creds"
+UNLOCK = 1
+OK, DENIED = 0, 1
+
+
+def files(uid):
+    return f"{DIR}/{uid}.cred", f"{DIR}/{uid}.stale"
+
+
+def unlock(uid, password):
+    """0 = open (also when it already was), 1 = wrong password, None = no keyring."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(10)
+    try:
+        # The daemon only listens to its own user
+        os.seteuid(uid)
+        try:
+            s.connect(RUN % uid)
+        finally:
+            os.seteuid(0)
+        pid, peer, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if peer != uid or os.readlink(f"/proc/{pid}/exe") not in DAEMONS:
+            return None
+        body = struct.pack(">II", UNLOCK, len(password)) + password
+        s.sendall(b"\0")
+        s.sendall(struct.pack(">I", len(body) + 4) + body)
+        answer = b""
+        while len(answer) < 8:
+            part = s.recv(8 - len(answer))
+            if not part:
+                return None
+            answer += part
+        return struct.unpack(">II", answer)[1]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def creds(*args, data=b""):
+    return subprocess.run([CREDS, *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+
+
+def remember(uid):
+    password = sys.stdin.buffer.readline(4096).rstrip(b"\r\n")
+    if not password or b"\0" in password:
+        return "No password given."
+    result = unlock(uid, password)
+    if result == DENIED:
+        return "That isn't the keyring's password."
+    if result != OK:
+        return "The keyring doesn't answer."
+    sealed = creds("encrypt", f"--name=keyring-{uid}", "--with-key=host+tpm2", "--tpm2-pcrs=7", "-", "-", data=password)
+    if sealed.returncode or not sealed.stdout:
+        return "The security chip couldn't keep the password."
+    cred, stale = files(uid)
+    os.makedirs(DIR, mode=0o755, exist_ok=True)
+    fd = os.open(cred + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(sealed.stdout)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(cred + ".new", cred)
+    if os.path.exists(stale):
+        os.unlink(stale)
+    return ""
+
+
+def open_keyring(uid):
+    cred, stale = files(uid)
+    if not os.path.exists(cred):
+        return ""
+    plain = creds("decrypt", f"--name=keyring-{uid}", cred, "-")
+    result = DENIED if plain.returncode else unlock(uid, plain.stdout)
+    if result == DENIED:
+        # The password or Secure Boot's keys changed: Settings asks for it again
+        open(stale, "w").close()
+        return "The kept password doesn't fit any more."
+    if result == OK and os.path.exists(stale):
+        os.unlink(stale)
+    return "" if result == OK else "The keyring doesn't answer."
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) == 2 else ""
+    if what == "status":
+        cred, stale = files(os.getuid())
+        print(json.dumps({
+            "possible": os.path.exists("/dev/tpmrm0") and os.path.exists(CREDS) and os.path.exists(DAEMONS[0]),
+            "kept": os.path.exists(cred),
+            "stale": os.path.exists(stale),
+        }))
+        return 0
+    uid = os.environ.get("PKEXEC_UID", "")
+    if os.geteuid() != 0 or not uid.isdigit() or int(uid) == 0:
+        print("Runs through pkexec only.", file=sys.stderr)
+        return 2
+    uid = int(uid)
+    os.umask(0o022)
+    if what == "remember":
+        error = remember(uid)
+    elif what == "open":
+        error = open_keyring(uid)
+    elif what == "forget":
+        error = ""
+        for path in files(uid):
+            if os.path.exists(path):
+                os.unlink(path)
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if error:
+        print(error, file=sys.stderr)
+    return 1 if error else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
