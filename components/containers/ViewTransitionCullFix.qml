@@ -35,12 +35,30 @@ QtObject {
     }
 
     onActiveChanged: {
+        _over = false;
         if (!active)
             Qt.callLater(refresh);
     }
 
+    // `running` of a transition can stay true for ever: Qt doesn't count one down whose row was destroyed on the
+    // way. So: only while the list shows, and never longer than any of its transitions takes.
+    property bool _over: false
+
     readonly property FrameAnimation _frame: FrameAnimation {
-        running: root.active
-        onTriggered: root.refresh()
+        running: root.active && !root._over && Boolean(root.view?.visible)
+        onRunningChanged: if (running) reset()
+        onTriggered: {
+            root.refresh();
+            if (elapsedTime > 2)
+                root._over = true;
+        }
+    }
+
+    readonly property Connections _watch: Connections {
+        function onCountChanged(): void {
+            root._over = false;
+        }
+
+        target: root.view
     }
 }
