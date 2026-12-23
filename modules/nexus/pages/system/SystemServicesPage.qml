@@ -24,6 +24,8 @@ PageBase {
     property var units: []
     property var timers: []
     property bool loading: true
+    property bool failed // the list couldn't be read
+    property string readingTab // which tab's list is being read
     property int limit: 20
     property string lastRawJson
 
@@ -50,6 +52,9 @@ PageBase {
     function load(quiet: bool): void {
         if (!quiet)
             loading = true;
+        if (listProc.running) // another tab's list: this one follows it
+            return;
+        readingTab = tab;
         const helper = `${Paths.libdir}/caelestia-system`;
         listProc.command = tab === "timers" ? [helper, "timers", "--all-scopes"] : [helper, "units", ...(tab === "user" ? ["--user"] : [])];
         listProc.running = true;
@@ -89,19 +94,26 @@ PageBase {
 
             stdout: StdioCollector {
                 onStreamFinished: {
+                    if (root.readingTab !== root.tab)
+                        return;
                     root.loading = false;
-                    if (text === root.lastRawJson)
+                    if (text !== "" && text === root.lastRawJson)
                         return;
                     try {
                         const data = JSON.parse(text);
+                        root.failed = false;
                         root.lastRawJson = text;
                         if (root.tab === "timers")
                             root.timers = data;
                         else
                             root.units = data;
-                    } catch (e) {}
+                    } catch (e) {
+                        root.failed = !(root.tab === "timers" ? root.timers : root.units).length;
+                    }
                 }
             }
+            onRunningChanged: if (!running && root.readingTab !== root.tab)
+                root.load(false)
         }
 
         Timer {
@@ -188,7 +200,7 @@ PageBase {
             Layout.fillWidth: true
             Layout.leftMargin: Tokens.padding.small
             visible: root.shown.length === 0
-            text: root.loading ? Tr.tr("Reading…") : Tr.tr("Nothing here")
+            text: root.loading ? Tr.tr("Reading…") : root.failed ? Tr.tr("The services can't be read right now") : Tr.tr("Nothing here")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.small
         }

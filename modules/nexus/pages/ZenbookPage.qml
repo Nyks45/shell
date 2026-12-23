@@ -591,8 +591,16 @@ PageBase {
         RowButton {
             icon: "auto_awesome"
             text: Tr.tr("Pixel refresh now")
-            subtext: Tr.tr("Turns the panel off so it can even out its pixels (it also does this by itself in standby). Any key or touch brings it back")
-            onClicked: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "disable" })` : "dpms off")
+            subtext: Tr.tr("Turns the panel off after a moment so it can even out its pixels (it also does this by itself in standby). Any key or touch brings it back")
+            onClicked: refreshDelay.restart()
+
+            // A moment to let go: the pointer still moving would wake the panel right away
+            Timer {
+                id: refreshDelay
+
+                interval: 1500
+                onTriggered: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "disable" })` : "dpms off")
+            }
         }
 
         NavRow {
