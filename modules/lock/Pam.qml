@@ -230,7 +230,7 @@ Scope {
             if (!enabled && active)
                 abort();
             else if (enabled && rounds)
-                requestStart();
+                Qt.callLater(requestStart); // (canAttempt follows a moment later)
         }
 
         function checkAvailable(): void {

@@ -187,7 +187,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("HDR display output")
-            subtext: Tr.tr("Present Ultra HDR scenes in HDR on supported Wayland outputs")
+            subtext: enabled ? Tr.tr("Present Ultra HDR scenes in HDR on supported Wayland outputs") : Tr.tr("Needs post-processing on Ultra")
             enabled: LiveWallpaper.setting("postProcessing", "ultra") === "ultra"
             checked: LiveWallpaper.setting("hdrOutput", false)
             onToggled: LiveWallpaper.set("hdrOutput", checked)

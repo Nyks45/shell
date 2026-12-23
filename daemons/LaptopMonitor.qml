@@ -464,6 +464,7 @@ Scope {
                 wokenUntouched = true;
             }
             awayOff = false;
+            ShellState.cameBack();
         } else if (Laptop.presenceLock || Laptop.presenceAwayOff) {
             awayLong.restart();
         }

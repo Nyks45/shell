@@ -9,6 +9,8 @@ import qs.services
 Singleton {
     property ShellRoot shellRoot
     property bool dpmsOff: false
+    // The presence sensor sees someone again after nobody was there (LaptopMonitor)
+    signal cameBack
     property bool _autoTouchMode: false
     readonly property string touchModePref: String(HyprSettings.value("plugin:hyprflow:touch_mode", HyprSettings.saved?.hyprflow?.touch_mode ?? "auto"))
     readonly property bool touchMode: touchModePref === "on" ? true : touchModePref === "off" ? false : _autoTouchMode
