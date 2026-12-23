@@ -2,11 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia
+import Caelestia.Config
 import Caelestia.I18n
 import qs.components
+import qs.components.controls
 import qs.components.effects
 import qs.services
 
@@ -23,6 +26,8 @@ MouseArea {
 
     property real ssx
     property real ssy
+    // Past a small slip: an area is being drawn. Below that the press is a click or tap on a window
+    property bool dragged
 
     property real sx: 0
     property real sy: 0
@@ -54,7 +59,8 @@ MouseArea {
         });
     }
 
-    function checkClientRects(x: real, y: real): void {
+    // Marks the window at that spot; false if there is none
+    function checkClientRects(x: real, y: real): bool {
         for (const client of clients) {
             if (!client)
                 continue;
@@ -75,14 +81,35 @@ MouseArea {
                 sy = cy;
                 ex = cx + cw;
                 ey = cy + ch;
-                break;
+                return true;
             }
+        }
+        return false;
+    }
+
+    function wholeScreen(): void {
+        onClient = false;
+        sx = sy = 0;
+        ex = screen.width;
+        ey = screen.height;
+    }
+
+    function take(): void {
+        if (closeAnim.running)
+            return;
+        if (root.loader.freeze) {
+            save();
+        } else {
+            overlay.visible = border.visible = touchBar.shown = false;
+            screencopy.visible = false;
+            screencopy.active = true;
         }
     }
 
     function save(): void {
         const tmpfile = Qt.resolvedUrl(`/tmp/caelestia-picker-${Quickshell.processId}-${Date.now()}.png`);
-        CUtils.saveItem(screencopy, tmpfile, Qt.rect(Math.ceil(rsx), Math.ceil(rsy), Math.floor(sw), Math.floor(sh)), path => {
+        // Where the selection is, not where its frame is on its way there
+        CUtils.saveItem(screencopy, tmpfile, Qt.rect(Math.ceil(Math.min(sx, ex)), Math.ceil(Math.min(sy, ey)), Math.floor(Math.abs(sx - ex)), Math.floor(Math.abs(sy - ey))), path => {
             // Copied, saved and announced as set in Settings > Screenshots (no
             // editor popping up unless asked for)
             const file = String(path).replace(/^file:\/\//, "");
@@ -103,6 +130,7 @@ MouseArea {
 
     Component.onCompleted: {
         Hypr.extras.refreshOptions();
+        Hyprland.refreshToplevels(); // where the windows are now (a moved one isn't always told)
 
         // Break binding if frozen
         if (loader.freeze)
@@ -130,19 +158,17 @@ MouseArea {
     onPressed: event => {
         ssx = event.x;
         ssy = event.y;
+        dragged = false;
+        // A finger doesn't hover: what it touches is marked now (bare desktop: the whole screen)
+        if (!checkClientRects(ssx, ssy) && event.source !== Qt.MouseEventNotSynthesized)
+            wholeScreen();
     }
 
     onReleased: {
-        if (closeAnim.running)
+        // A line isn't a picture: nothing is taken, and another area can be drawn
+        if (dragged && (Math.abs(sx - ex) < 4 || Math.abs(sy - ey) < 4))
             return;
-
-        if (root.loader.freeze) {
-            save();
-        } else {
-            overlay.visible = border.visible = false;
-            screencopy.visible = false;
-            screencopy.active = true;
-        }
+        take();
     }
 
     onPositionChanged: event => {
@@ -150,6 +176,9 @@ MouseArea {
         const y = event.y;
 
         if (pressed) {
+            if (!dragged && Math.hypot(x - ssx, y - ssy) < (event.source === Qt.MouseEventNotSynthesized ? 5 : 14))
+                return;
+            dragged = true;
             onClient = false;
             sx = ssx;
             sy = ssy;
@@ -225,7 +254,7 @@ MouseArea {
 
             onHasContentChanged: {
                 if (hasContent && !root.loader.freeze) {
-                    overlay.visible = border.visible = true;
+                    overlay.visible = border.visible = touchBar.shown = true;
                     root.save();
                 }
             }
@@ -279,6 +308,35 @@ MouseArea {
 
         Behavior on border.color {
             CAnim {}
+        }
+    }
+
+    // With a finger there is no Esc: the whole screen, or out
+    Row {
+        id: touchBar
+
+        property bool shown: true
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Tokens.padding.extraLarge * 2
+        spacing: Tokens.spacing.small
+        visible: shown && ShellState.touchMode && !(root.pressed && root.dragged)
+
+        IconTextButton {
+            icon: "fullscreen"
+            text: Tr.tr("Whole screen")
+            onClicked: {
+                root.wholeScreen();
+                root.take();
+            }
+        }
+
+        IconTextButton {
+            icon: "close"
+            text: Tr.tr("Cancel")
+            type: ButtonBase.Tonal
+            onClicked: closeAnim.start()
         }
     }
 

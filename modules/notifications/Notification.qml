@@ -17,15 +17,21 @@ StyledRect {
 
     required property NotifData modelData
 
-    readonly property bool hasImage: modelData.image.length > 0
-    readonly property string appIconPath: modelData.appIcon ? Quickshell.iconPath(modelData.appIcon, true) : ""
+    readonly property bool hasImage: (modelData?.image.length ?? 0) > 0
+    readonly property string appIconPath: modelData?.appIcon ? Quickshell.iconPath(modelData.appIcon, true) : ""
     readonly property bool hasAppIcon: appIconPath.length > 0
-    readonly property int bodyTextFormat: /[<*_`#\[\]]/.test(modelData.body) ? Text.MarkdownText : Text.PlainText
+    readonly property int bodyTextFormat: /[<*_`#\[\]]/.test(modelData?.body ?? "") ? Text.MarkdownText : Text.PlainText
     readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.margins * 2
     property bool expanded: Config.notifs.openExpanded
+    // Opened to be read: it stays long enough for that
+    onExpandedChanged: {
+        if (expanded)
+            modelData.timer.interval = Math.max(modelData.timer.interval, 20000);
+    }
 
     // A card of its own, like the dashboard island's (no panel behind it)
-    color: root.modelData?.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainer
+    // Opaque enough to be frosted like the island (the blur starts at transparency.base): readable over anything
+    color: root.modelData?.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondaryContainer : Colours.layer(Colours.palette.m3surfaceContainer, 0)
     radius: Tokens.rounding.extraLarge
     border.width: 1
     border.color: Qt.alpha(Colours.palette.m3outlineVariant, 0.5)
@@ -63,6 +69,8 @@ StyledRect {
 
     MouseArea {
         property int startY
+        // Pulled open or closed: letting go isn't a click
+        property bool pulled
         // How fast it is being dragged sideways (px per ms): a flick sends it off too
         property real vel
         property real lastX
@@ -86,6 +94,7 @@ StyledRect {
         onPressed: event => {
             root.modelData.timer.stop();
             startY = event.y;
+            pulled = false;
             vel = 0;
             lastX = root.x;
             lastT = Date.now();
@@ -111,12 +120,14 @@ StyledRect {
                     lastT = now;
                 }
                 const diffY = event.y - startY;
-                if (Math.abs(diffY) > Config.notifs.expandThreshold)
+                if (Math.abs(diffY) > Config.notifs.expandThreshold) {
                     root.expanded = diffY > 0;
+                    pulled = true;
+                }
             }
         }
         onClicked: event => {
-            if (event.button !== Qt.LeftButton)
+            if (event.button !== Qt.LeftButton || pulled)
                 return;
 
             // The app's "default" action is what a click on the notification does (the
@@ -215,7 +226,7 @@ StyledRect {
                         anchors.verticalCenterOffset: 1
 
                         sourceComponent: MaterialIcon {
-                            text: root.modelData.materialIcon
+                            text: root.modelData?.materialIcon ?? ""
                             color: root.modelData?.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.modelData?.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
                             fontStyle: Tokens.font.icon.medium
                         }
@@ -248,7 +259,7 @@ StyledRect {
                         centerY: progressIndicator.height / 2
 
                         startAngle: -90
-                        sweepAngle: ((root.modelData.hints.value ?? 0) / 100) * 360
+                        sweepAngle: ((root.modelData?.hints?.value ?? 0) / 100) * 360
 
                         Behavior on sweepAngle {
                             Anim {
@@ -284,7 +295,7 @@ StyledRect {
             TextMetrics {
                 id: appNameMetrics
 
-                text: root.modelData.appName
+                text: root.modelData?.appName ?? ""
                 font: appName.font
                 elide: Text.ElideRight
                 elideWidth: expandBtn.x - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3
@@ -338,7 +349,7 @@ StyledRect {
             TextMetrics {
                 id: summaryMetrics
 
-                text: root.modelData.summary
+                text: root.modelData?.summary ?? ""
                 font: summary.font
                 elide: Text.ElideRight
                 elideWidth: expandBtn.x - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3
@@ -379,7 +390,7 @@ StyledRect {
 
                 animate: true
                 horizontalAlignment: Text.AlignLeft
-                text: root.modelData.timeStr
+                text: root.modelData?.timeStr ?? ""
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.small
             }
@@ -445,7 +456,7 @@ StyledRect {
             TextMetrics {
                 id: bodyPreviewMetrics
 
-                text: root.modelData.body
+                text: root.modelData?.body ?? ""
                 font: bodyPreview.font
                 elide: Text.ElideRight
                 elideWidth: bodyPreview.width
@@ -461,7 +472,7 @@ StyledRect {
 
                 animate: true
                 textFormat: root.bodyTextFormat
-                text: root.modelData.body
+                text: root.modelData?.body ?? ""
                 color: Colours.palette.m3onSurfaceVariant
                 font: Tokens.font.body.small
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere

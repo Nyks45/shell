@@ -135,6 +135,13 @@ Singleton {
     onUsingLuaChanged: reloadDynamicConfs()
     Component.onCompleted: reloadDynamicConfs()
 
+    // Touch mode is announced when it changes: a shell started meanwhile asks (hyprflow)
+    Timer {
+        running: true
+        interval: 1000
+        onTriggered: root.extras.message("hyprflow-bars announce")
+    }
+
     FileView {
         id: desktopModeFile
 

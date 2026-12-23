@@ -67,9 +67,19 @@ QtObject {
         return monitor?.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
     }
 
+    // How long the popup stays: as the app asked, else the setting. Critical ones a minute, so they aren't
+    // missed (the notification spec keeps them until dismissed; on an OLED panel nothing stays that long).
+    function shownMs(): real {
+        if (expireTimeout > 0)
+            return expireTimeout;
+        if (urgency === NotificationUrgency.Critical)
+            return 60000;
+        return isFullscreen() ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout;
+    }
+
     readonly property Timer timer: Timer {
         running: notif.popup
-        interval: notif.expireTimeout > 0 ? notif.expireTimeout : GlobalConfig.notifs.defaultExpireTimeout
+        interval: notif.shownMs()
         onTriggered: {
             // Always expire if the active workspace has a fullscreen window
             if (GlobalConfig.notifs.expire || notif.isFullscreen())
@@ -79,7 +89,7 @@ QtObject {
 
     onPopupChanged: {
         if (popup) {
-            timer.interval = expireTimeout > 0 ? expireTimeout : isFullscreen() ? GlobalConfig.notifs.fullscreenExpireTimeout : GlobalConfig.notifs.defaultExpireTimeout;
+            timer.interval = shownMs();
             timer.restart();
         }
     }
@@ -241,6 +251,11 @@ QtObject {
         hints = notification.hints;
         caelestiaIcon = String(notification.hints?.["x-caelestia-icon"] ?? "") || caelestiaIcon;
         urgency = notification.urgency;
+        // (the popup was set before what the app asked for was known)
+        if (popup) {
+            timer.interval = shownMs();
+            timer.restart();
+        }
         resident = notification.resident;
         hasActionIcons = notification.hasActionIcons;
 
