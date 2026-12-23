@@ -43,16 +43,25 @@ const GPT_TYPES: [(&str, &str); 13] = [
     ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "EFI system"),
     ("21686148-6449-6e6f-744e-656564454649", "BIOS boot"),
     ("e3c9e316-0b5c-4db8-817d-f92df00215ae", "Microsoft reserved"),
-    ("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "Microsoft basic data"),
+    (
+        "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+        "Microsoft basic data",
+    ),
     ("de94bba4-06d1-4d40-a16a-bfd50179d6ac", "Windows recovery"),
     ("0fc63daf-8483-4772-8e79-3d69d8477de4", "Linux filesystem"),
-    ("4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "Linux root (x86-64)"),
+    (
+        "4f68bce3-e8cd-4db1-96e7-fbcaf984b709",
+        "Linux root (x86-64)",
+    ),
     ("933ac7e1-2eb4-4f13-b844-0e14e2aef915", "Linux home"),
     ("0657fd6d-a4ab-43c4-84e5-0933c84b4f4f", "Linux swap"),
     ("e6d6d379-f507-44c2-a23c-238f2a3df928", "Linux LVM"),
     ("a19d880f-05fc-4d3b-a006-743f0f84911e", "Linux RAID"),
     ("ca7d7ccb-63ed-4c53-861c-1742536059cc", "Linux LUKS"),
-    ("bc13c2ff-59e6-4262-a352-b275fd6f7172", "Linux extended boot"),
+    (
+        "bc13c2ff-59e6-4262-a352-b275fd6f7172",
+        "Linux extended boot",
+    ),
 ];
 
 const DOS_TYPES: [(&str, &str); 9] = [
@@ -72,7 +81,10 @@ const ATA_NAMES: [(&str, &str); 9] = [
     ("power-on-hours", "Power-on hours"),
     ("power-cycle-count", "Power cycles"),
     ("temperature-celsius-2", "Temperature"),
-    ("current-pending-sector", "Sectors waiting to be reallocated"),
+    (
+        "current-pending-sector",
+        "Sectors waiting to be reallocated",
+    ),
     ("offline-uncorrectable", "Uncorrectable sectors"),
     ("udma-crc-error-count", "Cable/interface errors"),
     ("percent-lifetime-remain", "Lifetime left"),
@@ -569,7 +581,11 @@ fn system_role(mounts: &[String]) -> String {
 fn health_info(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option<serde_json::Value> {
     if let Some(nv) = ifaces.get(&format!("{P}NVMe.Controller")) {
         let warnings = prop_string_list(nv, "SmartCriticalWarning");
-        let status = if warnings.is_empty() { "good" } else { "failing" };
+        let status = if warnings.is_empty() {
+            "good"
+        } else {
+            "failing"
+        };
         return Some(serde_json::json!({
             "kind": "nvme",
             "supported": true,
@@ -640,15 +656,12 @@ fn share_filesystems(drives: &mut [DriveEntry]) {
                 && !inner.uuid.is_empty()
                 && inner.usage == "filesystem"
             {
-                by_uuid
-                    .entry(inner.uuid.clone())
-                    .or_default()
-                    .push(Target {
-                        drive_idx: di,
-                        part_idx: Some(pi),
-                        inner: true,
-                        device: p.device.clone(),
-                    });
+                by_uuid.entry(inner.uuid.clone()).or_default().push(Target {
+                    drive_idx: di,
+                    part_idx: Some(pi),
+                    inner: true,
+                    device: p.device.clone(),
+                });
             }
         }
         if let Some(w) = &d.whole {
@@ -665,15 +678,12 @@ fn share_filesystems(drives: &mut [DriveEntry]) {
                 && !inner.uuid.is_empty()
                 && inner.usage == "filesystem"
             {
-                by_uuid
-                    .entry(inner.uuid.clone())
-                    .or_default()
-                    .push(Target {
-                        drive_idx: di,
-                        part_idx: None,
-                        inner: true,
-                        device: w.device.clone(),
-                    });
+                by_uuid.entry(inner.uuid.clone()).or_default().push(Target {
+                    drive_idx: di,
+                    part_idx: None,
+                    inner: true,
+                    device: w.device.clone(),
+                });
             }
         }
     }
@@ -1147,17 +1157,16 @@ fn read_secret() -> String {
     line.trim_end_matches('\n').to_string()
 }
 
-fn find_target<'a>(snap: &'a Snapshot, path: &str) -> Result<(&'a DriveEntry, Option<&'a BlockEntry>), DiskErr> {
+fn find_target<'a>(
+    snap: &'a Snapshot,
+    path: &str,
+) -> Result<(&'a DriveEntry, Option<&'a BlockEntry>), DiskErr> {
     for d in &snap.drives {
         if path == d.id || path == d.block {
             return Ok((d, None));
         }
         for p in &d.partitions {
-            if p.id == path
-                || p.crypto
-                    .as_ref()
-                    .is_some_and(|c| c.cleartext == path)
-            {
+            if p.id == path || p.crypto.as_ref().is_some_and(|c| c.cleartext == path) {
                 return Ok((d, Some(p)));
             }
         }
@@ -1316,16 +1325,35 @@ fn check_label(fstype: &str, label: &str) -> Result<(), DiskErr> {
 /// Mounting over a folder the system lives in would hide it at the next start.
 fn system_folder(dir: &str) -> bool {
     let dir = dir.trim_end_matches('/');
-    let exact = ["", "/home", "/root", "/mnt", "/media", "/opt", "/srv", "/var"];
+    let exact = [
+        "", "/home", "/root", "/mnt", "/media", "/opt", "/srv", "/var",
+    ];
     let below = [
-        "/usr", "/etc", "/boot", "/efi", "/bin", "/sbin", "/lib", "/lib64", "/proc", "/sys", "/dev", "/run",
-        "/tmp", "/var/lib", "/var/log", "/var/cache", "/var/tmp", "/.snapshots",
+        "/usr",
+        "/etc",
+        "/boot",
+        "/efi",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/run",
+        "/tmp",
+        "/var/lib",
+        "/var/log",
+        "/var/cache",
+        "/var/tmp",
+        "/.snapshots",
     ];
     dir.split('/').any(|c| c == "..")
         || exact.contains(&dir)
-        || below
-            .iter()
-            .any(|b| dir.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with('/')))
+        || below.iter().any(|b| {
+            dir.strip_prefix(b)
+                .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+        })
 }
 
 fn build_format_opts(
@@ -1347,10 +1375,7 @@ fn build_format_opts(
         o.insert("erase".to_string(), Value::from("zero"));
     }
     if encrypt {
-        o.insert(
-            "encrypt.passphrase".to_string(),
-            Value::from(read_secret()),
-        );
+        o.insert("encrypt.passphrase".to_string(), Value::from(read_secret()));
         o.insert("encrypt.type".to_string(), Value::from("luks2"));
     }
     o
@@ -1410,8 +1435,7 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
         }
         "lock" => {
             let path = arg(args, 0, "lock BLOCK")?;
-            let (): () =
-                call_udisks(conn, &path, "Encrypted", "Lock", &(empty_opts(),)).await?;
+            let (): () = call_udisks(conn, &path, "Encrypted", "Lock", &(empty_opts(),)).await?;
             Ok(0)
         }
         "change-passphrase" => {
@@ -1457,7 +1481,8 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             Ok(0)
         }
         "table" => {
-            let u = "table DISKBLOCK gpt|dos: a new, empty partition table (erases the whole drive)";
+            let u =
+                "table DISKBLOCK gpt|dos: a new, empty partition table (erases the whole drive)";
             let path = arg(args, 0, u)?;
             let kind = arg(args, 1, u)?;
             if kind != "gpt" && kind != "dos" {
@@ -1509,12 +1534,8 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                 ""
             };
             let part_name = if d.table == "gpt" { name } else { "" };
-            let fopts = build_format_opts(
-                label,
-                args.iter().any(|x| x == "--encrypt"),
-                false,
-                &fstype,
-            );
+            let fopts =
+                build_format_opts(label, args.iter().any(|x| x == "--encrypt"), false, &fstype);
             let (created,): (OwnedObjectPath,) = call_udisks(
                 conn,
                 &d.block,
@@ -1527,7 +1548,11 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             Ok(0)
         }
         "delete" => {
-            let path = arg(args, 0, "delete PARTITION [--drive=ID --at=OFFSET --size=SIZE]")?;
+            let path = arg(
+                args,
+                0,
+                "delete PARTITION [--drive=ID --at=OFFSET --size=SIZE]",
+            )?;
             let snap = seen_snapshot(conn, &path, args).await?;
             guard(&snap, &path, "Delete", true, false)?;
             let mut opts: HashMap<&str, Value<'_>> = HashMap::new();
@@ -1543,9 +1568,9 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                 .map_err(|_| DiskErr::Usage(u.into()))?;
             let snap = seen_snapshot(conn, &path, args).await?;
             let (d, p_opt) = find_target(&snap, &path)?;
-            let p = p_opt.filter(|p| p.number.is_some()).ok_or_else(|| {
-                DiskErr::Refused("not a partition".into())
-            })?;
+            let p = p_opt
+                .filter(|p| p.number.is_some())
+                .ok_or_else(|| DiskErr::Refused("not a partition".into()))?;
             if p.crypto.is_some() {
                 return Err(DiskErr::Refused(
                     "encrypted partitions can't be resized here yet".into(),
@@ -1572,9 +1597,14 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                     )));
                 }
                 guard(&snap, &path, "Resize", true, false)?;
-                let (): () =
-                    call_udisks(conn, &path, "Partition", "Resize", &(new_size, empty_opts()))
-                        .await?;
+                let (): () = call_udisks(
+                    conn,
+                    &path,
+                    "Partition",
+                    "Resize",
+                    &(new_size, empty_opts()),
+                )
+                .await?;
                 return Ok(0);
             }
 
@@ -1642,14 +1672,9 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                         &(new_size, empty_opts()),
                     )
                     .await?;
-                    let (): () = call_udisks(
-                        conn,
-                        &path,
-                        "Filesystem",
-                        "Resize",
-                        &(0u64, empty_opts()),
-                    )
-                    .await?;
+                    let (): () =
+                        call_udisks(conn, &path, "Filesystem", "Resize", &(0u64, empty_opts()))
+                            .await?;
                 } else {
                     let (): () = call_udisks(
                         conn,
@@ -1787,11 +1812,7 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                 return Err(DiskErr::Refused("no filesystem UUID".into()));
             }
             let target = if inner.is_some() {
-                e.crypto
-                    .as_ref()
-                    .expect("inner")
-                    .cleartext
-                    .as_str()
+                e.crypto.as_ref().expect("inner").cleartext.as_str()
             } else {
                 e.id.as_str()
             };
@@ -1803,8 +1824,14 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             } else {
                 2
             };
-            let new_item =
-                make_fstab_tuple(&format!("UUID={}", fs.uuid), &dirpath, "auto", &mopts, 0, passno);
+            let new_item = make_fstab_tuple(
+                &format!("UUID={}", fs.uuid),
+                &dirpath,
+                "auto",
+                &mopts,
+                0,
+                passno,
+            );
             if let Some(old) = fs.fstab.first() {
                 let old_item = make_fstab_tuple(
                     &old.fsname,
@@ -1907,7 +1934,11 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             Ok(0)
         }
         "power-off" => {
-            let path = arg(args, 0, "power-off DRIVE (removable drives: safe to unplug)")?;
+            let path = arg(
+                args,
+                0,
+                "power-off DRIVE (removable drives: safe to unplug)",
+            )?;
             let snap = fetch_snapshot(conn).await?;
             let (d, _) = find_target(&snap, &path)?;
             if !d.system.is_empty() {
@@ -1929,7 +1960,11 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             let kind = arg(args, 1, u)?;
             let snap = fetch_snapshot(conn).await?;
             let (d, _) = find_target(&snap, &path)?;
-            let iface = if d.nvme { "NVMe.Controller" } else { "Drive.Ata" };
+            let iface = if d.nvme {
+                "NVMe.Controller"
+            } else {
+                "Drive.Ata"
+            };
             match kind.as_str() {
                 "abort" => {
                     let (): () =
@@ -1954,9 +1989,12 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
             let path = arg(args, 0, "smart-update DRIVE: reads the health data again")?;
             let snap = fetch_snapshot(conn).await?;
             let (d, _) = find_target(&snap, &path)?;
-            let iface = if d.nvme { "NVMe.Controller" } else { "Drive.Ata" };
-            let (): () =
-                call_udisks(conn, &d.id, iface, "SmartUpdate", &(empty_opts(),)).await?;
+            let iface = if d.nvme {
+                "NVMe.Controller"
+            } else {
+                "Drive.Ata"
+            };
+            let (): () = call_udisks(conn, &d.id, iface, "SmartUpdate", &(empty_opts(),)).await?;
             Ok(0)
         }
         "attributes" => {
@@ -1972,10 +2010,7 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                     &(empty_opts(),),
                 )
                 .await?;
-                let get_opt_u64 = |k: &str| {
-                    r.get(k)
-                        .and_then(|v| val_u64(<&Value<'_>>::from(v)))
-                };
+                let get_opt_u64 = |k: &str| r.get(k).and_then(|v| val_u64(<&Value<'_>>::from(v)));
                 let wct = get_opt_u64("wctemp").unwrap_or(0) as i64;
                 let cct = get_opt_u64("cctemp").unwrap_or(0) as i64;
                 let out = serde_json::json!({
@@ -1994,7 +2029,17 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                 });
                 println!("{out}");
             } else {
-                type AtaRow = (u8, String, u16, i32, i32, i32, i64, i32, HashMap<String, OwnedValue>);
+                type AtaRow = (
+                    u8,
+                    String,
+                    u16,
+                    i32,
+                    i32,
+                    i32,
+                    i64,
+                    i32,
+                    HashMap<String, OwnedValue>,
+                );
                 let (rows,): (Vec<AtaRow>,) = call_udisks(
                     conn,
                     &d.id,
@@ -2005,36 +2050,42 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
                 .await?;
                 let attrs: Vec<serde_json::Value> = rows
                     .into_iter()
-                    .map(|(id, name, _flags, value, worst, threshold, pretty, unit, _)| {
-                        let label = ATA_NAMES
-                            .iter()
-                            .find(|(k, _)| *k == name)
-                            .map(|(_, lbl)| (*lbl).to_string())
-                            .unwrap_or_else(|| {
-                                let replaced = name.replace('-', " ");
-                                let mut chars = replaced.chars();
-                                match chars.next() {
-                                    Some(first) => {
-                                        first.to_uppercase().collect::<String>() + chars.as_str()
+                    .map(
+                        |(id, name, _flags, value, worst, threshold, pretty, unit, _)| {
+                            let label = ATA_NAMES
+                                .iter()
+                                .find(|(k, _)| *k == name)
+                                .map(|(_, lbl)| (*lbl).to_string())
+                                .unwrap_or_else(|| {
+                                    let replaced = name.replace('-', " ");
+                                    let mut chars = replaced.chars();
+                                    match chars.next() {
+                                        Some(first) => {
+                                            first.to_uppercase().collect::<String>()
+                                                + chars.as_str()
+                                        }
+                                        None => String::new(),
                                     }
-                                    None => String::new(),
-                                }
-                            });
-                        let failing = threshold > 0 && value > 0 && value <= threshold;
-                        serde_json::json!({
-                            "id": id,
-                            "name": name,
-                            "label": label,
-                            "value": value,
-                            "worst": worst,
-                            "threshold": threshold,
-                            "pretty": pretty,
-                            "unit": unit,
-                            "failing": failing,
-                        })
-                    })
+                                });
+                            let failing = threshold > 0 && value > 0 && value <= threshold;
+                            serde_json::json!({
+                                "id": id,
+                                "name": name,
+                                "label": label,
+                                "value": value,
+                                "worst": worst,
+                                "threshold": threshold,
+                                "pretty": pretty,
+                                "unit": unit,
+                                "failing": failing,
+                            })
+                        },
+                    )
                     .collect();
-                println!("{}", serde_json::json!({ "kind": "ata", "attributes": attrs }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "kind": "ata", "attributes": attrs })
+                );
             }
             Ok(0)
         }
@@ -2074,7 +2125,9 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
 }
 
 async fn cmd_watch(conn: &zbus::Connection) -> Result<(), DiskErr> {
-    let dbus_proxy = zbus::fdo::DBusProxy::new(conn).await.map_err(DiskErr::Dbus)?;
+    let dbus_proxy = zbus::fdo::DBusProxy::new(conn)
+        .await
+        .map_err(DiskErr::Dbus)?;
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(UD)
@@ -2157,7 +2210,12 @@ fn self_test() -> Result<(), String> {
         return Err("kelvin mismatch".into());
     }
     let gaps = free_space(100 * MIB, &[], "gpt");
-    if gaps != vec![FreeGap { offset: MIB, size: 98 * MIB }] {
+    if gaps
+        != vec![FreeGap {
+            offset: MIB,
+            size: 98 * MIB,
+        }]
+    {
         return Err("free_space mismatch".into());
     }
     let snap = Snapshot {
@@ -2189,7 +2247,13 @@ fn self_test() -> Result<(), String> {
         jobs: vec![],
     };
     if !matches!(
-        guard(&snap, "/org/freedesktop/UDisks2/block_devices/nvme0n1", "Format", true, false),
+        guard(
+            &snap,
+            "/org/freedesktop/UDisks2/block_devices/nvme0n1",
+            "Format",
+            true,
+            false
+        ),
         Err(DiskErr::Refused(_))
     ) {
         return Err("guard did not refuse system drive".into());
@@ -2199,6 +2263,35 @@ fn self_test() -> Result<(), String> {
 }
 
 /// Entry point used by both the standalone binary and multicall `caelestia-helper`.
+/// What must never be cut off halfway, and what to say when somebody shuts down meanwhile.
+fn no_shutdown(action: &str) -> Option<&'static str> {
+    match action {
+        "resize" => Some("Resizing a partition"),
+        "format" => Some("Formatting a drive"),
+        "repair" => Some("Repairing a filesystem"),
+        "take-ownership" => Some("Changing a drive's files"),
+        "change-passphrase" => Some("Changing a drive's password"),
+        _ => None,
+    }
+}
+
+/// Shutting down and restarting ask first for as long as the returned lock lives.
+async fn hold_shutdown(
+    conn: &zbus::Connection,
+    why: &str,
+) -> zbus::Result<zbus::zvariant::OwnedFd> {
+    conn.call_method(
+        Some("org.freedesktop.login1"),
+        "/org/freedesktop/login1",
+        Some("org.freedesktop.login1.Manager"),
+        "Inhibit",
+        &("shutdown", "Settings", why, "block"),
+    )
+    .await?
+    .body()
+    .deserialize()
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.first().map(String::as_str) == Some("--self-test") {
         if let Err(err) = self_test() {
@@ -2239,7 +2332,14 @@ pub fn run(args: &[String]) -> i32 {
                 Err(e) => Err(e),
             },
             "watch" => cmd_watch(&conn).await.map(|()| 0),
-            action => run_action(&conn, action, &args[1..]).await,
+            action => {
+                // (held until the action is done; without the lock rather than not at all)
+                let _lock = match no_shutdown(action) {
+                    Some(why) => hold_shutdown(&conn, why).await.ok(),
+                    None => None,
+                };
+                run_action(&conn, action, &args[1..]).await
+            }
         };
 
         match res {
@@ -2285,6 +2385,41 @@ mod tests {
             members: None,
             shared_mounts: None,
         }
+    }
+
+    #[test]
+    fn a_shutdown_waits_for_what_must_finish() {
+        for action in ["resize", "format", "repair"] {
+            assert!(no_shutdown(action).is_some());
+        }
+        assert!(no_shutdown("mount").is_none());
+    }
+
+    /// The real lock: cargo test -- --ignored (needs a running session)
+    #[tokio::test]
+    #[ignore = "takes the real shutdown lock for a moment"]
+    async fn lock_is_held_and_given_back() {
+        async fn can(conn: &zbus::Connection) -> String {
+            conn.call_method(
+                Some("org.freedesktop.login1"),
+                "/org/freedesktop/login1",
+                Some("org.freedesktop.login1.Manager"),
+                "CanPowerOff",
+                &(),
+            )
+            .await
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap()
+        }
+        let conn = zbus::Connection::system().await.unwrap();
+        let before = can(&conn).await;
+        let lock = hold_shutdown(&conn, "test").await.unwrap();
+        assert_ne!(can(&conn).await, before);
+        drop(lock);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(can(&conn).await, before);
     }
 
     #[test]
@@ -2423,7 +2558,10 @@ mod tests {
         share_filesystems(&mut drives);
         assert_eq!(drives[1].system, "/home");
         let w2 = drives[1].whole.as_ref().unwrap();
-        assert_eq!(w2.fs.members.as_deref(), Some(&["/dev/sda".to_string()][..]));
+        assert_eq!(
+            w2.fs.members.as_deref(),
+            Some(&["/dev/sda".to_string()][..])
+        );
         assert_eq!(
             w2.fs.shared_mounts.as_deref(),
             Some(&["/home".to_string()][..])
@@ -2452,19 +2590,45 @@ mod seen_tests {
 
     #[test]
     fn system_folders_are_no_mount_points() {
-        for d in ["/", "//", "/home", "/home/", "/usr/share", "/etc", "/boot/efi", "/var/lib/x", "/mnt/../etc", "/mnt"] {
+        for d in [
+            "/",
+            "//",
+            "/home",
+            "/home/",
+            "/usr/share",
+            "/etc",
+            "/boot/efi",
+            "/var/lib/x",
+            "/mnt/../etc",
+            "/mnt",
+        ] {
             assert!(system_folder(d), "{d}");
         }
-        for d in ["/mnt/Backup", "/home/me/Games", "/media/x", "/usrdata", "/data", "/var/games"] {
+        for d in [
+            "/mnt/Backup",
+            "/home/me/Games",
+            "/media/x",
+            "/usrdata",
+            "/data",
+            "/var/games",
+        ] {
             assert!(!system_folder(d), "{d}");
         }
     }
 
     #[test]
     fn seen_is_read_from_the_flags() {
-        let a = ["x".to_string(), "--at=1048576".into(), "--size=5".into(), "--drive=/d".into()];
+        let a = [
+            "x".to_string(),
+            "--at=1048576".into(),
+            "--size=5".into(),
+            "--drive=/d".into(),
+        ];
         let s = Seen::from_args(&a).ok().unwrap();
-        assert_eq!((s.at, s.size, s.drive.as_deref()), (Some(1_048_576), Some(5), Some("/d")));
+        assert_eq!(
+            (s.at, s.size, s.drive.as_deref()),
+            (Some(1_048_576), Some(5), Some("/d"))
+        );
         assert!(Seen::from_args(&["--at=x".to_string()]).is_err());
     }
 }
