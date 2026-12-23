@@ -23,6 +23,10 @@ ColumnLayout {
     readonly property int cappedWidth: Math.min(Tokens.sizes.nexus.maxContentWidth, width)
     readonly property Flickable flickable: embedded && hostFlickable ? hostFlickable : ownFlickable
 
+    // Stays above the scrolling part, seen wherever the page is scrolled to
+    property Component pinned
+    property bool pinnedShown: true
+
     default property Item contentChild
 
     spacing: Tokens.spacing.extraLargeIncreased
@@ -222,6 +226,16 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
         }
+    }
+
+    Loader {
+        z: 1
+        visible: active && !!item
+        active: !root.embedded && root.pinned !== null && root.pinnedShown
+        sourceComponent: root.pinned
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: root.cappedWidth
+        Layout.bottomMargin: -Tokens.spacing.large
     }
 
     VerticalFadeFlickable {

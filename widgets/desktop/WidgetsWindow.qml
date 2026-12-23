@@ -43,6 +43,23 @@ Variants {
         }
 
         readonly property string topHover: toolbar.hovered || chrome.hovered ? "" : hovering.reduce((best, id) => best === "" || stackOf(id) > stackOf(best) ? id : best, "")
+
+        // The widget at a spot. A finger doesn't hover, so `topHover` knows nothing of it
+        function topAt(x: real, y: real): string {
+            let best = "";
+            for (let i = 0; i < repeater.count; i++) {
+                const item = repeater.itemAt(i);
+                if (!item || !item.active || item.leaving || item.ghost || x < item.x || y < item.y || x > item.x + item.width || y > item.y + item.height) continue;
+                if (best === "" || stackOf(item.modelData) > stackOf(best)) best = item.modelData;
+            }
+            return best;
+        }
+
+        // Something is there already: not for the desktop itself
+        function taken(p: point): bool {
+            return topHover !== "" || toolbar.hovered || chrome.hovered || topAt(p.x, p.y) !== "" || (toolbar.visible && toolbar.contains(toolbar.mapFromItem(null, p.x, p.y)));
+        }
+
         property int maskRev: 0
         property Region widgetsMask: Region {
             regions: {
@@ -327,8 +344,8 @@ Variants {
             z: -2
 
             TapHandler {
-                onTapped: {
-                    if (window.topHover !== "" || toolbar.hovered || chrome.hovered) return;
+                onTapped: p => {
+                    if (window.taken(p.position)) return;
                     Widgets.selected = "";
                 }
             }
@@ -339,7 +356,7 @@ Variants {
                 acceptedButtons: Qt.RightButton
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onTapped: point => {
-                    if (window.topHover !== "" || toolbar.hovered || chrome.hovered) return;
+                    if (window.taken(point.position)) return;
                     Widgets.openDesk(window.modelData.name, window.modelData.x + point.position.x, window.modelData.y + point.position.y);
                 }
             }
@@ -347,7 +364,7 @@ Variants {
             TapHandler {
                 acceptedDevices: PointerDevice.TouchScreen
                 onLongPressed: {
-                    if (window.topHover !== "" || toolbar.hovered || chrome.hovered) return;
+                    if (window.taken(point.position)) return;
                     Widgets.openDesk(window.modelData.name, window.modelData.x + point.position.x, window.modelData.y + point.position.y);
                 }
             }
@@ -484,8 +501,9 @@ Variants {
                 id: slot
 
                 required property string modelData
-                readonly property var cfg: Widgets.get(modelData) ?? ({})
-                readonly property var pos: Widgets.position(cfg, window.modelData)
+                readonly property var stored: Widgets.get(modelData) ?? ({})
+                readonly property var cfg: Widgets.shownAt(stored, window.modelData)
+                readonly property var pos: ({ x: cfg.x ?? -1, y: cfg.y ?? -1 })
 
                 readonly property real maxX: Math.max(0, window.width - width)
                 readonly property real maxY: Math.max(0, window.height - height)
@@ -502,6 +520,12 @@ Variants {
                 onCareYChanged: window.scheduleBounds()
 
                 readonly property bool isTop: window.topHover === modelData
+                // By finger: ready for it, and asks where it is when it comes
+                readonly property bool reachable: isTop || ShellState.touchMode || (window.hovering.length === 0 && !toolbar.hovered && !chrome.hovered)
+
+                function under(p: point): bool {
+                    return isTop || window.topAt(x + p.x, y + p.y) === modelData;
+                }
                 readonly property real offX: ghost ? 0 : ((cfg.size ?? width) - width) / 2
                 readonly property real offY: ghost || cfg.size === undefined ? 0 : (cfg.size * Widgets.aspectOf(cfg) - height) / 2
 
@@ -608,10 +632,12 @@ Variants {
                 }
 
                 TapHandler {
-                    enabled: !slot.ghost && slot.isTop
+                    enabled: !slot.ghost && slot.reachable
                     gesturePolicy: TapHandler.DragThreshold
-                    onPressedChanged: if (pressed) Widgets.raise(slot.modelData)
-                    onTapped: if (Widgets.editing) Widgets.selected = slot.modelData
+                    onPressedChanged: if (pressed && slot.under(point.position)) Widgets.raise(slot.modelData)
+                    onTapped: p => {
+                        if (Widgets.editing && slot.under(p.position)) Widgets.selected = slot.modelData;
+                    }
                 }
 
                 TapHandler {
@@ -622,15 +648,38 @@ Variants {
                 }
 
                 TapHandler {
-                    enabled: !slot.ghost && slot.isTop
+                    enabled: !slot.ghost && slot.reachable
                     acceptedDevices: PointerDevice.TouchScreen
-                    onLongPressed: Widgets.openMenu(slot.modelData, window.modelData.name, Qt.rect(window.modelData.x + slot.x, window.modelData.y + slot.y, slot.width, slot.height))
+                    onLongPressed: if (slot.under(point.position)) Widgets.openMenu(slot.modelData, window.modelData.name, Qt.rect(window.modelData.x + slot.x, window.modelData.y + slot.y, slot.width, slot.height))
+                }
+
+                // Two fingers on it: its size
+                PinchHandler {
+                    property real startSize
+
+                    target: null
+                    enabled: Widgets.editing && !slot.ghost
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onActiveChanged: {
+                        Widgets.resizing = active;
+                        if (!active) return;
+                        Widgets.selected = slot.modelData;
+                        startSize = slot.stored.size ?? slot.width;
+                    }
+                    onActiveScaleChanged: {
+                        if (!active) return;
+                        const kind = Widgets.types[slot.cfg.type];
+                        const size = Math.max(kind?.minSize ?? 80, Math.min(Math.round(startSize * activeScale / 2) * 2, kind?.maxSize ?? 600));
+                        if (size !== slot.stored.size) Widgets.update(slot.modelData, { size: size });
+                    }
                 }
 
                 DragHandler {
                     id: drag
                     target: null
-                    enabled: !slot.ghost && (slot.isTop || drag.active)
+                    enabled: !slot.ghost && (slot.reachable || drag.active)
+                    // (a swipe over the desktop moves nothing: by finger only while arranging)
+                    acceptedDevices: Widgets.editing ? PointerDevice.AllDevices : PointerDevice.Mouse | PointerDevice.TouchPad
                     cursorShape: Qt.ClosedHandCursor
 
                     function publish() {
@@ -663,11 +712,17 @@ Variants {
                         }
                         const roam = !!slot.cfg.screen;
                         const target = roam ? Widgets.screenAt(Widgets.dragX + slot.width / 2, Widgets.dragY + slot.height / 2) : window.modelData;
-                        const props = {
+                        let props = {
                             x: Math.round(Math.max(0, Math.min(Widgets.dragX - target.x, target.width - slot.width)) - slot.offX),
                             y: Math.round(Math.max(0, Math.min(Widgets.dragY - target.y, target.height - slot.height)) - slot.offY)
                         };
-                        if (roam) props.screen = target.name;
+                        if (roam) {
+                            props.screen = target.name;
+                            if (slot.cfg !== slot.stored) props.size = slot.cfg.size;
+                        } else if (slot.cfg !== slot.stored) { // for all screens: kept as on the first
+                            const at = Widgets.converted(Object.assign({}, slot.cfg, props), target, Quickshell.screens[0]);
+                            props = { x: at.x, y: at.y };
+                        }
                         Widgets.update(slot.modelData, props);
                         Widgets.dragId = "";
                         slot.snapX = 0;

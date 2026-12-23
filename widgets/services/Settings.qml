@@ -19,6 +19,8 @@ Singleton {
 
     component WidgetsGroup: JsonObject {
         property string items: ""
+        // the screen sizes the places in `items` are for (Widgets.refit)
+        property string screens: ""
         property string presets: "[]"
         property string preset: ""
         property bool grid: false

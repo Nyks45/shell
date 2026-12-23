@@ -250,17 +250,37 @@ Singleton {
         return { width: width / scale, height: height / scale };
     }
 
+    // `w`, meant for a screen of size `was`, as it goes on one of size `now`: near an edge the same
+    // way from that edge, so a group in a corner stays one; in the middle, from the middle
+    function converted(w, was, now) {
+        const fine = v => Math.round(v * 1000) / 1000;
+        const old = w.size ?? types[w.type]?.size ?? 200;
+        const size = fine(old * unit(now) / unit(was));
+        const tall = aspectOf(w);
+        const out = Object.assign({}, w, { size: size });
+        const k = unit(now) / unit(was);
+        const along = (mid, a, b) => mid < a / 3 ? mid * k : mid > a * 2 / 3 ? b - (a - mid) * k : b / 2 + (mid - a / 2) * k;
+        if ((w.x ?? -1) >= 0) out.x = fine(Math.max(0, along(w.x + old / 2, was.width, now.width) - size / 2));
+        if ((w.y ?? -1) >= 0) out.y = fine(Math.max(0, along(w.y + old * tall / 2, was.height, now.height) - size * tall / 2));
+        return out;
+    }
+
+    function sameSize(a, b) {
+        return a.width === b.width && a.height === b.height;
+    }
+
+    // The widget as it is on the screen `target`: one for all screens is placed on the first, one of
+    // a screen that isn't connected on its own
+    function shownAt(w, target) {
+        if (!w || !target) return w;
+        const from = !w.screen ? Quickshell.screens[0] : present(w.screen) ? null : (basisNow()[w.screen] ?? sizeOf(w.screen));
+        if (!from || from.width <= 0 || target.width <= 0 || sameSize(from, target)) return w;
+        return converted(w, from, target);
+    }
+
     function position(w, target) {
-        const x = w.x ?? -1;
-        const y = w.y ?? -1;
-        const from = !w.screen || present(w.screen) ? null : sizeOf(w.screen);
-        if (!from || !target) return { x: x, y: y };
-        const half = (w.size ?? types[w.type]?.size ?? 200) / 2;
-        const halfTall = half * aspectOf(w);
-        return {
-            x: x < 0 ? x : Math.max(0, (x + half) * target.width / from.width - half),
-            y: y < 0 ? y : Math.max(0, (y + halfTall) * target.height / from.height - halfTall)
-        };
+        const p = shownAt(w, target);
+        return { x: p?.x ?? -1, y: p?.y ?? -1 };
     }
 
     function edit(id) {
@@ -454,6 +474,66 @@ Singleton {
         return "Preset " + n;
     }
 
+    // The sizes of the screens the places and sizes in `list` are meant for. Another scale, resolution
+    // or orientation converts them once, so the widgets keep their arrangement instead of being
+    // squeezed over each other; going back gives what it was.
+    readonly property string screensNow: Quickshell.screens.map(s => `${s.name}:${s.width}x${s.height}`).join("|")
+    onScreensNowChanged: refitTimer.restart()
+
+    Timer {
+        id: refitTimer
+        running: true
+        interval: 120
+        onTriggered: root.refit()
+    }
+
+    function basisNow() {
+        try {
+            return JSON.parse(Settings.widgets.screens) ?? {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function unit(s) {
+        return Math.sqrt(s.width * s.height);
+    }
+
+    function refit() {
+        if (!Settings.ready) return;
+        const basis = basisNow();
+        const from = {};
+        let fresh = false;
+        for (const s of Quickshell.screens) {
+            const was = basis[s.name];
+            if (s.width <= 0 || s.height <= 0 || (was && sameSize(was, s))) continue;
+            if (was) from[s.name] = was;
+            basis[s.name] = { width: s.width, height: s.height };
+            fresh = true;
+        }
+        if (!fresh) return;
+        const first = Quickshell.screens[0]?.name ?? "";
+        let moved = false;
+        const next = list.map(w => {
+            const name = w.screen || first;
+            const was = from[name], now = basis[name];
+            if (!was) return w;
+            moved = true;
+            // (from where it was put by hand, so there and back again changes nothing)
+            const home = w.home ?? { x: w.x ?? -1, y: w.y ?? -1, size: w.size, width: was.width, height: was.height };
+            const own = Object.assign({}, w, { x: home.x, y: home.y, size: home.size });
+            delete own.home;
+            return sameSize(home, now) ? own : Object.assign(converted(own, home, now), { home: home });
+        });
+        Settings.widgets.screens = JSON.stringify(basis);
+        if (!moved) return;
+        gliding();
+        restoring = true;
+        save(next);
+        restoring = false;
+        resetHistory();
+    }
+
     function screenSize(name) {
         return sizeOf(name ?? "") ?? screenNamed(name ?? "");
     }
@@ -465,6 +545,8 @@ Singleton {
         delete item.x;
         delete item.y;
         delete item.z;
+        delete item.home;
+        item.per = unit(s); // (the size belongs to a screen this big)
         item.fx = (w.x ?? -1) < 0 ? -1 : (w.x + half) / s.width;
         item.fy = (w.y ?? -1) < 0 ? -1 : (w.y + half * aspectOf(w)) / s.height;
         return item;
@@ -472,8 +554,10 @@ Singleton {
 
     function restore(item) {
         const s = screenSize(item.screen);
-        const half = (item.size ?? types[item.type]?.size ?? 200) / 2;
         const w = Object.assign({}, item);
+        if (item.per && item.size !== undefined) w.size = Math.round(item.size * unit(s) / item.per * 1000) / 1000;
+        const half = (w.size ?? types[item.type]?.size ?? 200) / 2;
+        delete w.per;
         delete w.fx;
         delete w.fy;
         w.x = item.fx < 0 ? -1 : Math.max(0, Math.round(item.fx * s.width - half));
@@ -523,7 +607,10 @@ Singleton {
             if (!b) return true;
             const keys = new Set(Object.keys(a).concat(Object.keys(b)));
             for (const key of keys) {
-                if (key === "fx" || key === "fy") {
+                if (key === "per") continue;
+                if (key === "size" && a.size && b.size) {
+                    if (Math.abs(a.size / a.per - b.size / (b.per ?? a.per)) * a.per > 0.5) return true;
+                } else if (key === "fx" || key === "fy") {
                     if (Math.abs((a[key] ?? -1) - (b[key] ?? -1)) > 0.002) return true;
                 } else if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) {
                     return true;
@@ -568,6 +655,7 @@ Singleton {
         const copy = Object.assign({}, w, { x: (w.x ?? 0) + 36, y: (w.y ?? 0) + 36 });
         delete copy.id;
         delete copy.z;
+        delete copy.home;
         return add(w.type, copy);
     }
 
@@ -575,6 +663,7 @@ Singleton {
         save(list.map(w => {
             if (w.id !== id) return w;
             const next = Object.assign({}, w, props);
+            if (props.x !== undefined || props.y !== undefined || props.size !== undefined) delete next.home;
             const grows = props.size !== undefined && w.size !== undefined && props.x === undefined && props.y === undefined;
             if (grows && (w.x ?? -1) >= 0 && (w.y ?? -1) >= 0) {
                 const shift = (props.size - w.size) / 2;
@@ -693,7 +782,10 @@ Singleton {
 
     Connections {
         target: Settings
-        function onReadyChanged() { root.sync(); }
+        function onReadyChanged() {
+            root.sync();
+            refitTimer.restart();
+        }
     }
 
     Connections {

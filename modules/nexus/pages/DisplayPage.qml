@@ -245,17 +245,10 @@ PageBase {
         }
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        width: root.cappedWidth
-        spacing: Tokens.spacing.extraSmall / 2
-
-        // Keep these settings?
+    // Keep these settings? (not in the scrolling part: the row that was changed is often far down)
+    pinnedShown: HyprSettings.displayUndo !== null
+    pinned: Component {
         ConnectedRect {
-            Layout.fillWidth: true
-            Layout.bottomMargin: Tokens.spacing.large
-            visible: HyprSettings.displayUndo !== null
             standalone: true
             implicitHeight: Math.ceil(keepLayout.implicitHeight) + Tokens.padding.large * 2
             fillColour: Colours.palette.m3secondaryContainer
@@ -299,6 +292,13 @@ PageBase {
                 }
             }
         }
+    }
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        width: root.cappedWidth
+        spacing: Tokens.spacing.extraSmall / 2
 
         // Several monitors: where they are to each other, which one the rest of the page is
         // about, on/off, mirroring
