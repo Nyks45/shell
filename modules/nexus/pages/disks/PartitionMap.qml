@@ -41,7 +41,8 @@ ColumnLayout {
                     size: p.size,
                     part: p
                 }));
-        for (const f of drive.free)
+        // The few MiB of slack between partitions (alignment) are no use to anyone
+        for (const f of drive.free.filter(f => f.size >= 8 * 1048576))
             out.push({
                 kind: "free",
                 id: `free:${f.offset}`,

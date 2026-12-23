@@ -80,7 +80,7 @@ PageBase {
         return Tr.tr("System repository %1").arg(info.repo ?? "");
     }
 
-    title: sel?.title ?? Tr.tr("Package")
+    title: entry?.name || info?.title || (sel?.title ?? Tr.tr("Package"))
     isSubPage: true
 
     Component.onCompleted: load()
@@ -266,6 +266,12 @@ PageBase {
         SectionHeader {
             visible: !!root.info
             text: Tr.tr("Details")
+        }
+
+        InfoRow {
+            visible: !!root.info?.name && root.info.name !== root.title
+            label: Tr.tr("Package")
+            value: root.info?.name ?? ""
         }
 
         InfoRow {

@@ -23,7 +23,7 @@ PageBase {
     property string priority: "4" // "3" errors, "4" warnings and worse, "" everything
     property string unit: nState.logUnit
     property string search
-    property bool hideFirewall: false
+    property bool hideFirewall: true
     property var entries: []
     readonly property var filteredEntries: hideFirewall ? entries.filter(e => !(e.message ?? "").includes("[UFW BLOCK]")) : entries
     property var boots: []
