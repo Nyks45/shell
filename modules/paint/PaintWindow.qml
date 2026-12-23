@@ -604,7 +604,7 @@ Window {
 
     // 0-7: box handles; 100/101: line ends; 200: callout tail
     function handleAt(p: var, b: var, single: var): int {
-        const tol = 9 / zoom;
+        const tol = (touchInput.drawing ? 22 : 9) / zoom; // (a finger covers more)
         if (single && (single.kind === "line" || single.kind === "arrow")) {
             const pts = single.points;
             if (Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= tol)
@@ -1447,7 +1447,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 drag = "lifting";
                 liftArea(() => {
                     dragSnapshot = doc;
-                    if (canvasInput.pressed) {
+                    if (canvasInput.pressed || touchInput.drawing) {
                         drag = "move";
                         beginGesture();
                     } else {
@@ -1540,6 +1540,23 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 return;
             }
         }
+    }
+
+    // A second finger came down: what the first one was doing never happened
+    function cancelDrag(before: var): void {
+        if (["move", "resize", "erase"].includes(drag)) {
+            doc = dragSnapshot;
+            gestureBase = null;
+        } else if (drag && drag !== "pan" && drag !== "lifting") {
+            draft = null;
+            draftPoints = [];
+            band = null;
+            area = before.area;
+            cropRect = before.cropRect;
+        }
+        if (drag !== "lifting")
+            selected = before.selected;
+        drag = "";
     }
 
     function onMove(m: var): void {
@@ -1664,6 +1681,14 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
             eraseAt(p);
             return;
         }
+    }
+
+    function onDoubleClick(m: var): void {
+        if (tool !== "select")
+            return;
+        const hitItem = itemAt(toImage(m.x, m.y));
+        if (hitItem && (hitItem.kind === "text" || hitItem.kind === "callout"))
+            startText(null, hitItem);
     }
 
     function onRelease(m: var): void {
@@ -2663,13 +2688,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 }
                 onPositionChanged: m => win.onMove(m)
                 onReleased: m => win.onRelease(m)
-                onDoubleClicked: m => {
-                    if (win.tool !== "select")
-                        return;
-                    const hitItem = win.itemAt(win.toImage(m.x, m.y));
-                    if (hitItem && (hitItem.kind === "text" || hitItem.kind === "callout"))
-                        win.startText(null, hitItem);
-                }
+                onDoubleClicked: m => win.onDoubleClick(m)
                 onWheel: w => {
                     if (w.modifiers & Qt.ControlModifier) {
                         const steps = (w.angleDelta.y || w.pixelDelta.y) / 120;
@@ -2698,13 +2717,167 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 }
             }
 
-            PinchHandler {
-                property real startZoom: 1
+            // Fingers: one uses the tool, two move and zoom the picture. The tool only starts once the
+            // finger has moved a little, stayed a moment or let go, so a second finger can still join;
+            // later than that, it takes back what the first one did.
+            MultiPointTouchArea {
+                id: touchInput
 
-                target: null
-                onActiveChanged: if (active)
-                    startZoom = win.zoom
-                onActiveScaleChanged: win.zoomAt(startZoom * activeScale, centroid.position.x, centroid.position.y)
+                property bool drawing
+                property bool waiting
+                property bool two
+                property point from
+                property var before: ({})
+                property real gap
+                property point mid
+                property real tapped
+                property point tappedAt
+
+                function mouse(x: real, y: real, button: int): var {
+                    return {
+                        x: x,
+                        y: y,
+                        button: button,
+                        modifiers: Qt.NoModifier
+                    };
+                }
+
+                function begin(button: int): void {
+                    waiting = false;
+                    startDelay.stop();
+                    before = {
+                        area: win.area,
+                        cropRect: win.cropRect,
+                        selected: win.selected
+                    };
+                    drawing = true;
+                    win.hovering = true;
+                    win.hoverPos = from;
+                    win.onPress(mouse(from.x, from.y, button));
+                }
+
+                function finish(x: real, y: real): void {
+                    win.onRelease(mouse(x, y, Qt.LeftButton));
+                    drawing = false;
+                    win.hovering = false;
+                }
+
+                function measureTwo(): void {
+                    const [a, b] = [one, other];
+                    gap = Math.max(20, Math.hypot(a.x - b.x, a.y - b.y));
+                    mid = Qt.point((a.x + b.x) / 2, (a.y + b.y) / 2);
+                }
+
+                anchors.fill: parent
+                enabled: win.ready
+                mouseEnabled: false
+                minimumTouchPoints: 1
+                maximumTouchPoints: 2
+                touchPoints: [
+                    TouchPoint {
+                        id: one
+                    },
+                    TouchPoint {
+                        id: other
+                    }
+                ]
+
+                onPressed: {
+                    if (one.pressed && other.pressed) {
+                        waiting = false;
+                        startDelay.stop();
+                        holdDelay.stop();
+                        if (drawing) {
+                            win.cancelDrag(before);
+                            drawing = false;
+                            win.hovering = false;
+                        }
+                        two = true;
+                        measureTwo();
+                        return;
+                    }
+                    if (two)
+                        return;
+                    const f = one.pressed ? one : other;
+                    canvasInput.forceActiveFocus();
+                    from = Qt.point(f.x, f.y);
+                    waiting = true;
+                    startDelay.restart();
+                    if (win.tool === "select")
+                        holdDelay.restart();
+                }
+                onUpdated: {
+                    if (two) {
+                        if (!one.pressed || !other.pressed)
+                            return;
+                        const oldGap = gap, oldX = mid.x, oldY = mid.y; // (numbers: a point would follow `mid`)
+                        measureTwo();
+                        win.zoomAt(win.zoom * gap / oldGap, oldX, oldY);
+                        win.panX -= mid.x - oldX;
+                        win.panY -= mid.y - oldY;
+                        win.clampPan();
+                        return;
+                    }
+                    const f = one.pressed ? one : other;
+                    if (Math.hypot(f.x - from.x, f.y - from.y) > 8) {
+                        holdDelay.stop();
+                        if (waiting)
+                            begin(Qt.LeftButton);
+                    }
+                    if (drawing)
+                        win.onMove(mouse(f.x, f.y, Qt.NoButton));
+                }
+                onReleased: points => {
+                    holdDelay.stop();
+                    if (two) {
+                        // (the finger left over does nothing until it is up too)
+                        two = one.pressed || other.pressed;
+                        return;
+                    }
+                    const f = points[0];
+                    const tap = Math.hypot(f.x - from.x, f.y - from.y) <= 8;
+                    if (waiting)
+                        begin(Qt.LeftButton);
+                    if (drawing)
+                        finish(f.x, f.y);
+                    const now = Date.now();
+                    if (tap && now - tapped < 400 && Math.hypot(f.x - tappedAt.x, f.y - tappedAt.y) < 30) {
+                        win.onDoubleClick(mouse(f.x, f.y, Qt.LeftButton));
+                        tapped = 0;
+                    } else {
+                        tapped = tap ? now : 0;
+                        tappedAt = Qt.point(f.x, f.y);
+                    }
+                }
+                onCanceled: {
+                    startDelay.stop();
+                    holdDelay.stop();
+                    if (drawing)
+                        win.cancelDrag(before);
+                    drawing = waiting = two = false;
+                    win.hovering = false;
+                }
+
+                Timer {
+                    id: startDelay
+
+                    interval: 120
+                    onTriggered: if (touchInput.waiting && win.tool !== "text" && win.tool !== "step" && win.tool !== "eyedropper")
+                        touchInput.begin(Qt.LeftButton)
+                }
+
+                // Held still with the select tool: the menu a right click opens
+                Timer {
+                    id: holdDelay
+
+                    interval: 500
+                    onTriggered: {
+                        if (touchInput.drawing)
+                            win.cancelDrag(touchInput.before);
+                        touchInput.drawing = touchInput.waiting = false;
+                        win.onPress(touchInput.mouse(touchInput.from.x, touchInput.from.y, Qt.RightButton));
+                    }
+                }
             }
 
             DropArea {
