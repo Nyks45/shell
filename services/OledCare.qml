@@ -69,11 +69,14 @@ Singleton {
         Qt.callLater(tellBars);
     }
 
+    readonly property bool wallpaper: Laptop.saved.oledWallpaper ?? true
+    onWallpaperChanged: Qt.callLater(tellBars)
+
     // Reconcile a previous shell's rest state on startup, even when care is disabled.
     Component.onCompleted: Qt.callLater(tellBars)
 
     function tellBars(): void {
-        Hypr.extras.message(`hyprflow-bars rest ${targetLevel.toFixed(2)} ${shift.x} ${shift.y}`);
+        Hypr.extras.message(`hyprflow-bars rest ${targetLevel.toFixed(2)} ${shift.x} ${shift.y} ${wallpaper ? 1 : 0}`);
     }
 
     IdleAfter {

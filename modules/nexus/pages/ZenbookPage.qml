@@ -550,6 +550,14 @@ PageBase {
 
         ToggleRow {
             visible: Laptop.oledStaticDim
+            text: Tr.tr("Dim the wallpaper too")
+            subtext: Tr.tr("OLED care: while a video plays and the rest of the screen dims, the wallpaper around the windows dims with it")
+            checked: Laptop.saved.oledWallpaper ?? true
+            onToggled: Laptop.set("oledWallpaper", checked)
+        }
+
+        ToggleRow {
+            visible: Laptop.oledStaticDim
             text: Tr.tr("Widgets and icons wander")
             subtext: Tr.tr("OLED care: desktop widgets and icons drift a few millimetres around their place over days, too slowly to notice, so their edges don't wear in. They move only while you're away from the keys")
             checked: Laptop.saved.oledDrift ?? true
