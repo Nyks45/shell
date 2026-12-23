@@ -43,7 +43,7 @@ PanelWindow {
     readonly property var cfg: Widgets.get(Widgets.menuId) ?? ({})
     readonly property bool shapeLocked: cfg.type === "weather" && (cfg.follow ?? true)
     readonly property var kind: Widgets.types[cfg.type] ?? ({ size: 200, minSize: 80, maxSize: 600, color: "secondary" })
-    readonly property bool open: Widgets.menuId !== "" && Widgets.menuScreen === modelData.name && cfg.id !== undefined
+    readonly property bool open: Widgets.menuId !== "" && Widgets.menuScreen === modelData?.name && cfg.id !== undefined
     readonly property real gap: Theme.spacing.md
 
     function set(props) {
@@ -121,16 +121,16 @@ PanelWindow {
     Rectangle {
         id: card
 
-        readonly property real targetX: Widgets.menuX - window.modelData.x
-        readonly property real targetY: Widgets.menuY - window.modelData.y
+        readonly property real targetX: Widgets.menuX - (window.modelData?.x ?? 0)
+        readonly property real targetY: Widgets.menuY - (window.modelData?.y ?? 0)
         readonly property real rightX: targetX + Widgets.menuW + window.gap
         readonly property real fixedHeight: header.height + sizeRow.height + opacityRow.height + colorRow.height + actionRow.height + column.spacing * 5 + Theme.spacing.lg * 2 + (textField.visible ? textField.height + column.spacing : 0)
-        readonly property real maxBody: window.modelData.height - window.gap * 2 - fixedHeight
+        readonly property real maxBody: (window.modelData?.height ?? 0) - window.gap * 2 - fixedHeight
 
         width: Theme.widgetEditor.compactWidth + (Theme.widgetEditor.fullWidth - Theme.widgetEditor.compactWidth) * window.expand
         height: column.implicitHeight + Theme.spacing.lg * 2
-        x: rightX + Theme.widgetEditor.fullWidth + window.gap <= window.modelData.width ? rightX : Math.max(window.gap, targetX - width - window.gap)
-        y: Math.max(window.gap, Math.min(targetY, window.modelData.height - height - window.gap))
+        x: rightX + Theme.widgetEditor.fullWidth + window.gap <= (window.modelData?.width ?? 0) ? rightX : Math.max(window.gap, targetX - width - window.gap)
+        y: Math.max(window.gap, Math.min(targetY, (window.modelData?.height ?? 0) - height - window.gap))
         radius: Theme.radius.large
         color: Qt.alpha(Colors.surfaceContainer, 0.97)
         border.width: 1
