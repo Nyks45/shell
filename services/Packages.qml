@@ -111,10 +111,13 @@ Singleton {
         else if (item.source === "aur")
             // --skipreview: paru runs headless here. The callers show the recipe
             // first (AurReviewDialog: its PKGBUILD, not its dependencies' or patches)
-            Admin.exec(["paru", "-S", "--noconfirm", "--skipreview", "--sudo", "pkexec", "--", name], what, end);
+            Admin.exec([...holdShutdown, "paru", "-S", "--noconfirm", "--skipreview", "--sudo", "pkexec", "--", name], what, end);
         else
             Admin.exec(["flatpak", "install", "--system", "-y", "--noninteractive", item.remote || "flathub", name], what, end);
     }
+
+    // Shutting down asks first until the command after it is done (caelestia-admin does so itself)
+    readonly property list<string> holdShutdown: ["systemd-inhibit", "--what=shutdown", "--mode=block", "--who=Settings", "--why=" + qsTr("Installing apps"), "--"]
 
     function remove(item: var, keepDeps: bool, done: var): void {
         const name = item.appId || item.name;
@@ -156,7 +159,7 @@ Singleton {
             updateStep = "aur";
             // --skipreview: paru runs headless here. The Updates page asks before
             // building any AUR update whose recipe wasn't opened with Review
-            Admin.exec(["paru", "-S", "--noconfirm", "--skipreview", "--sudo", "pkexec", "--", ...aurNames], updateWhat, ok => ok ? flatpakStep() : finish(false));
+            Admin.exec([...holdShutdown, "paru", "-S", "--noconfirm", "--skipreview", "--sudo", "pkexec", "--", ...aurNames], updateWhat, ok => ok ? flatpakStep() : finish(false));
         };
         if (!includeRepo || repo.length === 0)
             return aurStep();
