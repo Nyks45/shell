@@ -52,7 +52,8 @@ VerticalFadeFlickable {
         if (!m)
             return;
         const saved = HyprSettings.saved.monitors?.[m.name] ?? {};
-        HyprSettings.setMonitor(m.name, {
+        // (all that is saved for the screen stays: 10-bit colour, HDR for films...)
+        HyprSettings.setMonitor(m.name, Object.assign({}, saved, {
             description: saved.description ?? m.description,
             mode: saved.mode ?? `${m.width}x${m.height}@${m.refreshRate.toFixed(2)}`,
             position: saved.position ?? `${m.x}x${m.y}`,
@@ -64,7 +65,7 @@ VerticalFadeFlickable {
             mirror: saved.mirror ?? HyprSettings.mirrorSource(m, allMonitors),
             icc: saved.icc ?? "",
             sdrbrightness: saved.sdrbrightness ?? (m.sdrBrightness ?? 1.0)
-        });
+        }));
         monRefreshTimer.restart();
     }
 
