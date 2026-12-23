@@ -1302,7 +1302,7 @@ Item {
         property bool dim
         property bool alignLeft
 
-        height: parent.height
+        height: parent?.height ?? 0
 
         Rectangle {
             anchors.fill: parent
