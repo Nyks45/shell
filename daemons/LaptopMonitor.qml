@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
+import Caelestia.Config
 import qs.services
 import qs.utils
 import qs.modules.lock
@@ -38,6 +39,9 @@ Scope {
     }
 
     function dpms(on: bool): void {
+        // (dimmed all the way isn't "off": looking back ends it)
+        if (!dimOff)
+            ShellState.dpmsOff = !on;
         Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "${on ? "enable" : "disable"}" })` : `dpms ${on ? "on" : "off"}`);
     }
 
@@ -429,12 +433,13 @@ Scope {
     IdleMonitor {
         id: leaveIdle
 
-        enabled: Laptop.presenceLock || Laptop.presenceAwayOff
+        enabled: Laptop.presenceLock || Laptop.presenceAwayOff || Laptop.presenceWake
         timeout: Math.max(10, Laptop.presenceLockDelay)
         respectInhibitors: true
         onIsIdleChanged: if (!isIdle && root.awayOff) {
             root.screenOff = false;
             root.awayOff = false;
+            ShellState.dpmsOff = false;
         }
     }
 
@@ -456,6 +461,7 @@ Scope {
             if (screenOff && (Laptop.presenceWake || awayOff)) {
                 dpms(true);
                 screenOff = false;
+                wokenUntouched = true;
             }
             awayOff = false;
         } else if (Laptop.presenceLock || Laptop.presenceAwayOff) {
@@ -465,7 +471,7 @@ Scope {
 
     // Screen off without locking once away (any key or the mouse wakes it too)
     property bool awayOff
-    readonly property bool shouldScreenOff: Laptop.presenceAwayOff && !Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !screenOff && !locked
+    readonly property bool shouldScreenOff: Laptop.presenceAwayOff && !Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !screenOff
 
     // (not from inside its own binding)
     onShouldScreenOffChanged: if (shouldScreenOff)
@@ -477,6 +483,32 @@ Scope {
         dpms(false);
         screenOff = true;
         awayOff = true;
+    }
+
+    // The sensor turned the screen on, but nobody has touched anything since. The idle timeouts have fired already
+    // and only start over with input: without this it would stay on for good (someone walking by, a wrong reading)
+    property bool wokenUntouched
+    readonly property int offTimeout: {
+        const power = UPower.onBattery ? "battery" : "ac";
+        const t = GlobalConfig.general.idle.timeouts.values.filter(t => (t.enabled ?? true) && t.idleAction === "dpms off" && (!t.power || t.power === power)).map(t => t.timeout);
+        return t.length > 0 ? Math.min(...t) : 0;
+    }
+
+    Timer {
+        running: root.wokenUntouched && !root.screenOff && root.offTimeout > 0 && leaveIdle.isIdle && !root.playing
+        interval: root.offTimeout * 1000
+        onTriggered: {
+            root.dpms(false);
+            root.screenOff = true;
+        }
+    }
+
+    IdleMonitor {
+        enabled: root.wokenUntouched
+        timeout: 1
+        respectInhibitors: false
+        onIsIdleChanged: if (!isIdle)
+            root.wokenUntouched = false
     }
 
     // Off because an app asked (Arcadia's sleep timer): any input turns it on again, a touch too
@@ -525,6 +557,7 @@ Scope {
         onIsIdleChanged: if (!isIdle) {
             root.screenOff = false;
             root.awayOff = false;
+            ShellState.dpmsOff = false;
         }
     }
 
