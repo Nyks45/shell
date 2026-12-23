@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Caelestia
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -40,7 +41,7 @@ PageBase {
     function loadIpConfig(): void {
         if (!root.ssid)
             return;
-        Nmcli.getIpv4Config(root.ssid, cfg => {
+        Nmcli.getIpv4Config(Nmcli.profileFor(root.ssid), cfg => {
             if (!root || !cfg)
                 return;
             root.ipMethod = cfg.method; // "auto" | "auto-dns" | "manual"
@@ -77,7 +78,7 @@ PageBase {
         }
 
         root.savingIp = true;
-        Nmcli.setIpv4Config(root.ssid, {
+        Nmcli.setIpv4Config(Nmcli.profileFor(root.ssid), {
             method: root.ipMethod,
             address: addressField.text.trim(),
             gateway: gatewayField.text.trim(),
@@ -141,7 +142,10 @@ PageBase {
                 implicitHeight: forgetLayout.implicitHeight + Tokens.padding.medium * 2
 
                 onClicked: {
-                    Nmcli.forgetNetwork(root.ssid);
+                    Nmcli.forgetNetwork(root.ssid, result => {
+                        if (!result.success)
+                            Toaster.toast(Tr.tr("Couldn't forget this network"), result.error.trim(), "error", Toast.Error);
+                    });
                     root.nState.closeSubPage();
                 }
 
@@ -267,8 +271,12 @@ PageBase {
             checked: root.autoconnect
             enabled: root.ipLoaded
             onToggled: {
-                root.autoconnect = checked;
-                Nmcli.setAutoconnect(root.ssid, checked, () => {});
+                const want = checked;
+                checked = Qt.binding(() => root.autoconnect);
+                Nmcli.setAutoconnect(Nmcli.profileFor(root.ssid), want, result => {
+                    if (result.success)
+                        root.autoconnect = want;
+                });
             }
         }
 

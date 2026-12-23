@@ -297,7 +297,7 @@ Item {
                                 if (row.d.active)
                                     Nmcli.disconnectFromNetwork();
                                 else
-                                    NetworkConnection.handleConnect(row.d, null, () => {
+                                    NetworkConnection.handleConnect(row.d, () => {
                                         // A password is needed: in the settings
                                         root.settingsRequested("network");
                                     });

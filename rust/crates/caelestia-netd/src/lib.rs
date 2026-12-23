@@ -81,6 +81,14 @@ struct AccessPointSnapshot {
     security: String,
 }
 
+/// A saved Wi-Fi profile: its name (id) may differ from the network's.
+#[derive(Debug, Clone, Serialize)]
+struct SavedProfile {
+    ssid: String,
+    uuid: String,
+    id: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NetworkSnapshot {
@@ -95,6 +103,7 @@ struct NetworkSnapshot {
     saved_connections: Vec<String>,
     saved_connection_ssids: Vec<String>,
     saved_connection_security: HashMap<String, String>,
+    saved_profiles: Vec<SavedProfile>,
     wireless_device_details: Option<DeviceDetails>,
     ethernet_device_details: Option<DeviceDetails>,
     ethernet_speed_mbps: Option<i64>,
@@ -414,11 +423,17 @@ async fn read_ip4_details(
 
 async fn collect_saved_connections(
     conn: &zbus::Connection,
-) -> (Vec<String>, Vec<String>, HashMap<String, String>) {
+) -> (
+    Vec<String>,
+    Vec<String>,
+    HashMap<String, String>,
+    Vec<SavedProfile>,
+) {
     let mut saved_connections = Vec::new();
     let mut saved_ssids = Vec::new();
     let mut seen_ssids_lower: HashSet<String> = HashSet::new();
     let mut saved_security: HashMap<String, String> = HashMap::new();
+    let mut profiles = Vec::new();
 
     let call = tokio::time::timeout(
         Duration::from_millis(2000),
@@ -433,10 +448,10 @@ async fn collect_saved_connections(
     .await;
 
     let Ok(Ok(reply)) = call else {
-        return (saved_connections, saved_ssids, saved_security);
+        return (saved_connections, saved_ssids, saved_security, profiles);
     };
     let Ok(paths) = reply.body().deserialize::<Vec<OwnedObjectPath>>() else {
-        return (saved_connections, saved_ssids, saved_security);
+        return (saved_connections, saved_ssids, saved_security, profiles);
     };
 
     for path in paths {
@@ -467,7 +482,7 @@ async fn collect_saved_connections(
         let id = prop_str(conn_sec, "id").unwrap_or_default();
         let conn_type = prop_str(conn_sec, "type").unwrap_or_default();
         if !id.is_empty() {
-            saved_connections.push(id);
+            saved_connections.push(id.clone());
         }
 
         if conn_type == "802-11-wireless"
@@ -476,6 +491,11 @@ async fn collect_saved_connections(
         {
             let ssid = String::from_utf8_lossy(&ssid_bytes).trim().to_string();
             if !ssid.is_empty() {
+                profiles.push(SavedProfile {
+                    ssid: ssid.clone(),
+                    uuid: prop_str(conn_sec, "uuid").unwrap_or_default(),
+                    id,
+                });
                 let lower = ssid.to_ascii_lowercase();
                 if seen_ssids_lower.insert(lower.clone()) {
                     saved_ssids.push(ssid);
@@ -489,7 +509,7 @@ async fn collect_saved_connections(
         }
     }
 
-    (saved_connections, saved_ssids, saved_security)
+    (saved_connections, saved_ssids, saved_security, profiles)
 }
 
 async fn collect_snapshot(conn: &zbus::Connection) -> Result<NetworkSnapshot, zbus::Error> {
@@ -642,7 +662,7 @@ async fn collect_snapshot(conn: &zbus::Connection) -> Result<NetworkSnapshot, zb
     }
 
     let networks = deduplicate_networks(all_aps);
-    let (saved_connections, saved_connection_ssids, saved_connection_security) =
+    let (saved_connections, saved_connection_ssids, saved_connection_security, saved_profiles) =
         collect_saved_connections(conn).await;
 
     Ok(NetworkSnapshot {
@@ -657,6 +677,7 @@ async fn collect_snapshot(conn: &zbus::Connection) -> Result<NetworkSnapshot, zb
         saved_connections,
         saved_connection_ssids,
         saved_connection_security,
+        saved_profiles,
         wireless_device_details,
         ethernet_device_details,
         ethernet_speed_mbps,

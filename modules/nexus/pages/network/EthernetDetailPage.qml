@@ -236,8 +236,12 @@ PageBase {
             disabled: !root.connectionName
             checked: root.autoconnect
             onToggled: {
-                root.autoconnect = checked;
-                Nmcli.setAutoconnect(root.connectionName, checked, () => {});
+                const want = checked;
+                checked = Qt.binding(() => root.autoconnect);
+                Nmcli.setAutoconnect(root.connectionName, want, result => {
+                    if (result.success)
+                        root.autoconnect = want;
+                });
             }
         }
 

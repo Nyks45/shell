@@ -1,116 +1,60 @@
 pragma Singleton
 
 import QtQuick
+import Caelestia
+import Caelestia.I18n
 import qs.services
 
 /**
- * NetworkConnection
- *
- * Centralized utility for network connection logic. Provides a single source of truth
- * for connecting to wireless networks, eliminating code duplication across
- * controlcenter components and bar popouts.
- *
- * Usage:
- * ```qml
- * import qs.utils
- *
- * // With Session object (controlcenter)
- * NetworkConnection.handleConnect(network, session);
- *
- * // Without Session object (bar popouts) - provide password dialog callback
- * NetworkConnection.handleConnect(network, null, (network) => {
- *     // Show password dialog
- *     root.passwordNetwork = network;
- *     root.showPasswordDialog = true;
- * });
- * ```
+ * Joining a Wi-Fi network by a tap, the same from every list. The present connection stays
+ * until the new one stands. A new network with a password isn't tried without one: its row
+ * in the network lists opens a field for it (Nmcli.passwordWanted).
  */
 QtObject {
     id: root
 
-    /**
-     * Handle network connection with automatic disconnection if needed.
-     * If there's an active network different from the target, disconnects first,
-     * then connects to the target network.
-     *
-     * @param network The network object to connect to (must have ssid property)
-     * @param session Optional Session object (for controlcenter - must have network property with showPasswordDialog and pendingNetwork)
-     * @param onPasswordNeeded Optional callback function(network) called when password is needed (for bar popouts)
-     */
-    function handleConnect(network, session, onPasswordNeeded): void {
-        if (!network) {
+    // onPasswordNeeded: for a list without a password field, to lead to one that has it
+    function handleConnect(network: var, onPasswordNeeded: var): void {
+        if (!network)
             return;
-        }
-
-        if (Nmcli.active && Nmcli.active.ssid !== network.ssid) {
-            Nmcli.disconnectFromNetwork();
-            Qt.callLater(() => {
-                root.connectToNetwork(network, session, onPasswordNeeded);
-            });
+        if (!network.isSecure || Nmcli.hasSavedProfile(network.ssid)) {
+            connect(network, "", onPasswordNeeded);
+        } else if (network.security === "OWE") {
+            connect(network, "", onPasswordNeeded); // encrypted, but without a password
+        } else if (/802\.1X/.test(network.security)) {
+            Toaster.toast(Tr.tr("%1 asks for a user name").arg(network.ssid), Tr.tr("Company and university networks have to be set up in a terminal: nmtui"), "badge", Toast.Warning);
         } else {
-            root.connectToNetwork(network, session, onPasswordNeeded);
+            ask(network.ssid, false);
+            onPasswordNeeded?.();
         }
     }
 
-    /**
-     * Connect to a wireless network.
-     * Handles both secured and open networks, checks for saved profiles,
-     * and shows password dialog if needed.
-     *
-     * @param network The network object to connect to (must have ssid, isSecure, bssid properties)
-     * @param session Optional Session object (for controlcenter - must have network property with showPasswordDialog and pendingNetwork)
-     * @param onPasswordNeeded Optional callback function(network) called when password is needed (for bar popouts)
-     */
-    function connectToNetwork(network, session, onPasswordNeeded): void {
-        if (!network) {
-            return;
-        }
+    function ask(ssid: string, wrong: bool): void {
+        if (Nmcli.passwordWanted !== ssid)
+            Nmcli.passwordText = "";
+        Nmcli.passwordWrong = wrong;
+        Nmcli.passwordWanted = ssid;
+    }
 
-        if (network.isSecure) {
-            const hasSavedProfile = Nmcli.hasSavedProfile(network.ssid);
+    function dropPassword(): void {
+        Nmcli.passwordWanted = "";
+        Nmcli.passwordText = "";
+        Nmcli.passwordWrong = false;
+    }
 
-            if (hasSavedProfile) {
-                Nmcli.connectToNetwork(network.ssid, "", network.bssid, null);
+    function connect(network: var, password: string, onPasswordNeeded: var): void {
+        const ssid = network.ssid; // (the row may be gone by the time nmcli answers)
+        Nmcli.passwordWrong = false;
+        Nmcli.join(ssid, password, false, result => {
+            if (result.success) {
+                if (Nmcli.passwordWanted === ssid)
+                    dropPassword();
+            } else if (result.needsPassword) {
+                ask(ssid, password !== "");
+                onPasswordNeeded?.();
             } else {
-                // Use password check with callback
-                Nmcli.connectToNetworkWithPasswordCheck(network.ssid, network.isSecure, result => {
-                    if (result.needsPassword) {
-                        // Clear pending connection if exists
-                        if (Nmcli.pendingConnection) {
-                            Nmcli.connectionCheckTimer.stop();
-                            Nmcli.immediateCheckTimer.stop();
-                            Nmcli.immediateCheckTimer.checkCount = 0;
-                            Nmcli.pendingConnection = null;
-                        }
-
-                        // Handle password dialog - use session if available, otherwise use callback
-                        if (session && session.network) {
-                            session.network.showPasswordDialog = true;
-                            session.network.pendingNetwork = network;
-                        } else if (onPasswordNeeded) {
-                            onPasswordNeeded(network);
-                        }
-                    }
-                }, network.bssid);
+                Toaster.toast(Tr.tr("Couldn't connect to %1").arg(ssid), result.error.trim().replace(/^Error: /, ""), "wifi_off", Toast.Warning);
             }
-        } else {
-            Nmcli.connectToNetwork(network.ssid, "", network.bssid, null);
-        }
-    }
-
-    /**
-     * Connect to a wireless network with a provided password.
-     * Used by password dialogs when the user has already entered a password.
-     *
-     * @param network The network object to connect to (must have ssid, bssid properties)
-     * @param password The password to use for connection
-     * @param onResult Optional callback function(result) called with connection result
-     */
-    function connectWithPassword(network, password, onResult): void {
-        if (!network) {
-            return;
-        }
-
-        Nmcli.connectToNetwork(network.ssid, password || "", network.bssid || "", onResult || null);
+        });
     }
 }

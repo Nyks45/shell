@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -19,6 +20,7 @@ PageBase {
     property bool connecting: false
     property bool failed: false
     property bool success: false
+    property string joiningNew: "" // a network without a saved profile being joined from here
 
     function submit(): void {
         const ssid = ssidField.text.trim();
@@ -36,8 +38,12 @@ PageBase {
         root.failed = false;
         root.connecting = true;
 
-        Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", hiddenToggle.checked, result => {
+        root.joiningNew = Nmcli.hasSavedProfile(ssid) ? "" : ssid;
+        Nmcli.join(ssid, root.secured ? passwordField.text : "", hiddenToggle.checked, result => {
+            if (!root)
+                return;
             root.connecting = false;
+            root.joiningNew = "";
             if (result && result.success) {
                 root.success = true;
                 root.nState.closeSubPage();
@@ -45,8 +51,8 @@ PageBase {
                 root.failed = true;
                 if (root.secured)
                     passwordField.isError = true;
-                // Clean up the half-created profile so a retry starts fresh.
-                Nmcli.forgetNetwork(ssid);
+                else
+                    Toaster.toast(Tr.tr("Couldn't connect to %1").arg(ssid), result.error.trim().replace(/^Error: /, ""), "wifi_off", Toast.Warning);
             }
         });
     }
@@ -62,12 +68,9 @@ PageBase {
 
         Connections {
             function onSubPageClosed(): void {
-                if (root.success)
-                    return;
-
-                const ssid = ssidField.text.trim();
-                if (ssid)
-                    Nmcli.forgetNetwork(ssid);
+                // Left while it was being joined: not wanted after all. One that was saved before stays
+                if (!root.success && root.joiningNew)
+                    Nmcli.forgetNetwork(root.joiningNew);
             }
 
             target: root.nState
