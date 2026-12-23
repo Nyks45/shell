@@ -1,13 +1,15 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import qs.components
 import qs.components.effects
 
 StyledFlickable {
     id: root
 
-    property real fadeAmount: 0.2
+    // A short fade on tall lists, so whole rows near an edge don't look switched off
+    property real fadeAmount: Math.min(0.2, Tokens.padding.extraLarge * 2 / Math.max(1, height))
 
     property real topFadeOpacity: fadeShouldBeActive(true) ? 0 : 1
     property real bottomFadeOpacity: fadeShouldBeActive(false) ? 0 : 1

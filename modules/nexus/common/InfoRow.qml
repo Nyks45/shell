@@ -70,10 +70,12 @@ ConnectedRect {
         StyledText {
             id: value
 
-            Layout.maximumWidth: root.width / 2
+            Layout.maximumWidth: root.width * 0.62
             horizontalAlignment: Text.AlignRight
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.small
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
         }
     }

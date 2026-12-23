@@ -117,13 +117,13 @@ echo "hypr=$(hyprctl version 2>/dev/null | head -n1 | awk '{print $2}')"
                             continue;
                         const k = line.slice(0, i), v = line.slice(i + 1).trim();
                         if (k === "gpu")
-                            hw.gpus.push(v.replace(/\s*\(rev [0-9a-f]+\)$/i, "").replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\]/gi, "").replace(/Advanced Micro Devices, Inc\.\s*\[AMD\/ATI\]\s*/g, "AMD ").replace(/^(NVIDIA|Advanced Micro Devices, Inc\.|Intel) Corporation\s+/, "$1 ").replace(/^((?:NVIDIA|AMD|Intel)\s+)[^\[]+\[([^\]]+)\]/, "$1$2"));
+                            hw.gpus.push(v.replace(/\s*\(rev [0-9a-f]+\)$/i, "").replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\]/gi, "").replace(/Advanced Micro Devices, Inc\.\s*\[AMD\/ATI\]\s*/g, "AMD ").replace(/^(NVIDIA|Advanced Micro Devices, Inc\.|Intel) Corporation\s+/, "$1 ").replace(/^((?:NVIDIA|AMD|Intel)\s+)[^\[]+\[([^\]]+)\]/, "$1$2").replace(/^Intel Core .*Processors? (Arc .*?)( GPU)?$/, "Intel $1"));
                         else if (k === "up")
                             root.uptime = v;
                         else if (k === "hypr")
                             root.hyprVersion = v;
                         else
-                            hw[k] = v;
+                            hw[k] = k === "cpu" ? v.replace(/\((R|TM)\)/g, "") : v;
                     }
                     root.hw = hw;
                 }

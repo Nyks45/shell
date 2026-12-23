@@ -224,6 +224,15 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
+        StyledText {
+            Layout.fillWidth: true
+            Layout.leftMargin: Tokens.padding.small
+            visible: !root.boot
+            text: bootProc.running ? Tr.tr("Reading the boot menu…") : Tr.tr("The boot menu can't be read right now")
+            color: Colours.palette.m3outline
+            font: Tokens.font.body.small
+        }
+
         // Not set up yet: the ESP is root-only
         InfoRow {
             visible: !!root.boot && !root.boot.setup

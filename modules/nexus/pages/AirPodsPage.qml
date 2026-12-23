@@ -269,6 +269,7 @@ PageBase {
                             readonly property bool chosen: root.mode === modelData.v
 
                             Layout.fillWidth: true
+                            Layout.fillHeight: true
                             Layout.preferredWidth: 1
                             implicitHeight: modeCol.implicitHeight + Tokens.padding.medium * 2
                             radius: Tokens.rounding.medium
@@ -306,6 +307,10 @@ PageBase {
                                     font: Tokens.font.body.small
                                     wrapMode: Text.WordWrap
                                     color: Colours.palette.m3onSurfaceVariant
+                                }
+
+                                Item {
+                                    Layout.fillHeight: true
                                 }
                             }
                         }

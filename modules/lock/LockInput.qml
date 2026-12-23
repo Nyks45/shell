@@ -40,6 +40,8 @@ Item {
             return "Looking for face...";
         if (pam.fprint.active)
             return "Touch sensor or type password";
+        if (pam.cameraOff)
+            return "Enter password · camera off (F10)";
         return "Enter password";
     }
     readonly property var dotShapes: [

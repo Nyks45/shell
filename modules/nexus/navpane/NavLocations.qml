@@ -105,7 +105,8 @@ VerticalFadeFlickable {
         Qt.callLater(() => {
             if (!it || root.height <= 0 || it.height <= 0)
                 return;
-            const pad = Tokens.padding.large;
+            // Clear of the fade at the edges
+            const pad = height * fadeAmount + Tokens.padding.small;
             const top = it.mapToItem(contentItem, 0, 0).y;
             const bot = top + it.height;
             const minY = -topMargin;

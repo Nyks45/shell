@@ -218,10 +218,11 @@ PageBase {
             subtext: !checked ? Tr.tr("Turn on to pick a picture wallpaper") : ""
             checked: Config.background.wallpaperEnabled || root.live
             onToggled: {
-                // Off means no wallpaper at all, a live one included
-                if (!checked && root.live)
+                // Off means no wallpaper at all, a live one included (which puts the switch back)
+                const on = checked;
+                GlobalConfig.background.wallpaperEnabled = on;
+                if (!on && root.live)
                     LiveWallpaper.stop();
-                GlobalConfig.background.wallpaperEnabled = checked;
             }
         }
 

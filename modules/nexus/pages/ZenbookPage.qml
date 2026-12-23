@@ -471,7 +471,8 @@ PageBase {
             checked: GlobalConfig.bar.showOnHover && !GlobalConfig.bar.persistent
             onToggled: {
                 GlobalConfig.bar.persistent = !checked;
-                GlobalConfig.bar.showOnHover = checked;
+                if (checked)
+                    GlobalConfig.bar.showOnHover = true;
             }
         }
 

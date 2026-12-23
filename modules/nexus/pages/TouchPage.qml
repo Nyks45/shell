@@ -142,7 +142,7 @@ PageBase {
         SelectRow {
             label: Tr.tr("Touch mode")
             subtext: ShellState.touchMode
-                ? Tr.tr("Active now — controls and menus are sized for touch")
+                ? Tr.tr("Active now: controls and menus are sized for touch")
                 : Tr.tr("Automatically enlarges controls on touch and shrinks back when using the mouse or touchpad")
             menuItems: [
                 MenuItem {

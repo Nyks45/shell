@@ -35,9 +35,12 @@ Singleton {
     readonly property string device: {
         if (!boardName)
             return boardVendor;
-        if (!boardVendor || boardName.toLowerCase().startsWith(boardVendor.toLowerCase()))
-            return boardName;
-        return `${boardVendor} ${boardName}`;
+        // "ASUS Zenbook S 14 UX5406SA_UX5406SA": the model number once; the maker only if the name lacks it
+        const name = boardName.replace(/\b(\w+)_\1\b/, "$1");
+        const brand = boardVendor.split(/[\s,]/)[0].replace(/^ASUSTeK$/i, "ASUS");
+        if (!brand || name.toLowerCase().includes(brand.toLowerCase()))
+            return name;
+        return `${boardVendor} ${name}`;
     }
 
     // Strips the placeholder strings OEMs commonly leave in DMI fields

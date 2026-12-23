@@ -275,7 +275,7 @@ Singleton {
     }
 
     // Hyprland remembers which are there (gone with a config reload, as the gestures are): taking
-    // away one that isn't would be an error
+    // away one that isn't (other finger counts in the config) would be an error and stop the rest
     function applyPad(keys: list<string>): void {
         if (!Hypr.usingLua)
             return;
@@ -288,7 +288,7 @@ Singleton {
             // (Hyprland calls fingers coming together "pinchout": what's under them gets smaller)
             const direction = ({ pinch: "pinchout", spread: "pinchin" })[key.slice(1)] ?? key.slice(1);
             const what = `fingers = ${key[0]}, direction = "${direction}"`;
-            code.push(`if caelestia_gestures["${key}"] then hl.gesture({ ${what}, action = "unset" }) end`);
+            code.push(`if caelestia_gestures["${key}"] then pcall(hl.gesture, { ${what}, action = "unset" }) end`);
             const lua = c === "none" ? "" : c ? luaOf(c) : g.does ? luaOf(g.does) : "";
             const add = c === "" && g.native ? g.native : lua ? `hl.gesture({ ${what}, action = function() ${lua} end })` : "";
             code.push(add, `caelestia_gestures["${key}"] = ${add !== ""}`);

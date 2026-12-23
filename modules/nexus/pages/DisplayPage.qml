@@ -21,7 +21,7 @@ PageBase {
 
     property var monitors: []
     property string selectedName
-    readonly property var monitor: monitors.find(m => m.name === selectedName) ?? monitors[0] ?? null
+    readonly property var monitor: monitors.find(m => m.name === selectedName) ?? monitors.find(m => m.focused) ?? monitors.find(m => !m.disabled) ?? monitors[0] ?? null
 
     // "2560x1440" -> [rates], from the monitor's modes
     readonly property var modes: {

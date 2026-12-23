@@ -562,17 +562,17 @@ PageBase {
             menuOnTop: true
             menuItems: [
                 MenuItem {
-                    text: Tr.tr("60% — Maximum lifespan")
+                    text: Tr.tr("60% · Maximum lifespan")
                     icon: "battery_charging_60"
                     value: 60
                 },
                 MenuItem {
-                    text: Tr.tr("80% — Balanced (Recommended)")
+                    text: Tr.tr("80% · Balanced (recommended)")
                     icon: "battery_charging_80"
                     value: 80
                 },
                 MenuItem {
-                    text: Tr.tr("100% — Full capacity")
+                    text: Tr.tr("100% · Full capacity")
                     icon: "battery_charging_full"
                     value: 100
                 }

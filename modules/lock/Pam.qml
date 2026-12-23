@@ -29,9 +29,18 @@ Scope {
     property int state
     property string buffer
 
+    // Face unlock would be on, but the camera is switched off (F10)
+    readonly property bool cameraOff: GlobalConfig.lock.enableHowdy && howdy.available && Laptop.cameraPresent && !Laptop.cameraEnabled
+
     signal flashMsg
 
     function handleKey(event: KeyEvent): void {
+        // F10 works here too: it turns the camera on, and face unlock starts
+        if (event.key === Qt.Key_WebCam) {
+            Laptop.toggleCamera();
+            return;
+        }
+
         if (passwd.active)
             return;
 
@@ -158,6 +167,7 @@ Scope {
     Connections {
         function onSecureChanged(): void {
             if (root.lock.secure) {
+                Laptop.refresh();
                 fprint.checkAvailable();
                 howdy.checkAvailable();
                 fprint.reset();
@@ -219,6 +229,8 @@ Scope {
         onEnabledChanged: {
             if (!enabled && active)
                 abort();
+            else if (enabled && rounds)
+                requestStart();
         }
 
         function checkAvailable(): void {

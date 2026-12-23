@@ -319,9 +319,11 @@ PageBase {
             subtext: Tr.tr("An app started from a terminal hides that terminal until it closes")
             checked: HyprSettings.value("misc:enable_swallow", false)
             onToggled: {
-                if (checked)
+                // (saved first: a setting that changes puts the switch back to what's saved)
+                const on = checked;
+                HyprSettings.setOption("misc:enable_swallow", on);
+                if (on)
                     HyprSettings.setOption("misc:swallow_regex", "^(foot|footclient|kitty|Alacritty)$");
-                HyprSettings.setOption("misc:enable_swallow", checked);
             }
         }
 
