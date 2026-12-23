@@ -760,6 +760,25 @@ fn run_capture(bin: &str, args: &[&str]) -> (i32, String, String) {
     }
 }
 
+/// The line of a program's error output that says something: the last one with words in it
+/// (fwupdmgr may end with a lone bracket), or a JSON answer's own message.
+fn said(out: &str) -> String {
+    if let Some(m) = serde_json::from_str::<serde_json::Value>(out.trim())
+        .ok()
+        .as_ref()
+        .and_then(|v| v.pointer("/Error/Message"))
+        .and_then(|v| v.as_str())
+    {
+        return m.to_string();
+    }
+    out.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.chars().filter(|c| c.is_alphabetic()).count() > 3)
+        .unwrap_or("fwupd gave no answer")
+        .to_string()
+}
+
 pub fn cmd_fwupd(args: &[String]) -> i32 {
     if !Path::new("/usr/bin/fwupdmgr").exists() {
         out_json(&serde_json::json!({
@@ -777,12 +796,7 @@ pub fn cmd_fwupd(args: &[String]) -> i32 {
         let (rc, stdout, stderr) = run_capture("fwupdmgr", &["refresh", "--force"]);
         if rc != 0 && rc != 2 {
             let msg = if !stderr.trim().is_empty() { stderr } else { stdout };
-            error = msg
-                .trim()
-                .lines()
-                .last()
-                .unwrap_or("Failed to refresh firmware metadata")
-                .to_string();
+            error = said(&msg);
         }
     }
 
@@ -847,7 +861,7 @@ pub fn cmd_fwupd(args: &[String]) -> i32 {
             }
         }
     } else if !dev_err.trim().is_empty() && error.is_empty() {
-        error = dev_err.trim().lines().last().unwrap_or("").to_string();
+        error = said(&dev_err);
     }
 
     let mut updates = Vec::new();
@@ -911,7 +925,7 @@ pub fn cmd_fwupd(args: &[String]) -> i32 {
         error = if msg.trim().is_empty() {
             "Failed to check firmware updates".to_string()
         } else {
-            msg.trim().lines().last().unwrap_or("").to_string()
+            said(&msg)
         };
     }
 
@@ -923,4 +937,16 @@ pub fn cmd_fwupd(args: &[String]) -> i32 {
         "error": error,
     }));
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::said;
+
+    #[test]
+    fn error_line_with_words() {
+        assert_eq!(said("Failed to connect to daemon: denied\n(\n)\n"), "Failed to connect to daemon: denied");
+        assert_eq!(said("{\"Error\": {\"Message\": \"No daemon\"}}"), "No daemon");
+        assert_eq!(said(")\n"), "fwupd gave no answer");
+    }
 }

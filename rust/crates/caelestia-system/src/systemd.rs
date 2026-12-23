@@ -65,6 +65,12 @@ pub fn cmd_units(args: &[String]) -> i32 {
         )
     });
 
+    // Neither could be read (there are always some): no answer, not "no services"
+    if units_raw.trim().is_empty() && files_raw.trim().is_empty() {
+        eprintln!("systemctl gave no answer");
+        return 1;
+    }
+
     let units_vec: Vec<serde_json::Value> =
         serde_json::from_str(if units_raw.trim().is_empty() { "[]" } else { &units_raw })
             .unwrap_or_default();
