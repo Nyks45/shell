@@ -124,7 +124,9 @@ Singleton {
                         at: Number(n.at) || 0
                     });
             } catch (e) {
-                console.warn("notes:", e);
+                // (the next note writes a new file: keep this one)
+                console.warn("notes:", e, "- kept as notes.json.broken");
+                Quickshell.execDetached(["cp", file.path, `${file.path}.broken`]);
             }
         }
     }

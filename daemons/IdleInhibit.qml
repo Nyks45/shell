@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia.Services
 import Caelestia.State
+import qs.services
 
 Scope {
     id: root
@@ -17,9 +18,9 @@ Scope {
         target: RuntimeState
     }
 
-    // Asked for by hand, or by an app showing a video, a stream or a call
+    // Asked for by hand, by an app showing a video or a stream, or a call going on
     LazyLoader {
-        active: RuntimeState.inhibitIdle || ScreenKeeper.active
+        active: RuntimeState.inhibitIdle || ScreenKeeper.active || CallMode.active
 
         Scope {
             id: keeper

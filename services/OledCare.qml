@@ -2,7 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.components.misc
 
 // OLED care for what the shell keeps on screen (the bar, desktop widgets and icons) and for
 // hyprflow's title bars: after a while without input they rest, their bright parts (icons, text)
@@ -76,11 +76,11 @@ Singleton {
         Hypr.extras.message(`hyprflow-bars rest ${targetLevel.toFixed(2)} ${shift.x} ${shift.y}`);
     }
 
-    IdleMonitor {
+    IdleAfter {
         id: idle
 
-        enabled: root.enabled
-        timeout: Math.max(5, Laptop.oledStaticDelay)
+        on: root.enabled
+        after: Math.max(5, Laptop.oledStaticDelay)
         respectInhibitors: false
     }
 }

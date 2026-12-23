@@ -599,7 +599,10 @@ PageBase {
                 id: refreshDelay
 
                 interval: 1500
-                onTriggered: Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "disable" })` : "dpms off")
+                onTriggered: {
+                    ShellState.dpmsOff = true;
+                    Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "disable" })` : "dpms off");
+                }
             }
         }
 

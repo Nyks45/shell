@@ -104,7 +104,8 @@ Singleton {
     // Away (no input, and no video keeping the screen on) after a long stretch: the panel's rest.
     // Music doesn't hold it up, though it does hold up the usual screen-off.
     IdleMonitor {
-        enabled: root.autoRest && root.due && root.available
+        // (until you're back, also once it has rested enough: ending this would light it again)
+        enabled: root.autoRest && root.available && (root.due || resting)
         timeout: 300
         respectInhibitors: true
         onIsIdleChanged: {

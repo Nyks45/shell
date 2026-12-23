@@ -12,7 +12,8 @@ Scope {
 
     readonly property list<var> warnLevels: [...GlobalConfig.general.battery.warnLevels.values].sort((a, b) => a.level - b.level)
     property real lastPercentage: 100
-    property bool pausedLiveByBattery: false
+    // Paused by this (BatterySaver keeps it over a restart)
+    readonly property bool pausedLiveByBattery: BatterySaver.kept.live ?? false
 
     readonly property string automaticPowerMode: {
         const battery = UPower.displayDevice;
@@ -25,19 +26,39 @@ Scope {
 
     property string lastPowerMode
     // The power mode in use before the battery's Power saver: -1 = not known
-    property int profileBefore: -1
+    readonly property int profileBefore: BatterySaver.kept.profile ?? -1
 
-    onAutomaticPowerModeChanged: {
+    onAutomaticPowerModeChanged: syncPowerMode()
+
+    // The charger went in while the shell wasn't running: back to what was before
+    Connections {
+        function onSettledChanged(): void {
+            if (!BatterySaver.settled)
+                return;
+            if (root.automaticPowerMode !== "battery" && root.profileBefore >= 0) {
+                root.lastPowerMode = "battery";
+                root.syncPowerMode();
+            }
+            root.syncLiveWallpaperPower();
+        }
+
+        target: BatterySaver
+    }
+
+    function syncPowerMode(): void {
         if (automaticPowerMode === "battery") {
             if (PowerProfiles.profile !== PowerProfile.PowerSaver) {
-                profileBefore = PowerProfiles.profile;
+                // (not again after a restart: what's known from before counts)
+                if (profileBefore < 0)
+                    BatterySaver.keep("profile", PowerProfiles.profile);
                 PowerProfiles.profile = PowerProfile.PowerSaver;
             }
         } else if (lastPowerMode === "battery") {
             // Only what this changed itself: not a mode chosen meanwhile, nor at the shell's start
             if (PowerProfiles.profile === PowerProfile.PowerSaver)
                 PowerProfiles.profile = profileBefore >= 0 ? profileBefore : PowerProfile.Balanced;
-            profileBefore = -1;
+            if (profileBefore >= 0)
+                BatterySaver.keep("profile", undefined);
         }
         lastPowerMode = automaticPowerMode;
     }
@@ -54,11 +75,11 @@ Scope {
     function syncLiveWallpaperPower(): void {
         if (automaticWallpaperMode === "battery") {
             if (LiveWallpaper.running && !LiveWallpaper.paused) {
-                pausedLiveByBattery = true;
+                BatterySaver.keep("live", true);
                 LiveWallpaper.togglePause();
             }
-        } else if (pausedLiveByBattery) {
-            pausedLiveByBattery = false;
+        } else if (pausedLiveByBattery && BatterySaver.settled) {
+            BatterySaver.keep("live", undefined);
             if (LiveWallpaper.paused)
                 LiveWallpaper.togglePause();
         }
@@ -73,8 +94,8 @@ Scope {
         }
 
         function onPausedChanged(): void {
-            if (!LiveWallpaper.paused)
-                root.pausedLiveByBattery = false;
+            if (!LiveWallpaper.paused && root.pausedLiveByBattery)
+                BatterySaver.keep("live", undefined);
         }
 
         target: LiveWallpaper

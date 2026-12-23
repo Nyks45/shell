@@ -6,7 +6,6 @@ import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Caelestia
 import Caelestia.I18n
-import Caelestia.State
 import qs.services
 
 // A call: an app that listens to the microphone and plays sound at the same time. While it lasts,
@@ -38,7 +37,6 @@ Singleton {
     property bool told
     // What it changed, to put back
     property list<MprisPlayer> paused: []
-    property bool keptAwake
 
     onAppChanged: settle.restart()
     onEnabledChanged: settle.restart()
@@ -70,18 +68,12 @@ Singleton {
             told = true;
             Toaster.toast(Tr.tr("Call mode"), music.length ? Tr.tr("Music is paused and notifications wait until your call ends") : Tr.tr("Notifications wait until your call ends"), "call");
         }
+        // (daemons/IdleInhibit.qml keeps the laptop awake meanwhile)
         active = true;
-        if (!RuntimeState.inhibitIdle) {
-            keptAwake = true;
-            RuntimeState.inhibitIdle = true;
-        }
     }
 
     function end(): void {
         active = false;
-        if (keptAwake)
-            RuntimeState.inhibitIdle = false;
-        keptAwake = false;
         // Only what still stands as it was left
         for (const p of paused)
             if (Players.list.includes(p) && p.playbackState === MprisPlaybackState.Paused)

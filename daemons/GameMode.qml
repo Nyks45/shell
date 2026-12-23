@@ -12,7 +12,6 @@ Scope {
     id: root
 
     property bool gameRunning: false
-    property bool enabledAutomatically: false
 
     readonly property string gameWindows: {
         const pids = new Set();
@@ -32,14 +31,15 @@ Scope {
     }
 
     function updateGameSession(running: bool): void {
-        if (gameRunning === running)
+        // (after a restart: a game that ended meanwhile)
+        if (gameRunning === running && (running || !RuntimeState.gameModeAuto))
             return;
         gameRunning = running;
         if (running && !RuntimeState.gameMode) {
-            enabledAutomatically = true;
+            RuntimeState.gameModeAuto = true;
             RuntimeState.gameMode = true;
-        } else if (!running && enabledAutomatically) {
-            enabledAutomatically = false;
+        } else if (!running && RuntimeState.gameModeAuto) {
+            RuntimeState.gameModeAuto = false;
             RuntimeState.gameMode = false;
         }
     }
@@ -93,7 +93,7 @@ Scope {
     Connections {
         function onGameModeChanged(): void {
             if (!RuntimeState.gameMode)
-                root.enabledAutomatically = false;
+                RuntimeState.gameModeAuto = false;
             root.syncState(true);
         }
 

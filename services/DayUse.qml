@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
@@ -123,6 +124,38 @@ Singleton {
         target: FocusTimer
     }
 
+    // Asleep isn't in use, and isn't work either
+    property double sleptAt: 0
+
+    Connections {
+        function onAboutToSleep(): void {
+            const now = Date.now();
+            if (root.from > 0)
+                root.count(now);
+            root.from = 0;
+            root.sleptAt = now;
+            breakTimer.stop();
+        }
+
+        function onResumed(): void {
+            const now = Date.now();
+            if (!away.isIdle)
+                root.from = now;
+            root.changed();
+            if (root.sleptAt > 0 && now - root.sleptAt > 300000)
+                root.stretchFrom = now;
+            else
+                root.plan();
+            root.sleptAt = 0;
+            // (nine o'clock passed asleep: now)
+            if (noteTimer.at > 0 && noteTimer.at <= now)
+                root.showNote();
+            root.planNote();
+        }
+
+        target: SessionManager
+    }
+
     // Two minutes without input: away. A film counts as using it, but also as no work: no break is due
     IdleMonitor {
         id: away
@@ -184,19 +217,37 @@ Singleton {
     }
 
     // The evening's note, at nine
-    Timer {
-        readonly property double at: {
-            const d = new Date();
-            d.setHours(21, 0, 0, 0);
-            return d.getTime();
-        }
+    function planNote(): void {
+        noteTimer.stop();
+        noteTimer.at = 0;
+        if (!eveningNote || !loaded)
+            return;
+        const d = new Date();
+        d.setHours(21, 0, 0, 0);
+        if (d.getTime() <= Date.now())
+            d.setDate(d.getDate() + 1);
+        noteTimer.at = d.getTime();
+        noteTimer.interval = Math.max(1000, noteTimer.at - Date.now());
+        noteTimer.start();
+    }
 
-        interval: Math.max(1000, at - Date.now())
-        running: root.eveningNote && root.loaded && at > Date.now()
+    function showNote(): void {
+        const text = summaryText(0);
+        if (text)
+            Toaster.toast(Tr.tr("Today: %1").arg(BatteryUse.duration(summary(0).total)), text, "today");
+    }
+
+    onEveningNoteChanged: planNote()
+    onLoadedChanged: planNote()
+
+    Timer {
+        id: noteTimer
+
+        property double at: 0
+
         onTriggered: {
-            const text = root.summaryText(0);
-            if (text)
-                Toaster.toast(Tr.tr("Today: %1").arg(BatteryUse.duration(root.summary(0).total)), text, "today");
+            root.showNote();
+            root.planNote();
         }
     }
 

@@ -7,6 +7,7 @@ import Quickshell.Services.UPower
 import Caelestia
 import Caelestia.I18n
 import qs.services
+import qs.utils
 
 // Battery saver: on by hand (quick settings) or by itself when the battery runs low. Nothing that
 // moves on screen changes: the screen gets a little dimmer (LaptopMonitor), the live wallpaper
@@ -23,6 +24,47 @@ Singleton {
     readonly property bool active: laptop && (choice === "on" || (choice !== "off" && low))
     // What the screen's brightness is multiplied by
     readonly property real brightness: active ? 0.8 : 1
+
+    // What was before it: { brightness, profile, live }. On disk, so a restart or a shutdown while
+    // it's on doesn't make its changes the user's own. (brightness -1: changed by hand since)
+    property var kept: ({})
+    // Known for sure whether it's on: the battery and the settings have been read
+    readonly property bool settled: early.done && UPower.displayDevice.ready && Laptop.loaded
+
+    function keep(name: string, value: var): void {
+        const next = Object.assign({}, kept);
+        if (value === undefined)
+            delete next[name];
+        else
+            next[name] = value;
+        kept = next;
+        file.setText(JSON.stringify(next) + "\n");
+    }
+
+    Timer {
+        id: early
+
+        property bool done
+
+        interval: 4000
+        running: true
+        onTriggered: done = true
+    }
+
+    FileView {
+        id: file
+
+        path: `${Paths.state}/battery-saver.json`
+        printErrors: false
+        // (read right away: a change before it's known would write over it)
+        blockLoading: true
+    }
+
+    Component.onCompleted: {
+        try {
+            kept = JSON.parse(file.text() || "{}") ?? {};
+        } catch (e) {}
+    }
 
     function toggle(): void {
         choice = active ? "off" : "on";

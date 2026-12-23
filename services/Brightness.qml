@@ -202,6 +202,9 @@ Singleton {
                         const max = parseInt(parts[2]);
                         monitor.backlightMax = Number.isFinite(max) && max > 0 ? max : 0;
                         value = monitor.backlightMax > 0 ? cur / monitor.backlightMax : NaN;
+                        // (its light held at the floor while the picture is darker: the real level)
+                        if (ScreenTone.dimming && ScreenTone.left.device === parts[0] && ScreenTone.left.raw > 0 && ScreenTone.left.raw < cur && cur === Math.round(ScreenTone.flickerFloor * max))
+                            value = ScreenTone.left.raw / max;
                         // (the shell started again while in HDR)
                         const film = String(HyprSettings.values["render:hdr_light"] ?? "").split(";").map(p => p.trim().split(" ")).find(p => p[0] === monitor.name);
                         if (monitor.filmHdr)

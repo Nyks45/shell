@@ -154,7 +154,13 @@ Singleton {
     }
 
     // The brightness to leave the panel at if this ends (Brightness.qml)
+    property var left: ({})
+
     function leave(device: string, raw: int): void {
+        left = {
+            device,
+            raw
+        };
         if (helper.running)
             helper.write(device ? `light ${device} ${raw}\n` : "light -\n");
     }

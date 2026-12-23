@@ -1,6 +1,6 @@
-//! Touchpad edge slides, like ASUS Smart Gesture on Windows: slide a finger up or down along the
-//! touchpad's left edge for volume, the right edge for brightness. And like on a Mac: two fingers
-//! coming in from the right edge open the notifications.
+//! The touchpad's edges. A finger sliding up or down along one is volume or brightness: that itself
+//! is caelestia-padedge's (extras/padedge, set in Settings); here the pointer is kept still
+//! meanwhile. And like on a Mac: two fingers coming in from the right edge open the notifications.
 //!
 //! Reads the touchpad's evdev node without grabbing it, so libinput and the compositor see every
 //! event as before. The strips used here sit inside libinput's edge palm zone (min(8 mm, 8% of the
@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,9 +31,6 @@ const SLOTS: usize = 10;
 const EDGE_MM: f64 = 7.0;
 /// Vertical travel before a slide counts (a resting palm doesn't move this far).
 const START_MM: f64 = 3.0;
-/// Travel per step, and the step in percent.
-const STEP_MM: f64 = 2.5;
-const STEP_PCT: i32 = 2;
 /// A slide must begin within this long after the finger lands.
 const START_WITHIN: Duration = Duration::from_millis(700);
 
@@ -92,31 +89,24 @@ struct Slide {
     tracking_id: i32,
     landed: Instant,
     x0: i32,
-    y_anchor: i32,
+    y0: i32,
     active: bool,
 }
 
 impl Slide {
-    // None cancels the gesture until lift. Keep any motion beyond the activation
-    // threshold, even when a fast slide arrives in a single report.
-    fn advance(&mut self, id: i32, x: i32, y: i32, start: i32, step: i32) -> Option<i32> {
+    // Whether it is a slide, or may still become one. false: not until every finger lifts.
+    fn advance(&mut self, id: i32, x: i32, y: i32, start: i32) -> bool {
         if id != self.tracking_id {
-            return None;
+            return false;
         }
         if !self.active {
             if self.landed.elapsed() > START_WITHIN {
-                return None;
+                return false;
             }
-            let dy = self.y_anchor - y;
-            if dy.abs() < start || dy.abs() <= 2 * (x - self.x0).abs() {
-                return Some(0);
-            }
-            self.active = true;
-            self.y_anchor -= dy.signum() * start;
+            let dy = (self.y0 - y).abs();
+            self.active = dy >= start && dy > 2 * (x - self.x0).abs();
         }
-        let steps = (self.y_anchor - y) / step;
-        self.y_anchor -= steps * step;
-        Some(steps)
+        true
     }
 }
 
@@ -169,57 +159,6 @@ fn open_notifications() {
             .stderr(Stdio::null())
             .status();
     });
-}
-
-/// Runs one level command at a time; steps that arrive meanwhile are added up and sent next.
-struct Applier {
-    child: Option<Child>,
-    volume: i32,
-    brightness: i32,
-}
-
-impl Applier {
-    fn busy(&mut self) -> bool {
-        if let Some(c) = self.child.as_mut() {
-            match c.try_wait() {
-                Ok(None) => return true,
-                _ => self.child = None,
-            }
-        }
-        false
-    }
-
-    fn flush(&mut self) {
-        if self.busy() {
-            return;
-        }
-        let cmd = if self.volume != 0 {
-            let v = std::mem::take(&mut self.volume);
-            // Through the shell, like the volume keys: its volume bar shows for the user's own
-            // changes only, and it keeps the configured maximum
-            format!("qs -c caelestia ipc call audio adjust {}", v * STEP_PCT)
-        } else if self.brightness != 0 {
-            let b = std::mem::take(&mut self.brightness);
-            let pct = b.abs() * STEP_PCT;
-            // Through the shell, like the brightness keys: its indicator shows and automatic
-            // brightness learns from the change.
-            let val = if b > 0 { format!("+{pct}%") } else { format!("{pct}%-") };
-            format!("qs -c caelestia ipc call brightness set '{val}'")
-        } else {
-            return;
-        };
-        self.child = Command::new("sh")
-            .args(["-c", &cmd])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok();
-    }
-
-    fn pending(&self) -> bool {
-        self.volume != 0 || self.brightness != 0 || self.child.is_some()
-    }
 }
 
 /// Tells hyprflow (`hyprctl hyprflow-edgeslide on|off`) to drop the touchpad's pointer motion while
@@ -281,9 +220,8 @@ fn run_device(path: &PathBuf) {
     let res_y = if ay.resolution > 0 { ay.resolution as f64 } else { (ay.maximum - ay.minimum) as f64 / 70.0 };
     let edge = (EDGE_MM * res_x) as i32;
     let start = (START_MM * res_y) as i32;
-    let step = (STEP_MM * res_y) as i32;
 
-    if edge <= 0 || start <= 0 || step <= 0 {
+    if edge <= 0 || start <= 0 {
         return;
     }
     let mut ids = [-1i32; SLOTS];
@@ -297,24 +235,10 @@ fn run_device(path: &PathBuf) {
     let mut pair_tried = false; // one chance per touch
     let mut landed_at = Instant::now();
     let pair_edge = ax.maximum - (PAIR_EDGE_MM * res_x) as i32;
-    let mut applier = Applier { child: None, volume: 0, brightness: 0 };
     let mut hold = PointerHold { on: false, sent: None };
     let mut buf = [0u8; 24 * 64];
 
     loop {
-        // Block until the touchpad reports; while a level change is still running, wake to send
-        // the steps that came in meanwhile.
-        let timeout = if applier.pending() { 15 } else { -1 };
-        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-        // SAFETY: `pfd` is one initialized pollfd whose fd stays open.
-        let ready = unsafe { libc::poll(&mut pfd, 1, timeout) };
-        if ready < 0 {
-            return;
-        }
-        if ready == 0 {
-            applier.flush();
-            continue;
-        }
         let n = match file.read(&mut buf) {
             Ok(0) | Err(_) => return,
             Ok(n) => n,
@@ -402,7 +326,7 @@ fn run_device(path: &PathBuf) {
                                             tracking_id: ids[i],
                                             landed: Instant::now(),
                                             x0: x,
-                                            y_anchor: y,
+                                            y0: y,
                                             active: false,
                                         })
                                     }
@@ -422,21 +346,13 @@ fn run_device(path: &PathBuf) {
                                     cancelled = true;
                                     break 'report;
                                 }
-                                let Some(steps) = s.advance(ids[i], x, y, start, step) else {
+                                if !s.advance(ids[i], x, y, start) {
                                     slide = None;
                                     cancelled = true;
-                                    break 'report;
-                                };
-                                if steps != 0 {
-                                    match s.edge {
-                                        Edge::Left => applier.volume += steps,
-                                        Edge::Right => applier.brightness += steps,
-                                    }
-                                    applier.flush();
                                 }
                             }
                         }
-                                    }
+                    }
                     // While a finger is in an edge strip (or two come in from it), hyprflow drops the
                     // touchpad's pointer motion and scrolling
                     hold.set(slide.is_some() || pair.is_some());
@@ -469,7 +385,7 @@ mod tests {
             tracking_id: 1,
             landed: Instant::now(),
             x0: 40,
-            y_anchor: 500,
+            y0: 500,
             active: false,
         }
     }
@@ -490,33 +406,21 @@ mod tests {
     }
 
     #[test]
-    fn travel_is_independent_of_report_rate() {
-        for direction in [-1, 1] {
-            for chunk in [1, 5, 25, 50, 150] {
-                let mut s = slide();
-                let steps: i32 = (1..=150 / chunk)
-                    .map(|i| s.advance(1, 40, 500 - direction * chunk * i, 30, 25).unwrap())
-                    .sum();
-                assert_eq!(steps, 4 * direction);
-            }
-        }
-    }
-
-    #[test]
-    fn keeps_remainder_and_allows_reversal() {
+    fn a_slide_starts_after_a_few_millimetres_and_goes_both_ways() {
         let mut s = slide();
-        assert_eq!(s.advance(1, 40, 446, 30, 25), Some(0));
-        assert_eq!(s.advance(1, 40, 445, 30, 25), Some(1));
-        assert_eq!(s.advance(1, 40, 470, 30, 25), Some(-1));
-        assert_eq!(s.advance(2, 40, 350, 30, 25), None);
+        assert!(s.advance(1, 40, 480, 30) && !s.active);
+        assert!(s.advance(1, 40, 460, 30) && s.active);
+        assert!(s.advance(1, 40, 520, 30) && s.active);
+        // Another finger in its place
+        assert!(!s.advance(2, 40, 520, 30));
     }
 
     #[test]
     fn horizontal_or_late_motion_does_not_activate() {
         let mut s = slide();
-        assert_eq!(s.advance(1, 70, 440, 30, 25), Some(0));
+        assert!(s.advance(1, 70, 440, 30));
         assert!(!s.active);
         s.landed -= START_WITHIN + Duration::from_millis(1);
-        assert_eq!(s.advance(1, 40, 350, 30, 25), None);
+        assert!(!s.advance(1, 40, 350, 30));
     }
 }

@@ -83,7 +83,8 @@ Singleton {
                 next = next ? Math.min(next, left) : left;
         }
         hiddenSince = since;
-        const line = rest.sort().join(" ");
+        // (and all the other windows' processes: an app that started one of those can't rest)
+        const line = rest.length ? `${rest.sort().join(" ")} - ${Object.keys(apps).filter(pid => !rest.includes(pid)).sort().join(" ")}` : "";
         if (line !== sent) {
             sent = line;
             helper.write(line + "\n");

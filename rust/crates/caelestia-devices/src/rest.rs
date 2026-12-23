@@ -73,14 +73,14 @@ fn tree(root: i32, procs: &HashMap<i32, Stat>) -> Vec<i32> {
     out
 }
 
-/// Never these: started in a terminal (its shell would take the app for suspended), paused by
-/// someone else, or with a desktop of its own inside.
+/// Never these: started in a terminal, or with one inside where work goes on (an editor's: its
+/// shell would take the job for suspended too), paused by someone else, or with a desktop of its
+/// own inside.
 fn may_rest(tree: &[i32], procs: &HashMap<i32, Stat>) -> bool {
     let Some(root) = tree.first().and_then(|p| procs.get(p)) else { return false };
     root.ppid != 0
-        && root.tty == 0
         && root.state != 'T'
-        && !tree.iter().filter_map(|p| procs.get(p)).any(|p| ["Hyprland", "qs", "quickshell", "gnome-shell", "kwin_wayland", "sway", "systemd"].contains(&p.comm.as_str()))
+        && !tree.iter().filter_map(|p| procs.get(p)).any(|p| p.tty != 0 || ["Hyprland", "qs", "quickshell", "gnome-shell", "kwin_wayland", "sway", "systemd"].contains(&p.comm.as_str()))
 }
 
 fn written(pids: &[i32]) -> u64 {
@@ -217,13 +217,34 @@ impl Lines {
     }
 }
 
-fn look(apps: &mut HashMap<i32, App>, hz: f64) {
+/// Runs again at once whatever has a window of its own by now that isn't resting itself (a link
+/// opened from a hidden app: the browser is that app's child).
+fn free(apps: &mut HashMap<i32, App>, others: &HashSet<i32>) {
+    if others.is_empty() || apps.values().all(|a| a.held.is_empty()) {
+        return;
+    }
+    let procs = all();
+    for (root, app) in apps.iter_mut().filter(|(_, a)| !a.held.is_empty()) {
+        if tree(*root, &procs).iter().any(|p| others.contains(p)) {
+            app.signal(libc::SIGCONT);
+            *app = App::default();
+        }
+    }
+}
+
+fn look(apps: &mut HashMap<i32, App>, others: &HashSet<i32>, hz: f64) {
     let procs = all();
     for (root, app) in apps.iter_mut() {
         let pids = tree(*root, &procs);
         if !app.held.is_empty() {
-            // Resting: what it started meanwhile rests with it
-            app.held.retain(|pid, _| pids.contains(pid));
+            // Resting: what it started meanwhile rests with it; what isn't its any more runs on
+            app.held.retain(|pid, held| {
+                let stays = pids.contains(pid);
+                if !stays {
+                    held.signal(libc::SIGCONT);
+                }
+                stays
+            });
             for pid in pids {
                 if let std::collections::hash_map::Entry::Vacant(e) = app.held.entry(pid)
                     && let Some(h) = Held::open(pid)
@@ -233,7 +254,7 @@ fn look(apps: &mut HashMap<i32, App>, hz: f64) {
             }
             continue;
         }
-        if !may_rest(&pids, &procs) {
+        if !may_rest(&pids, &procs) || pids.iter().any(|p| others.contains(p)) {
             app.seen = None;
             app.busy = 0;
             continue;
@@ -273,6 +294,7 @@ pub(crate) fn cmd_rest() -> i32 {
     let mut lines = Lines { buf: Vec::new() };
     let mut last_look = Instant::now();
     let mut told: HashSet<i32> = HashSet::new();
+    let mut others: HashSet<i32> = HashSet::new();
     let mut guarded: Vec<i32> = Vec::new();
 
     while !STOP.load(Ordering::Relaxed) {
@@ -281,7 +303,11 @@ pub(crate) fn cmd_rest() -> i32 {
         let wait = if resting { PAUSE } else if apps.is_empty() { Duration::from_secs(60) } else { every.saturating_sub(last_look.elapsed()) };
         let Some(line) = lines.wait(wait.as_millis() as u64 + 1) else { break };
         if let Some(line) = line {
-            let want: HashSet<i32> = line.split_whitespace().filter_map(|w| w.parse().ok()).filter(|p| *p > 1).collect();
+            // "<may rest>... - <every other window's>..."
+            let ids = |s: &str| -> HashSet<i32> { s.split_whitespace().filter_map(|w| w.parse().ok()).filter(|p| *p > 1).collect() };
+            let (want, rest) = line.split_once('-').unwrap_or((&line, ""));
+            let want = ids(want);
+            others = ids(rest);
             apps.retain(|pid, app| {
                 let stays = want.contains(pid);
                 if !stays {
@@ -295,6 +321,7 @@ pub(crate) fn cmd_rest() -> i32 {
             for pid in want {
                 apps.entry(pid).or_default();
             }
+            free(&mut apps, &others);
         } else if resting {
             // The breath
             apps.values().for_each(|a| a.signal(libc::SIGCONT));
@@ -302,7 +329,7 @@ pub(crate) fn cmd_rest() -> i32 {
         }
         if !apps.is_empty() && last_look.elapsed() >= every {
             last_look = Instant::now();
-            look(&mut apps, hz);
+            look(&mut apps, &others, hz);
         }
         let mut held: Vec<i32> = apps.values().flat_map(|a| a.held.keys().copied()).collect();
         held.sort_unstable();
@@ -351,5 +378,11 @@ mod tests {
         assert!(!may_rest(&tree(30, &procs), &procs));
         assert!(!may_rest(&tree(40, &procs), &procs));
         assert!(!may_rest(&tree(99, &procs), &procs));
+    }
+
+    #[test]
+    fn leaves_an_app_with_a_terminal_inside_alone() {
+        let procs: HashMap<i32, Stat> = [(10, p("zeditor", 1, 0)), (11, p("fish", 10, 34817)), (12, p("cargo", 11, 34817))].into();
+        assert!(!may_rest(&tree(10, &procs), &procs));
     }
 }

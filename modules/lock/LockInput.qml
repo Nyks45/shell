@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import M3Shapes
+import Caelestia.I18n
 
 Item {
     id: root
@@ -20,29 +21,29 @@ Item {
         if (pam.lockMessage)
             return pam.lockMessage;
         if (pam.state === Pam.MaxTries)
-            return "Too many attempts";
+            return Tr.tr("Too many attempts");
         if (pam.state === Pam.Error)
-            return "Authentication error";
+            return Tr.tr("Authentication error");
         if (pam.state === Pam.Failed)
-            return "Wrong password";
+            return Tr.tr("Wrong password");
         if (pam.howdy.state === Pam.MaxTries)
-            return "Face unlock limit reached";
+            return Tr.tr("Face unlock limit reached");
         if (pam.howdy.state === Pam.Error)
-            return "Face unlock unavailable";
+            return Tr.tr("Face unlock unavailable");
         if (pam.howdy.state === Pam.Failed)
-            return "Face not recognised — tap or Enter to retry";
+            return Tr.tr("Face not recognised — tap or Enter to retry");
         return "";
     }
     readonly property string promptText: {
         if (failed && failMessage !== "")
             return failMessage;
         if (pam.howdy.active)
-            return "Looking for face...";
+            return Tr.tr("Looking for face...");
         if (pam.fprint.active)
-            return "Touch sensor or type password";
+            return Tr.tr("Touch sensor or type password");
         if (pam.cameraOff)
-            return "Enter password · camera off (F10)";
-        return "Enter password";
+            return Tr.tr("Enter password · camera off (F10)");
+        return Tr.tr("Enter password");
     }
     readonly property var dotShapes: [
         MaterialShape.Cookie6Sided,

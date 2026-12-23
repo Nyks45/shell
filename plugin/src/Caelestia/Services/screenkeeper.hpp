@@ -44,9 +44,15 @@ private:
     struct Request {
         QString owner; // its bus name: a program that ends takes its requests along
         QString app;
+        bool sound = false; // only sound plays: known, but no reason for the screen to stay on
     };
 
     void dropOwner(const QString& owner);
+    // The requests outlive this shell (a restart in the middle of a film): apps ask only once
+    [[nodiscard]] static QString file();
+    [[nodiscard]] static QString busId();
+    void restore();
+    void save() const;
 
     QDBusServiceWatcher m_watcher;
     QMap<quint32, Request> m_requests;

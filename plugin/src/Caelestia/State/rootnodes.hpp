@@ -22,6 +22,8 @@ class RStateRoot : public settings::RootNode {
     QML_ANONYMOUS
 
     STATE_GLOBAL_PROPERTY(bool, gameMode, false)
+    // It came on by itself with a game: it goes with it, also after the shell started again meanwhile
+    STATE_GLOBAL_PROPERTY(bool, gameModeAuto, false)
     STATE_GLOBAL_PROPERTY(bool, inhibitIdle, false)
     STATE_GLOBAL_PROPERTY(qreal, inhibitingIdleSince, -1)
 

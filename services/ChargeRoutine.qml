@@ -26,6 +26,8 @@ Singleton {
     property int limitBefore: 0
     property double pluggedAt: 0
     property double target: 0
+    // The last one it was full for before its time
+    property double served: 0
 
     // About 80 -> 100 %: the last part goes slowly
     readonly property int minutesFor: 85
@@ -86,6 +88,9 @@ Singleton {
         if (!enabled || UPower.onBattery || Laptop.chargeLimit >= 100)
             return;
         target = nextFull();
+        // (full in time already, for this one)
+        if (served > 0 && Math.abs(target - served) < 6 * 3600000)
+            return;
         if (target > 0 && now >= target - minutesFor * 60000) {
             limitBefore = Laptop.chargeLimit;
             save();
@@ -96,6 +101,8 @@ Singleton {
 
     function restore(): void {
         const back = limitBefore;
+        if (target > Date.now())
+            served = target;
         limitBefore = 0;
         save();
         // (a limit changed by hand meanwhile stays)
@@ -116,7 +123,8 @@ Singleton {
         file.setText(JSON.stringify({
             unplugs: Array.from(unplugs),
             limitBefore,
-            target
+            target,
+            served
         }) + "\n");
     }
 
@@ -164,6 +172,7 @@ Singleton {
                 root.unplugs = (d.unplugs ?? []).filter(x => typeof x === "number");
                 root.limitBefore = d.limitBefore ?? 0;
                 root.target = d.target ?? 0;
+                root.served = d.served ?? 0;
             } catch (e) {}
             root.loaded = true;
         }

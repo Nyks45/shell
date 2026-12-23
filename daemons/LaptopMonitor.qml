@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Services
+import qs.components.misc
 import qs.services
 import qs.utils
 import qs.modules.lock
@@ -46,7 +47,15 @@ Scope {
         Hypr.dispatch(Hypr.usingLua ? `hl.dsp.dpms({ action = "${on ? "enable" : "disable"}" })` : `dpms ${on ? "on" : "off"}`);
     }
 
-    onManageRefreshChanged: apply()
+    onManageRefreshChanged: {
+        if (manageRefresh)
+            apply();
+        else if (applied60) {
+            // Switched off while at 60 Hz: the saved mode again
+            applied60 = false;
+            HyprSettings.reloadSoon();
+        }
+    }
     onOnBatteryChanged: apply()
 
     Timer {
@@ -243,7 +252,9 @@ Scope {
             }
             root.dimmed = false;
             root.dimRestore = NaN;
-            root.saverRestore = NaN;
+            // (nothing to put back after the battery saver either)
+            if (root.saverApplied)
+                BatterySaver.keep("brightness", -1);
         }
 
         target: root.panel
@@ -251,26 +262,46 @@ Scope {
 
     // Battery saver: a little dimmer, and back to exactly where it was, unless the light in the room
     // or the user changed it meanwhile
-    property real saverRestore: NaN
-    property real saverLog
+    readonly property bool saverApplied: BatterySaver.kept.brightness !== undefined
+    property real saverLog: -9
+
+    // Called whenever it may be due: it waits while the screen is locked or off
+    function applySaver(): void {
+        const on = BatterySaver.active;
+        if (!panel || locked || screenOff || on === saverApplied || (!on && !BatterySaver.settled))
+            return;
+        const level = dimmed && Number.isFinite(dimRestore) ? dimRestore : panel.brightness;
+        if (on) {
+            BatterySaver.keep("brightness", level);
+            saverLog = smoothLog;
+            if (dimmed)
+                dimRestore = level * BatterySaver.brightness;
+            else
+                fadeTo(Math.max(0.01, level * BatterySaver.brightness), autoActive);
+            return;
+        }
+        const before = BatterySaver.kept.brightness;
+        BatterySaver.keep("brightness", undefined);
+        if (dimmed) {
+            if (before > 0)
+                dimRestore = before;
+        } else if (before > 0 && (!autoActive || Math.abs(smoothLog - saverLog) < 0.2)) {
+            fadeTo(before, autoActive);
+        } else {
+            autoStep(true);
+        }
+    }
+
+    onPanelChanged: applySaver()
+    onLockedChanged: applySaver()
 
     Connections {
         function onActiveChanged(): void {
-            if (!root.panel || root.locked || root.screenOff)
-                return;
-            if (root.dimmed) {
-                root.dimRestore *= BatterySaver.active ? BatterySaver.brightness : 1 / 0.8;
-            } else if (BatterySaver.active) {
-                root.saverRestore = root.panel.brightness;
-                root.saverLog = root.smoothLog;
-                root.fadeTo(Math.max(0.01, root.panel.brightness * BatterySaver.brightness), root.autoActive);
-            } else if (Number.isFinite(root.saverRestore) && (!root.autoActive || Math.abs(root.smoothLog - root.saverLog) < 0.2)) {
-                root.fadeTo(root.saverRestore, root.autoActive);
-                root.saverRestore = NaN;
-            } else {
-                root.saverRestore = NaN;
-                root.autoStep(true);
-            }
+            root.applySaver();
+        }
+
+        function onSettledChanged(): void {
+            root.applySaver();
         }
 
         target: BatterySaver
@@ -339,19 +370,19 @@ Scope {
     readonly property int restDelay: Math.max(1, Math.min(5, Math.floor(Laptop.presenceDimDelay / 2)))
     property real sensorSince
 
-    IdleMonitor {
+    IdleAfter {
         id: restIdle
 
-        enabled: Laptop.presenceWanted
-        timeout: root.restDelay
+        on: Laptop.presenceWanted
+        after: root.restDelay
         respectInhibitors: false
     }
 
-    IdleMonitor {
+    IdleAfter {
         id: restFree
 
-        enabled: Laptop.presenceWanted
-        timeout: root.restDelay
+        on: Laptop.presenceWanted
+        after: root.restDelay
         respectInhibitors: true
     }
 
@@ -375,7 +406,8 @@ Scope {
             if (Laptop.present) {
                 awayDebounce.stop();
                 root.here = true;
-            } else {
+            } else if (Laptop.presenceHeard) {
+                // (a sensor that stopped says nothing about you)
                 awayDebounce.restart();
             }
         }
@@ -384,15 +416,32 @@ Scope {
             if (Laptop.attention) {
                 lookAwayDebounce.stop();
                 root.facing = true;
-            } else {
-                // Just started: the seconds without input before it count too
-                const early = Date.now() - root.sensorSince < 2000 ? root.restDelay : 0;
-                lookAwayDebounce.interval = Math.max(1, Laptop.presenceDimDelay - early) * 1000;
-                lookAwayDebounce.restart();
+            } else if (Laptop.presenceHeard) {
+                root.lookedAway();
             }
         }
 
+        // The sensor's first word since it started is no change if it's "nobody"
+        function onPresenceHeardChanged(): void {
+            if (!Laptop.presenceHeard) {
+                awayDebounce.stop();
+                lookAwayDebounce.stop();
+                return;
+            }
+            if (!Laptop.present)
+                awayDebounce.restart();
+            if (!Laptop.attention)
+                root.lookedAway();
+        }
+
         target: Laptop
+    }
+
+    function lookedAway(): void {
+        // Just started: the seconds without input before it count too
+        const early = Date.now() - sensorSince < 2000 ? restDelay : 0;
+        lookAwayDebounce.interval = Math.max(1, Laptop.presenceDimDelay - early) * 1000;
+        lookAwayDebounce.restart();
     }
 
     // The sensor switched off (battery saver, its settings): nobody can say you're away then, so what
@@ -406,7 +455,10 @@ Scope {
         facing = true;
     }
 
-    onScreenOffChanged: assumeHere()
+    onScreenOffChanged: {
+        assumeHere();
+        applySaver();
+    }
 
     Connections {
         function onPresenceWantedChanged(): void {
@@ -431,11 +483,11 @@ Scope {
 
     // No input for this long (and no idle inhibitor, e.g. a video): needed
     // before locking, so a wrong reading can't lock someone who is typing
-    IdleMonitor {
+    IdleAfter {
         id: leaveIdle
 
-        enabled: Laptop.presenceLock || Laptop.presenceAwayOff || Laptop.presenceWake
-        timeout: Math.max(10, Laptop.presenceLockDelay)
+        on: Laptop.presenceLock || Laptop.presenceAwayOff || Laptop.presenceWake
+        after: Math.max(10, Laptop.presenceLockDelay)
         respectInhibitors: true
         onIsIdleChanged: if (!isIdle && root.awayOff) {
             root.screenOff = false;
@@ -538,9 +590,9 @@ Scope {
         target: "screen"
     }
 
-    readonly property bool shouldLock: Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle && !locked
+    readonly property bool shouldLock: Laptop.presenceLock && !here && awayLong.expired && leaveIdle.isIdle
 
-    onShouldLockChanged: if (shouldLock) {
+    onShouldLockChanged: if (shouldLock && !locked) {
         lock.lock.locked = true;
         dpms(false);
         screenOff = true;
@@ -550,13 +602,26 @@ Scope {
     // approach turns it on again
     property bool screenOff
 
-    IdleMonitor {
+    IdleAfter {
         id: shortIdle
 
-        enabled: Laptop.presenceWake || Laptop.presenceDim
-        timeout: Math.max(2, Laptop.presenceDimDelay)
+        on: Laptop.presenceWake || Laptop.presenceDim
+        after: Math.max(2, Laptop.presenceDimDelay)
         respectInhibitors: false
         onIsIdleChanged: if (!isIdle) {
+            root.screenOff = false;
+            root.awayOff = false;
+            ShellState.dpmsOff = false;
+        }
+    }
+
+    // Whatever turned it off (the lock when you leave, the panel's rest): input turns it on again,
+    // which Hyprland does by itself, so all that waited for it goes on
+    IdleMonitor {
+        enabled: root.screenOff
+        timeout: 1
+        respectInhibitors: false
+        onIsIdleChanged: if (!isIdle && root.screenOff) {
             root.screenOff = false;
             root.awayOff = false;
             ShellState.dpmsOff = false;
@@ -617,7 +682,8 @@ Scope {
     property real dimRestore: NaN
     // (an app that asks to keep the screen on plays too: a stream or a call isn't a media player)
     readonly property bool playing: ScreenKeeper.active || Players.list.some(p => p.isPlaying)
-    readonly property bool shouldDim: Laptop.presenceDim && here && !facing && shortIdle.isIdle && !playing && !locked && !screenOff && panel !== null
+    // (dimmed, it stays so when you then leave: nobody is there to see it get bright)
+    readonly property bool shouldDim: Laptop.presenceDim && (here || dimmed) && !facing && shortIdle.isIdle && !playing && !locked && !screenOff && panel !== null
 
     onShouldDimChanged: {
         if (shouldDim && !dimmed) {
@@ -634,7 +700,11 @@ Scope {
             dimmed = false;
             if (dimOff) {
                 dimOff = false;
-                dpms(true);
+                // (off by now for another reason: it stays off)
+                if (screenOff)
+                    ShellState.dpmsOff = true;
+                else
+                    dpms(true);
             } else if (Number.isFinite(dimRestore)) {
                 fadeTo(dimRestore);
             }

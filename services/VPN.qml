@@ -311,6 +311,7 @@ Singleton {
     function onDemandService(verb: string): void {
         svcProc.generation = providerGeneration;
         svcProc.verb = verb;
+        svcProc.service = active.service;
         svcProc.exec(["systemctl", verb, `${active.service}.service`]);
     }
 
@@ -1272,12 +1273,19 @@ Singleton {
         id: svcProc
 
         property string verb
+        property string service
         property int generation: -1
 
         onExited: code => {
             root.refreshAvailability();
-            if (verb !== "start" || generation !== root.providerGeneration)
+            if (verb !== "start")
                 return;
+            // Another provider was chosen while it started: it isn't needed any more
+            if (generation !== root.providerGeneration) {
+                if (service && service !== root.active?.service)
+                    Quickshell.execDetached(["systemctl", "stop", `${service}.service`]);
+                return;
+            }
             if (code !== 0) {
                 root.reportConnectFailure(Tr.tr("Could not start %1").arg(root.active.displayName));
                 return;

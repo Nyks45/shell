@@ -85,7 +85,7 @@ Singleton {
             if (m === "vivid" || !primaries[name])
                 continue;
             const amount = m === "balanced" ? 0.5 : 1;
-            if (live && HyprSettings.saved.monitors?.[name]?.hdr)
+            if (live && (HyprSettings.saved.monitors?.[name]?.hdr || HyprSettings.inHdr(name)))
                 continue;
             const a = matrixOf(name);
             parts.push(`${name} ${gamma} ${a.map((row, r) => row.map((v, c) => ((r === c ? 1 - amount : 0) + v * amount).toFixed(5)).join(" ")).join(" ")}`);

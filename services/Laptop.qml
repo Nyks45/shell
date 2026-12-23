@@ -423,6 +423,9 @@ done
     onActiveChanged: if (active && !presenceAccess)
         probePresence()
 
+    // The sensor has said something since it started: what it says counts
+    property bool presenceHeard
+
     // The helper ended by itself (the sensor leaves the USB bus for a moment after sleep): again
     // a little later, less often while it keeps failing
     Timer {
@@ -458,6 +461,7 @@ done
                 root.present = r.present === true;
                 root.attention = r.attention === true;
                 root.distance = r.distance ?? -1;
+                root.presenceHeard = true;
             }
         }
         onStarted: {
@@ -475,6 +479,7 @@ done
             presencePause.restart();
         }
         onRunningChanged: if (!running) {
+            root.presenceHeard = false;
             root.present = false;
             root.attention = false;
             root.distance = -1;
