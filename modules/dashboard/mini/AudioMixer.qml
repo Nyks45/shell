@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.components.effects
 import qs.services
@@ -334,6 +335,10 @@ Item {
 
             ListView {
                 id: mixerList
+
+                WheelGlide {
+                    view: mixerList
+                }
 
                 anchors.fill: parent
                 clip: true

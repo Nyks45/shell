@@ -65,10 +65,21 @@ Singleton {
     // Spotify running with no window of its own shown (in its tray)
     readonly property bool spotifyInTray: !!spotify && !Hyprland.toplevels.values.some(t => /spotify/i.test(t.lastIpcObject?.class ?? "") && t.workspace?.name !== holdWs)
 
+    function heldWindow(): var {
+        return Hyprland.toplevels.values.find(t => t.workspace?.name === holdWs && (/spotify/i.test(t.lastIpcObject?.class ?? "") || /^Spotify/.test(t.title ?? ""))) ?? null;
+    }
+
+    function showHeldWindow(): void {
+        const t = heldWindow();
+        holdSpotify(false);
+        if (t)
+            Hypr.dispatch(`hl.dsp.window.move({ workspace = "${Hypr.activeWsId}", window = "address:0x${t.address}" })`);
+    }
+
     // Its window, if it's in the hidden holding place (never one the user brought up), to the tray
     function closeHeldWindow(): void {
         hideNext = false;
-        const t = Hyprland.toplevels.values.find(t => t.workspace?.name === holdWs && (/spotify/i.test(t.lastIpcObject?.class ?? "") || /^Spotify/.test(t.title ?? "")));
+        const t = heldWindow();
         if (t)
             Hypr.dispatch(`hl.dsp.window.close({ window = "address:0x${t.address}" })`);
         releaseHold.restart();
@@ -144,6 +155,8 @@ Singleton {
             context: "",
             tracks: []
         };
+        tracksProc.running = false;
+        tracksProc.asked = p.id;
         tracksProc.command = [helper, "tracks", p.id];
         tracksProc.running = true;
     }
@@ -218,6 +231,10 @@ Singleton {
 
         interval: 30000
         onTriggered: {
+            // It never came up as a player (an update, its login page): show what it has to show,
+            // and don't hide it the next time it's opened
+            if (root.pendingUri)
+                root.showHeldWindow();
             root.pendingUri = "";
             root.hideNext = false;
         }
@@ -358,10 +375,15 @@ Singleton {
     Process {
         id: tracksProc
 
+        property string asked
+
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const r = JSON.parse(text);
+                    // (closed or another one opened meanwhile)
+                    if (root.openList?.id !== tracksProc.asked)
+                        return;
                     root.openList = Object.assign({}, root.openList, {
                         context: r.context,
                         tracks: r.tracks,

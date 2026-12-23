@@ -103,6 +103,10 @@ DialogRowButton {
                 ListView {
                     id: tzView
 
+                    WheelGlide {
+                        view: tzView
+                    }
+
                     anchors.fill: parent
                     clip: true
                     spacing: Tokens.spacing.extraSmall

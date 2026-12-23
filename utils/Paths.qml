@@ -28,6 +28,11 @@ Singleton {
     readonly property string recsdir: Quickshell.env("CAELESTIA_RECORDINGS_DIR") || `${videos}/Recordings`
     readonly property string libdir: Quickshell.env("CAELESTIA_LIB_DIR") || "/usr/lib/caelestia"
 
+    // A file's address for an image: its name may have #, ? or % in it
+    function fileUrl(path: string): string {
+        return path ? `file://${path.split("/").map(encodeURIComponent).join("/")}` : "";
+    }
+
     function toLocalFile(path: url): string {
         path = Qt.resolvedUrl(path);
         return path.toString() ? CUtils.toLocalFile(path) : "";

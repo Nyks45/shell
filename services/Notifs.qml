@@ -110,6 +110,23 @@ Singleton {
         return false;
     }
 
+    // Its app replaced the text (a chat's next message): shown, heard and listed like a new one
+    function renewed(notif: NotifData): void {
+        if (NotifRules.mode(notif.appName) === "quiet" || !shouldShowPopup(notif.notification)) {
+            if (!notif.popup && FocusTimer.quiet)
+                FocusTimer.missed++;
+        } else {
+            if (notif.popup)
+                notif.timer.restart();
+            else
+                notif.popup = true;
+            if (NotifRules.sound && notif.urgency !== NotificationUrgency.Low)
+                NotifRules.play("");
+        }
+        if (list[0] !== notif)
+            list = [notif, ...list.filter(n => n !== notif)];
+    }
+
     function shouldShowPopup(notif: var): bool {
         if (ShellState.anySidebarOpen())
             return false;
@@ -333,6 +350,10 @@ Singleton {
     Component {
         id: notifComp
 
-        NotifData {}
+        NotifData {
+            id: made
+
+            onRenewed: root.renewed(made)
+        }
     }
 }

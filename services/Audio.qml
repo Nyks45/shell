@@ -520,8 +520,12 @@ Singleton {
         root._allSinks = newSinks;
         root._allSources = newSources;
         applyAvailableNodes();
-        root.streams = newStreams;
-        root.recordingStreams = newRec;
+        // (only when they are others: a new list rebuilds the mixer's rows, and a drag there ends)
+        const same = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
+        if (!same([...root.streams], newStreams))
+            root.streams = newStreams;
+        if (!same([...root.recordingStreams], newRec))
+            root.recordingStreams = newRec;
         if (root.cardsUsers > 0 && (newSinks.some(n => !(n.name in root.sinkMeta)) || newSources.some(n => !(n.name in root.sourceMeta))))
             cardsRefreshTimer.restart();
     }

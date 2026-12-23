@@ -59,8 +59,8 @@ Searcher {
         previewPath = path;
         showPreview = true;
 
-        if (Colours.scheme === "dynamic")
-            getPreviewColoursProc.running = true;
+        if (Colours.scheme === "dynamic" && !getPreviewColoursProc.running)
+            getPreviewColoursProc.start();
     }
 
     function stopPreview(): void {
@@ -132,12 +132,26 @@ Searcher {
     Process {
         id: getPreviewColoursProc
 
-        command: ["caelestia", "wallpaper", "-p", root.previewPath, ...root.smartArg]
+        property string asked
+
+        function start(): void {
+            asked = root.previewPath;
+            command = ["caelestia", "wallpaper", "-p", asked, ...root.smartArg];
+            running = true;
+        }
+
         stdout: StdioCollector {
             onStreamFinished: {
+                // (looked at another one meanwhile, or left the picker)
+                if (!root.showPreview || getPreviewColoursProc.asked !== root.previewPath)
+                    return;
                 Colours.load(text, true);
                 Colours.showPreview = true;
             }
+        }
+        onExited: {
+            if (root.showPreview && asked !== root.previewPath)
+                Qt.callLater(start);
         }
     }
 }

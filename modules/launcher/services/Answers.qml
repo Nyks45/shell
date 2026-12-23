@@ -27,6 +27,7 @@ Singleton {
     property var files: []
 
     property string asked // the expression the calculator was given
+    property string copyWhenReady
     property string shown // and how it's written in the answer
 
     function ask(text: string): void {
@@ -259,6 +260,11 @@ Singleton {
 
     Connections {
         function onAnswered(expr: string, answer: string): void {
+            if (root.copyWhenReady && expr === root.copyWhenReady) {
+                root.copyWhenReady = "";
+                if (answer)
+                    Quickshell.execDetached(["wl-copy", "--", answer]);
+            }
             if (expr !== root.asked)
                 return;
             if (!answer || answer === expr) {
@@ -272,7 +278,13 @@ Singleton {
                     icon: money ? "currency_exchange" : "calculate",
                     title: answer,
                     sub: Tr.tr("%1 — Enter copies it").arg(root.shown),
-                    run: () => Quickshell.execDetached(["wl-copy", "--", answer])
+                    // (Enter before the newest sum is worked out: that one is copied when it is)
+                    run: () => {
+                        if (root.asked && root.asked !== expr)
+                            root.copyWhenReady = root.asked;
+                        else
+                            Quickshell.execDetached(["wl-copy", "--", answer]);
+                    }
                 }
             ];
             if (money)

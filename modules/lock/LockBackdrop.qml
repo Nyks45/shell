@@ -6,6 +6,7 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.Multimedia
 import qs.services
+import qs.utils
 
 Item {
     id: root
@@ -83,7 +84,7 @@ Item {
             Image {
                 anchors.fill: parent
                 visible: !root.hasVideo
-                source: !root.hasVideo && (root.liveFrame || Wallpapers.current) ? `file://${root.liveFrame || Wallpapers.current}` : ""
+                source: !root.hasVideo && (root.liveFrame || Wallpapers.current) ? Paths.fileUrl(root.liveFrame || Wallpapers.current) : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: false
                 cache: !root.liveFrame

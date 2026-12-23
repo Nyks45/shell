@@ -9,6 +9,7 @@ import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.Services
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.components.effects
 import qs.services
@@ -503,6 +504,10 @@ Item {
 
         ListView {
             id: list
+
+            WheelGlide {
+                view: list
+            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true

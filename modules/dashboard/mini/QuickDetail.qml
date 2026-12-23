@@ -5,9 +5,11 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.services
 import qs.utils
@@ -27,6 +29,35 @@ Item {
 
     readonly property bool wired: !!Nmcli.activeEthernet && !Nmcli.active
     readonly property bool btOn: Bluetooth.defaultAdapter?.enabled ?? false
+
+    // A search started here ends with the list, or after a minute: it costs battery and disturbs headphones
+    Timer {
+        id: btSearch
+
+        interval: 60000
+        onTriggered: root.stopBtSearch()
+    }
+
+    // A network's strength as its icon shows it: a few percent up or down doesn't move the row
+    function bars(n: var): int {
+        return n.strength > 75 ? 3 : n.strength > 50 ? 2 : n.strength > 25 ? 1 : 0;
+    }
+
+    function stopBtSearch(): void {
+        btSearch.stop();
+        const a = Bluetooth.defaultAdapter;
+        if (a?.discovering)
+            a.discovering = false;
+    }
+
+    onKindChanged: {
+        if (btSearch.running)
+            stopBtSearch();
+    }
+    Component.onDestruction: {
+        if (btSearch.running)
+            stopBtSearch();
+    }
 
     Loader {
         anchors.fill: parent
@@ -102,8 +133,10 @@ Item {
                 onClicked: {
                     if (root.kind === "bluetooth") {
                         const a = Bluetooth.defaultAdapter;
-                        if (a)
+                        if (a) {
                             a.discovering = !a.discovering;
+                            btSearch.running = a.discovering;
+                        }
                     } else {
                         Nmcli.rescanWifi();
                     }
@@ -141,33 +174,48 @@ Item {
         ListView {
             id: rows
 
+            WheelGlide {
+                view: rows
+            }
+
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: Tokens.spacing.extraSmall
             boundsBehavior: Flickable.StopAtBounds
-            model: {
+            // Kept by what they are: a changed signal or a found device doesn't rebuild the rows under a finger
+            model: ScriptModel {
+                objectProp: "key"
+                values: rows.entries
+            }
+
+            readonly property var entries: {
                 if (root.kind === "network") {
                     if (root.wired)
                         return Nmcli.ethernetDevices.map(d => ({
+                                    key: "eth" + (d.iface || d.connection),
                                     t: "eth",
                                     d: d
                                 }));
-                    return [...Nmcli.networks].sort((a, b) => (b.active - a.active) || (b.strength - a.strength)).map(n => ({
+                    return [...Nmcli.networks].sort((a, b) => (b.active - a.active) || (bars(b) - bars(a)) || a.ssid.localeCompare(b.ssid)).map(n => ({
+                                key: "wifi" + n.ssid,
                                 t: "wifi",
                                 d: n
                             }));
                 }
                 if (root.kind === "bluetooth")
                     return [...Bluetooth.devices.values].sort((a, b) => (b.connected - a.connected) || (b.paired - a.paired) || a.name.localeCompare(b.name)).map(d => ({
+                                key: "bt" + d.address,
                                 t: "bt",
                                 d: d
                             }));
                 const nodes = Pipewire.nodes.values.filter(n => n.isSink !== undefined && !n.isStream && n.audio);
                 return [...nodes.filter(n => n.isSink).map(n => ({
+                                key: "out" + n.id,
                                 t: "out",
                                 d: n
                             })), ...nodes.filter(n => !n.isSink).map(n => ({
+                                key: "in" + n.id,
                                 t: "in",
                                 d: n
                             }))];
@@ -193,9 +241,31 @@ Item {
                         return Audio.source === d;
                     }
                 }
-                readonly property bool busy: modelData.t === "bt" && (d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting)
+                // A new device: paired from here, it's trusted and connected as in the settings
+                property bool pairingHere
+
+                Connections {
+                    function onPairedChanged(): void {
+                        if (!row.pairingHere || !row.d.paired)
+                            return;
+                        row.pairingHere = false;
+                        row.d.trusted = true;
+                        row.d.connect();
+                    }
+
+                    function onPairingChanged(): void {
+                        if (!row.pairingHere || row.d.pairing || row.d.paired)
+                            return;
+                        row.pairingHere = false;
+                        Toaster.toast(Tr.tr("Bluetooth"), Tr.tr("Couldn't pair with %1. Make sure it's in pairing mode and try again.").arg(row.d.name || row.d.address), "bluetooth_disabled");
+                    }
+
+                    target: row.modelData.t === "bt" ? row.d : null
+                }
+
+                readonly property bool busy: modelData.t === "bt" && (d.pairing || d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting)
                 // A sound section starts here (Outputs / Inputs)
-                readonly property string section: modelData.t === "out" && index === 0 ? Tr.tr("Outputs") : modelData.t === "in" && (index === 0 || rows.model[index - 1]?.t !== "in") ? Tr.tr("Inputs") : ""
+                readonly property string section: modelData.t === "out" && index === 0 ? Tr.tr("Outputs") : modelData.t === "in" && (index === 0 || rows.entries[index - 1]?.t !== "in") ? Tr.tr("Inputs") : ""
 
                 width: rows.width
                 implicitHeight: 44 + (section ? sectionLabel.implicitHeight + 4 : 0)
@@ -239,7 +309,12 @@ Item {
                                     Nmcli.connectEthernet(row.d.connection || "", row.d.iface || "", () => {});
                                 break;
                             case "bt":
-                                row.d.connected = !row.d.connected;
+                                if (row.d.connected || row.d.paired) {
+                                    row.d.connected = !row.d.connected;
+                                } else if (!row.d.pairing) {
+                                    row.pairingHere = true;
+                                    row.d.pair();
+                                }
                                 break;
                             case "out":
                                 Audio.setAudioSink(row.d);

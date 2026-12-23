@@ -91,6 +91,7 @@ Window {
     property bool italic: app.prefs.italic ?? false
     property bool box: app.prefs.box ?? false
     property bool outline: app.prefs.outline ?? false
+    readonly property bool hasRedaction: doc.items.some(i => i.kind === "redact")
     property string redactMode: app.prefs.redactMode ?? "pixelate"
     property real redactStrength: app.prefs.redactStrength ?? 14
     property string spotShape: app.prefs.spotShape ?? "rect"
@@ -2329,6 +2330,35 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                             }
                         }
 
+                        // The picture with its redactions, never shown: the magnifier and a moved area
+                        // take their pixels from here, or they'd show what a redaction hides
+                        Item {
+                            id: safeLayer
+
+                            anchors.fill: parent
+                            visible: false
+
+                            ShaderEffectSource {
+                                anchors.fill: parent
+                                sourceItem: win.hasRedaction ? pixelLayer : null
+                            }
+
+                            Repeater {
+                                model: win.hasRedaction ? itemModel : null
+
+                                delegate: PaintItem {
+                                    required property int uid
+                                    readonly property var item: win.itemMap[uid] ?? null
+
+                                    d: item?.kind === "redact" ? item : null
+                                    pixels: pixelLayer
+                                    docWidth: win.doc.W
+                                    docHeight: win.doc.H
+                                    visible: !!d
+                                }
+                            }
+                        }
+
                         // drawings, in their order
                         Item {
                             id: drawLayer
@@ -2344,6 +2374,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
 
                                     d: win.itemMap[uid] ?? null
                                     pixels: pixelLayer
+                                    safePixels: win.hasRedaction ? safeLayer : pixelLayer
                                     docWidth: win.doc.W
                                     docHeight: win.doc.H
                                     visible: !!d && d.kind !== "image" && d.kind !== "patch" && !(win.editing && win.editing.id === uid && d.kind === "text") && (!win.exportOnly || win.exportOnly.includes(uid))
@@ -2361,6 +2392,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                             PaintItem {
                                 d: win.draft
                                 pixels: pixelLayer
+                                safePixels: win.hasRedaction ? safeLayer : pixelLayer
                                 docWidth: win.doc.W
                                 docHeight: win.doc.H
                                 visible: !!win.draft
@@ -3117,7 +3149,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
             ShaderEffectSource {
                 id: exportSrc
 
-                sourceItem: exporter.visible ? (win.exportPixelsOnly ? pixelLayer : pageRoot) : null
+                sourceItem: exporter.visible ? (win.exportPixelsOnly ? (win.hasRedaction ? safeLayer : pixelLayer) : pageRoot) : null
                 live: true
                 hideSource: false
                 smooth: false

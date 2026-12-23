@@ -11,6 +11,7 @@
 #include <qtcpsocket.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "config/rootnodes.hpp"
 #include "config/serviceconfig.hpp"
@@ -441,8 +442,11 @@ int Lyrics::newRequestId() {
 }
 
 void Lyrics::cancelInFlight() {
-    for (auto it = m_pendingReplies.begin(); it != m_pendingReplies.end(); ++it) {
-        const auto& replies = it.value();
+    // abort() calls the reply's handler at once: with the old id it would take the abort for a failed search
+    // and start the next one, adding to the very list this goes over
+    ++m_currentRequestId;
+    const auto pending = std::exchange(m_pendingReplies, {});
+    for (const auto& replies : pending) {
         for (const auto& ptr : replies) {
             if (auto* const reply = ptr.data()) {
                 reply->abort();
@@ -450,7 +454,6 @@ void Lyrics::cancelInFlight() {
             }
         }
     }
-    m_pendingReplies.clear();
 }
 
 void Lyrics::trackReply(int reqId, QNetworkReply* reply) {
@@ -477,6 +480,9 @@ void Lyrics::doLoad() {
 
     // Spotify's own (the Spicetify extension sent them): nothing else to look for
     m_fromBridge = false;
+    m_settingFromPrefs = true;
+    setOffset(m_lyricsMap.value(trackKey()).toObject().value(u"offset"_s).toDouble(0.0)); // (never the last song's)
+    m_settingFromPrefs = false;
     if (applyBridge())
         return;
 
@@ -1013,6 +1019,7 @@ void Lyrics::fetchNetEaseLyricsById(const QString& id, int reqId) {
 
 QNetworkReply* Lyrics::getJson(const QUrl& url, const QHash<QByteArray, QByteArray>& headers) {
     QNetworkRequest req(url);
+    req.setTransferTimeout(std::chrono::seconds(10)); // (a connection that died during sleep never answers)
     req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     req.setRawHeader("Cache-Control"_ba, "no-cache, no-store"_ba);
     req.setRawHeader("Pragma"_ba, "no-cache"_ba);

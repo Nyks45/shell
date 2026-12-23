@@ -82,7 +82,7 @@ PageBase {
 
             Image {
                 anchors.fill: parent
-                source: LiveStartFrame.frame ? `file://${LiveStartFrame.frame}` : Wallpapers.actualCurrent ? `file://${Wallpapers.actualCurrent}` : ""
+                source: LiveStartFrame.frame ? `file://${LiveStartFrame.frame}` : Wallpapers.actualCurrent ? Paths.fileUrl(Wallpapers.actualCurrent) : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.width: 960

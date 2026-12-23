@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Widgets
 import Caelestia.Config
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.components.effects
 import qs.services
@@ -34,6 +35,10 @@ GridView {
     model: ScriptModel {
         values: Apps.search(root.query)
         onValuesChanged: root.currentIndex = 0
+    }
+
+    WheelGlide {
+        view: root
     }
 
     clip: true

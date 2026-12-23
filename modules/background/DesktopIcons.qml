@@ -11,6 +11,7 @@ import qs.components
 import qs.components.controls
 import qs.components.effects
 import qs.services
+import qs.utils
 import qs.modules.nexus
 
 // Icons for what's in the desktop folder, like Windows': a grid filled top to
@@ -384,7 +385,7 @@ Item {
                     fillMode: Image.PreserveAspectCrop
                     sourceSize.width: root.iconSize * 2
                     sourceSize.height: root.iconSize * 2
-                    source: `file://${icon.modelData.path}`
+                    source: Paths.fileUrl(icon.modelData.path)
                 }
             }
         }
@@ -401,7 +402,7 @@ Item {
                     if (!icon.isApp)
                         return root.iconFor(icon.modelData, icon.handlerIcon);
                     if (icon.appIcon.startsWith("/"))
-                        return `file://${icon.appIcon}`;
+                        return Paths.fileUrl(icon.appIcon);
                     return Quickshell.iconPath(icon.appIcon, "application-x-executable");
                 }
             }

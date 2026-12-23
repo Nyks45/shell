@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Quickshell.Io
 import Caelestia.Config
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.services
 
@@ -154,6 +155,10 @@ Item {
 
         ListView {
             id: list
+
+            WheelGlide {
+                view: list
+            }
 
             Layout.fillWidth: true
             Layout.fillHeight: true

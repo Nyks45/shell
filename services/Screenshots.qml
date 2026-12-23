@@ -50,23 +50,56 @@ Singleton {
     // clipboard mode) only copies.
     function handle(tmp: string, clipboardOnly: bool): void {
         const stamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss");
-        const dest = clipboardOnly || !save ? tmp : `${folder}/Screenshot_${stamp}.png`;
+        const saving = save && !clipboardOnly;
+        const copied = copy || clipboardOnly;
         const steps = [];
-        if (copy || clipboardOnly)
-            steps.push(`wl-copy --type image/png < "$1"`);
-        if (dest !== tmp)
-            steps.push(`mkdir -p "$(dirname "$2")" && cp "$1" "$2" && rm -f "$1"`);
+        if (copied)
+            steps.push(`wl-copy --type image/png < "$1" > /dev/null 2>&1`);
         // Copy-only shots stay for the notification's Edit, then go (an hour on)
         steps.push(`find /tmp -maxdepth 1 \\( -name 'caelestia-picker-*.png' -o -name 'caelestia-screenshot-*.png' \\) -mmin +60 -delete 2>/dev/null`);
-        Quickshell.execDetached(["sh", "-c", steps.join("; "), "sh", tmp, dest]);
+        // Under a name nobody has yet (two in one second), which it says when the file is there
+        if (saving)
+            steps.push(`mkdir -p "$2" || exit 1; f="$2/$3.png"; n=1; until (set -C; : > "$f") 2>/dev/null; do n=$((n+1)); [ $n -gt 99 ] && exit 1; f="$2/$3_$n.png"; done; cp "$1" "$f" || { rm -f "$f"; exit 1; }; rm -f "$1"; printf %s "$f"`);
+        storeComp.createObject(root, {
+            tmp: tmp,
+            saving: saving,
+            copied: copied,
+            command: ["sh", "-c", steps.join("; "), "sh", tmp, folder, `Screenshot_${stamp}`]
+        });
         if (sound)
             Quickshell.execDetached(["pw-play", "/usr/share/sounds/freedesktop/stereo/camera-shutter.oga"]);
-        if (showNotification)
-            notifComp.createObject(root, {
-                path: dest,
-                saved: dest !== tmp,
-                copied: copy || clipboardOnly
-            });
+    }
+
+    // Puts one capture where it belongs, then tells
+    Component {
+        id: storeComp
+
+        Process {
+            id: store
+
+            required property string tmp
+            required property bool saving
+            required property bool copied
+
+            running: true
+            // (it says the file's name only once the file is there)
+            stdout: StdioCollector {
+                onStreamFinished: store.stored(text)
+            }
+
+            function stored(file: string): void {
+                const path = saving ? file : tmp;
+                if (!path)
+                    Toaster.toast(Tr.tr("Screenshot not saved"), copied ? Tr.tr("It's in the clipboard, but %1 can't be written").arg(Paths.shortenHome(root.folder)) : Tr.tr("%1 can't be written").arg(Paths.shortenHome(root.folder)), "error", Toast.Error);
+                else if (root.showNotification)
+                    notifComp.createObject(root, {
+                        path: path,
+                        saved: saving,
+                        copied: copied
+                    });
+                destroy();
+            }
+        }
     }
 
     // The text in a captured image (the picker's text mode), or what a QR code or barcode in it says,
@@ -196,19 +229,28 @@ Singleton {
     // The whole focused screen
     function captureScreen(): void {
         const mon = Hypr.focusedMonitor?.name ?? "";
-        screenProc.tmp = `/tmp/caelestia-screenshot-${Quickshell.processId}-${Date.now()}.png`;
-        screenProc.command = ["grim", ...(mon ? ["-o", mon] : []), screenProc.tmp];
-        screenProc.running = true;
+        const tmp = `/tmp/caelestia-screenshot-${Quickshell.processId}-${Date.now()}-${shots++}.png`;
+        screenComp.createObject(root, {
+            tmp: tmp,
+            command: ["grim", ...(mon ? ["-o", mon] : []), tmp]
+        });
     }
 
-    Process {
-        id: screenProc
+    property int shots
 
-        property string tmp
+    // (one each: a second shot can come while the first is still being written)
+    Component {
+        id: screenComp
 
-        onExited: code => {
-            if (code === 0)
-                root.handle(tmp, false);
+        Process {
+            required property string tmp
+
+            running: true
+            onExited: code => {
+                if (code === 0)
+                    root.handle(tmp, false);
+                destroy();
+            }
         }
     }
 
@@ -234,7 +276,7 @@ Singleton {
                     else if (action === "open")
                         Quickshell.execDetached(["xdg-open", notif.path]);
                     else if (action === "folder")
-                        Quickshell.execDetached(["dbus-send", "--session", "--dest=org.freedesktop.FileManager1", "--type=method_call", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems", `array:string:file://${notif.path}`, "string:"]);
+                        Quickshell.execDetached(["dbus-send", "--session", "--dest=org.freedesktop.FileManager1", "--type=method_call", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems", `array:string:${Paths.fileUrl(notif.path)}`, "string:"]);
                 }
             }
             onExited: destroy()

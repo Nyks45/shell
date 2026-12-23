@@ -170,7 +170,8 @@ Item {
                     }
 
                     SmallAction {
-                        visible: !!root.app?.key
+                        // (a window of no known app can't be pinned: nothing could start it later)
+                        visible: !!root.app?.key && !root.app.key.startsWith("window:")
                         icon: "keep"
                         filled: TaskbarApps.isPinned(root.app?.key ?? "")
                         onClicked: TaskbarApps.isPinned(root.app.key) ? TaskbarApps.unpin(root.app.key) : TaskbarApps.pin(root.app.key)
@@ -400,26 +401,28 @@ Item {
             }
         }
 
-        // Close: a round button inside the top right corner, on hover
+        // Close: a round button inside the top right corner, on hover; for a finger always there, and larger
         StyledRect {
             id: closeBtn
 
             readonly property bool hovered: closeLayer.containsMouse
+            readonly property bool shown: card.pointerOn || ShellState.touchMode
 
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: Tokens.padding.small
-            implicitWidth: 22
-            implicitHeight: 22
-            radius: 11
+            enabled: shown // (invisible things still take taps)
+            implicitWidth: ShellState.touchMode ? 32 : 22
+            implicitHeight: implicitWidth
+            radius: implicitWidth / 2
             color: hovered ? Colours.palette.m3error : Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.9)
-            opacity: card.pointerOn ? 1 : 0
-            scale: card.pointerOn ? 1 : 0.7
+            opacity: shown ? 1 : 0
+            scale: shown ? 1 : 0.7
 
             StateLayer {
                 id: closeLayer
 
-                radius: 11
+                radius: closeBtn.radius
                 color: Colours.palette.m3onError
                 onClicked: {
                     root.closedFromHere = true;

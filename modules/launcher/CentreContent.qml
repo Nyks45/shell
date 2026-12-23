@@ -6,6 +6,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.dashboard as Dashboard
 import qs.modules.launcher.services
 
@@ -82,7 +83,7 @@ Item {
         // The picture, or the live wallpaper's still (the renderer's saved frame) over it
         Image {
             anchors.fill: parent
-            source: root.withWallpaper && Wallpapers.current ? `file://${Wallpapers.current}` : ""
+            source: root.withWallpaper && Wallpapers.current ? Paths.fileUrl(Wallpapers.current) : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             sourceSize.width: 640

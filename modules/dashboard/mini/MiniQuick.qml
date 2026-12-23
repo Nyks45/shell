@@ -12,6 +12,7 @@ import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus
 
 // The island's page from a click on its pill: quick settings and notifications, side by side
@@ -631,7 +632,14 @@ Item {
                                             if (pressed)
                                                 set(event.x);
                                         }
-                                        onWheel: event => Audio.setVolume(Math.max(0, Math.min(vol.maxVol, Audio.volume + (event.angleDelta.y > 0 ? 0.05 : -0.05))))
+                                        // By how far it was turned: a touchpad sends many small steps. Sideways is the panes'
+                                        onWheel: event => {
+                                            if (Math.abs(event.angleDelta.x) >= Math.abs(event.angleDelta.y)) {
+                                                event.accepted = false;
+                                                return;
+                                            }
+                                            Audio.setVolume(Math.max(0, Math.min(vol.maxVol, Audio.volume + 0.05 * event.angleDelta.y / 120)));
+                                        }
                                     }
                                 }
 
@@ -741,7 +749,11 @@ Item {
                                 clip: true
                                 kind: detail.kind || "network"
                                 onCloseRequested: detail.close()
-                                onSettingsRequested: id => root.openSettings(id)
+                                onSettingsRequested: id => {
+                                    // (the settings keep the island open themselves: not to be undone when this goes)
+                                    detail._stickySet = false;
+                                    root.openSettings(id);
+                                }
                             }
                         }
                     }
@@ -756,10 +768,18 @@ Item {
                     ListView {
                         id: list
 
+                        WheelGlide {
+                            view: list
+                            step: Math.floor((list.height - list.spacing * 2) / 3) + list.spacing
+                        }
+
                         anchors.fill: parent
                         clip: true
                         spacing: Tokens.spacing.extraSmall
-                        model: root.fixedPane === 0 ? [] : root.notifs
+                        // (kept by notification: a new one or a dismissed one doesn't rebuild the other cards)
+                        model: ScriptModel {
+                            values: root.fixedPane === 0 ? [] : [...root.notifs]
+                        }
                         // Scrolls whole cards
                         snapMode: ListView.SnapToItem
                         boundsBehavior: Flickable.StopAtBounds
@@ -948,7 +968,7 @@ Item {
                                     StyledText {
                                         Layout.fillWidth: true
                                         text: {
-                                            const body = card.modelData.body.replace(/<[^>]*>/g, "").replace(/\n/g, " ");
+                                            const body = Strings.unescaped(card.modelData.body.replace(/<[^>]*>/g, "")).replace(/\n/g, " ");
                                             return `${card.modelData.appName || Tr.tr("App")} · ${card.modelData.timeStr}${body ? " — " + body : ""}`;
                                         }
                                         color: Colours.palette.m3onSurfaceVariant

@@ -30,6 +30,9 @@ Item {
 
         radius: Tokens.rounding.large
         onClicked: {
+            // (as Enter does: the preview's colours stay until the wallpaper's own come)
+            if (Colours.scheme === "dynamic" && root.modelData.path !== Wallpapers.actualCurrent)
+                Wallpapers.previewColourLock = true;
             Wallpapers.setWallpaper(root.modelData.path);
             root.screenState.launcher = false;
         }

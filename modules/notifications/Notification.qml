@@ -20,7 +20,7 @@ StyledRect {
     readonly property bool hasImage: (modelData?.image.length ?? 0) > 0
     readonly property string appIconPath: modelData?.appIcon ? Quickshell.iconPath(modelData.appIcon, true) : ""
     readonly property bool hasAppIcon: appIconPath.length > 0
-    readonly property int bodyTextFormat: /[<*_`#\[\]]/.test(modelData?.body ?? "") ? Text.MarkdownText : Text.PlainText
+    readonly property int bodyTextFormat: /[<*_`#\[\]]|&(amp|lt|gt|quot|apos|nbsp|#\d+);/.test(modelData?.body ?? "") ? Text.MarkdownText : Text.PlainText
     readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.margins * 2
     property bool expanded: Config.notifs.openExpanded
     // Opened to be read: it stays long enough for that

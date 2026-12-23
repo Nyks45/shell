@@ -78,6 +78,10 @@ Item {
     GridView {
         id: view
 
+        WheelGlide {
+            view: view
+        }
+
         anchors.fill: parent
         anchors.margins: Tokens.padding.extraSmall + Tokens.padding.medium
 

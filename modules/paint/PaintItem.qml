@@ -6,12 +6,14 @@ import QtQuick.Effects
 import "Geometry.js" as G
 
 // One drawing item, in image pixels (see Geometry.js for the kinds and their fields).
-// `pixels`: the layer with the picture and pasted images, which redaction and the magnifier sample.
+// `pixels`: the layer with the picture and pasted images, which redaction samples; `safePixels`: the
+// same with the redactions on it, for the magnifier (it would show what they hide).
 Item {
     id: root
 
     property var d: null
     property Item pixels: null
+    property Item safePixels: pixels
     property real docWidth
     property real docHeight
     readonly property string kind: d?.kind ?? ""
@@ -336,7 +338,7 @@ Item {
 
                 anchors.fill: parent
                 visible: false
-                sourceItem: root.pixels
+                sourceItem: root.safePixels
                 sourceRect: Qt.rect(root.d.x - lens.r / lens.zf, root.d.y - lens.r / lens.zf, lens.r * 2 / lens.zf, lens.r * 2 / lens.zf)
                 textureSize: Qt.size(Math.ceil(lens.r * 2), Math.ceil(lens.r * 2))
                 smooth: true

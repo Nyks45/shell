@@ -6,6 +6,19 @@ import Caelestia.I18n
 Singleton {
     property var _regexCache: ({})
 
+    // Text an app escaped for markup (&amp; and the like), as it's meant to be read
+    function unescaped(text: string): string {
+        const names = {
+            amp: "&",
+            lt: "<",
+            gt: ">",
+            quot: "\"",
+            apos: "'",
+            nbsp: " "
+        };
+        return text.replace(/&(amp|lt|gt|quot|apos|nbsp|#\d{1,7});/g, (all, n) => n[0] === "#" ? String.fromCodePoint(Math.min(0x10ffff, Number(n.slice(1)))) : names[n]);
+    }
+
     function percent(value: int): string {
         // TRANSLATORS: %1 = a number
         return Tr.tr("%1%").arg(value);

@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.services
 import "../media"
@@ -392,6 +393,10 @@ Item {
 
                 ListView {
                     id: lib
+
+                    WheelGlide {
+                        view: lib
+                    }
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true

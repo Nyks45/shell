@@ -190,6 +190,10 @@ DialogRowButton {
                 ListView {
                     id: appView
 
+                    WheelGlide {
+                        view: appView
+                    }
+
                     anchors.fill: parent
                     clip: true
                     spacing: Tokens.spacing.extraSmall

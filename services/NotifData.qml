@@ -155,10 +155,12 @@ QtObject {
 
         function onSummaryChanged(): void {
             notif.summary = notif.notification.summary;
+            Qt.callLater(notif.renew);
         }
 
         function onBodyChanged(): void {
             notif.body = notif.notification.body;
+            Qt.callLater(notif.renew);
         }
 
         function onAppIconChanged(): void {
@@ -204,6 +206,18 @@ QtObject {
         }
 
         target: notif.notification
+    }
+
+    // The app put a new text in place of the old one (a chat's next message): news like any other
+    signal renewed
+
+    function renew(): void {
+        // (a progress bar's text changes all the time)
+        if (closed || !notification || notification.hints?.value !== undefined)
+            return;
+        time = new Date();
+        updateTimeStr();
+        renewed();
     }
 
     function updateTimeStr(): void {

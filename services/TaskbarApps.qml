@@ -151,12 +151,16 @@ Singleton {
     // hl.plugin.hyprflow.<fn>(window); without hyprflow, activating/restoring
     // falls back to a plain focus (so the taskbar always works).
     function hyprflow(fn: string, t: HyprlandToplevel): void {
+        if (!t?.address)
+            return; // (closed meanwhile)
         const sel = `address:0x${t.address}`;
         const fallback = fn === "activate" || fn === "restore" ? `hl.dispatch(hl.dsp.focus({ window = "${sel}" }))` : "";
         Hypr.extras.message(`eval local hf = hl.plugin and hl.plugin.hyprflow; if hf and hf.${fn} then hf.${fn}("${sel}") else ${fallback} end`);
     }
 
     function close(t: HyprlandToplevel): void {
+        if (!t?.address)
+            return;
         Hypr.dispatch(Hypr.usingLua ? `hl.dsp.window.close({ window = "address:0x${t.address}" })` : `closewindow address:0x${t.address}`);
     }
 

@@ -9,6 +9,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.services
+import qs.utils
 import qs.modules.nexus
 
 // Dashboard > Wallpapers (the island's page size, one row): pick a live wallpaper (your Wallpaper Engine library, most recently
@@ -142,7 +143,7 @@ Item {
                         visible: cell.live
                         source: {
                             const p = cell.live ? (cell.modelData.still || cell.modelData.preview || "") : "";
-                            return p ? `file://${p}` : "";
+                            return Paths.fileUrl(p ?? "");
                         }
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true

@@ -6,6 +6,10 @@ ListView {
 
     property bool doneFakeFlick
 
+    WheelGlide {
+        view: root
+    }
+
     ViewTransitionCullFix {
         view: root
     }
