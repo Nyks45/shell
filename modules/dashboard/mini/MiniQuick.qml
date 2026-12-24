@@ -679,11 +679,27 @@ Item {
                             start = Qt.rect(p.x, p.y, item.width, item.height);
                             from = item;
                             kind = k;
-                            if (k === "audio" && !root.screenState.dashboardSticky) {
-                                _stickySet = true;
-                                root.screenState.dashboardSticky = true;
-                            }
+                            if (k === "audio")
+                                keepOpen();
                             t = 1;
+                        }
+
+                        // The pointer may leave: the island stays (and takes the keyboard)
+                        function keepOpen(): void {
+                            if (root.screenState.dashboardSticky)
+                                return;
+                            _stickySet = true;
+                            root.screenState.dashboardSticky = true;
+                        }
+
+                        // A Wi-Fi password being typed
+                        Connections {
+                            function onPasswordWantedChanged(): void {
+                                if (Nmcli.passwordWanted && detail.kind === "network" && detail.t > 0)
+                                    detail.keepOpen();
+                            }
+
+                            target: Nmcli
                         }
 
                         function close(): void {
@@ -704,7 +720,8 @@ Item {
                         Shortcut {
                             sequence: "Escape"
                             enabled: detail.t > 0.5
-                            onActivated: detail.close()
+                            // (the password field first)
+                            onActivated: detail.kind === "network" && Nmcli.passwordWanted ? NetworkConnection.dropPassword() : detail.close()
                         }
 
                         visible: t > 0.001

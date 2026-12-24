@@ -200,84 +200,9 @@ ItemList {
                 }
             }
 
-            sourceComponent: Item {
-                id: asked
-
-                readonly property bool wep: network.modelData.security === "WEP"
-
-                function submit(): void {
-                    if (network.busy)
-                        return;
-                    if (!asked.wep && field.text.length < 8) {
-                        field.isError = true;
-                        field.forceActiveFocus();
-                        return;
-                    }
-                    NetworkConnection.connect(network.modelData, field.text);
-                }
-
-                implicitHeight: form.implicitHeight + Tokens.padding.large + Tokens.padding.small
-
-                RowLayout {
-                    id: form
-
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.topMargin: Tokens.padding.small
-                    anchors.leftMargin: Tokens.padding.extraLarge
-                    anchors.rightMargin: Tokens.padding.extraLarge
-                    spacing: Tokens.spacing.medium
-
-                    StyledTextField {
-                        id: field
-
-                        Layout.fillWidth: true
-                        placeholderText: Tr.tr("Password")
-                        leadingIcon: "key"
-                        echoMode: TextInput.Password
-                        readOnly: network.busy
-                        // TRANSLATORS: WPA is a protocol name, leave it untranslated
-                        supportingText: asked.wep ? "" : Tr.tr("WPA passwords are at least 8 characters")
-                        errorText: Nmcli.passwordWrong ? Tr.tr("That password didn't work") : Tr.tr("Password must be at least 8 characters")
-
-                        // (kept outside: the row can be made anew when the list changes)
-                        onTextEdited: {
-                            Nmcli.passwordWrong = false;
-                            Nmcli.passwordText = text;
-                        }
-                        onAccepted: asked.submit()
-                        Keys.onEscapePressed: NetworkConnection.dropPassword()
-                        Component.onCompleted: {
-                            text = Nmcli.passwordText;
-                            isError = Nmcli.passwordWrong;
-                            Qt.callLater(() => field?.forceActiveFocus());
-                        }
-
-                        Connections {
-                            function onPasswordWrongChanged(): void {
-                                if (!Nmcli.passwordWrong)
-                                    return;
-                                field.isError = true;
-                                field.forceActiveFocus();
-                                Qt.callLater(() => field?.selectAll()); // (it can't be selected while still busy)
-                            }
-
-                            target: Nmcli
-                        }
-                    }
-
-                    TextButton {
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: Tokens.padding.small
-                        isRound: true
-                        horizontalPadding: Tokens.padding.extraLarge
-                        verticalPadding: Tokens.padding.medium
-                        disabled: network.busy
-                        text: Tr.tr("Connect")
-                        onClicked: asked.submit()
-                    }
-                }
+            sourceComponent: WifiPassword {
+                network: network.modelData
+                busy: network.busy
             }
         }
     }

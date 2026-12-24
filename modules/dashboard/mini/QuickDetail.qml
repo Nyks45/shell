@@ -14,6 +14,7 @@ import qs.components.controls
 import qs.services
 import qs.utils
 import qs.modules.nexus
+import qs.modules.nexus.common
 
 // A quick setting's list, in the island's style: a header (its icon, name, state and switch),
 // then its rows as cards. "network": Wi-Fi networks or the Ethernet devices; "bluetooth": the
@@ -51,10 +52,13 @@ Item {
     }
 
     onKindChanged: {
+        NetworkConnection.dropPassword();
         if (btSearch.running)
             stopBtSearch();
     }
     Component.onDestruction: {
+        // (what was typed doesn't stay about)
+        NetworkConnection.dropPassword();
         if (btSearch.running)
             stopBtSearch();
     }
@@ -263,13 +267,32 @@ Item {
                     target: row.modelData.t === "bt" ? row.d : null
                 }
 
-                readonly property bool busy: modelData.t === "bt" && (d.pairing || d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting)
+                readonly property bool joining: modelData.t === "wifi" && (Nmcli.joining === d.ssid || Nmcli.connectingSsid() === d.ssid)
+                // Its password is wanted: the field opens under it
+                readonly property bool asking: modelData.t === "wifi" && Nmcli.passwordWanted === d.ssid
+                readonly property bool busy: joining || modelData.t === "bt" && (d.pairing || d.state === BluetoothDeviceState.Connecting || d.state === BluetoothDeviceState.Disconnecting)
                 // A sound section starts here (Outputs / Inputs)
                 readonly property string section: modelData.t === "out" && index === 0 ? Tr.tr("Outputs") : modelData.t === "in" && (index === 0 || rows.entries[index - 1]?.t !== "in") ? Tr.tr("Inputs") : ""
 
                 width: rows.width
-                implicitHeight: 44 + (section ? sectionLabel.implicitHeight + 4 : 0)
+                implicitHeight: 44 + (section ? sectionLabel.implicitHeight + 4 : 0) + password.height
                 color: "transparent"
+
+                Loader {
+                    id: password
+
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: active ? implicitHeight : 0
+                    active: row.asking
+                    sourceComponent: WifiPassword {
+                        network: row.d
+                        busy: row.joining
+                        compact: true
+                        Component.onCompleted: Qt.callLater(() => rows.positionViewAtIndex(row.index, ListView.Contain))
+                    }
+                }
 
                 StyledText {
                     id: sectionLabel
@@ -285,6 +308,7 @@ Item {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
+                    anchors.bottomMargin: password.height
                     height: 44
                     radius: Tokens.rounding.large
                     color: row.active ? Colours.palette.m3secondaryContainer : Qt.alpha(Colours.palette.m3surfaceContainerHigh, 0.45)
@@ -296,11 +320,10 @@ Item {
                             case "wifi":
                                 if (row.d.active)
                                     Nmcli.disconnectFromNetwork();
+                                else if (row.asking)
+                                    NetworkConnection.dropPassword();
                                 else
-                                    NetworkConnection.handleConnect(row.d, () => {
-                                        // A password is needed: in the settings
-                                        root.settingsRequested("network");
-                                    });
+                                    NetworkConnection.handleConnect(row.d);
                                 break;
                             case "eth":
                                 if (row.d.connected)
