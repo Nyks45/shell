@@ -20,6 +20,11 @@ Singleton {
     // How far the bright parts have faded: 0 .. Laptop.oledStaticStrength, slow going, quick back
     readonly property real targetLevel: resting ? Laptop.oledStaticStrength : 0
     property real level: 0
+    // An open panel (dashboard, launcher, notes, a notification that stays) may be being read: its
+    // content fades later, and less, like the windows beside a video
+    property bool panelsRest: false
+    property real panelLevel: 0
+
     // Where they sit now (logical px)
     readonly property point shift: enabled ? spots[spot] : Qt.point(0, 0)
 
@@ -42,6 +47,26 @@ Singleton {
     property int spot: 0
 
     NumberAnimation {
+        id: panelFade
+        target: root
+        property: "panelLevel"
+        easing.type: Easing.InOutSine
+    }
+
+    onPanelsRestChanged: {
+        panelFade.stop();
+        panelFade.duration = panelsRest ? 6000 : 180;
+        panelFade.to = panelsRest ? Laptop.oledStaticStrength * 0.7 : 0;
+        panelFade.start();
+    }
+
+    Timer {
+        running: root.resting && !root.panelsRest
+        interval: 45000
+        onTriggered: root.panelsRest = true
+    }
+
+    NumberAnimation {
         id: fade
         target: root
         property: "level"
@@ -59,6 +84,8 @@ Singleton {
 
     onRestingChanged: {
         console.info(`oled-care: ${resting ? "rest" : "wake"} (dim ${Laptop.oledStaticStrength}, after ${Laptop.oledStaticDelay} s)`);
+        if (!resting)
+            panelsRest = false;
         if (!resting && enabled) {
             spot = (spot + 1) % spots.length;
             driftAt = Date.now();

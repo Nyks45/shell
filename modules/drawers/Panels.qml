@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.components
+import qs.services
 import qs.modules.bar as Bar
 import qs.modules.dashboard as Dashboard
 import qs.modules.launcher as Launcher
@@ -35,6 +36,8 @@ Item {
     // From this area's middle to the screen's (the bar on the left takes more than the border on
     // the right): the islands centred on the screen stay put while the bar comes and goes
     readonly property real screenCentreOffset: (borderThickness - bar.implicitWidth) / 2
+
+    opacity: 1 - OledCare.panelLevel
 
     // The volume and brightness island, a gap from the right edge; this holds its hover zone
     // there (its own size plus the gap, the full height while it's closed too)
