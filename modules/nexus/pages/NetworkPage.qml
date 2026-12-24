@@ -131,7 +131,7 @@ PageBase {
             text: Tr.tr("VPN")
             font: Tokens.font.body.medium
             horizontalPadding: Tokens.padding.largeIncreased
-            checked: VPN.connected
+            checked: VPN.connected || VPN.connectingNow
             // Connectable as long as there's an installed provider and we're not mid-switch.
             disabled: VPN.connecting || VPN.disconnecting || VPN.providers.length === 0 || VPN.activeCliMissing
             onToggled: VPN.toggle()
@@ -178,6 +178,7 @@ PageBase {
                 required property int index
                 readonly property bool isSelected: modelData.id === VPN.selectedProvider
                 readonly property bool isConnected: isSelected && VPN.connected
+                readonly property bool isOn: isSelected && (VPN.connected || VPN.connectingNow)
 
                 anchors.left: providerList.list.contentItem.left
                 anchors.right: providerList.list.contentItem.right
@@ -359,11 +360,11 @@ PageBase {
                     }
 
                     TextButton {
-                        text: provider.isConnected ? Tr.trCtx("Disconnect", "button") : Tr.trCtx("Connect", "button")
+                        text: provider.isOn ? Tr.trCtx("Disconnect", "button") : Tr.trCtx("Connect", "button")
                         type: TextButton.Tonal
                         disabled: VPN.connecting || VPN.disconnecting
                         onClicked: {
-                            if (provider.isConnected)
+                            if (provider.isOn)
                                 VPN.disconnect();
                             else
                                 VPN.connectProvider(provider.modelData.id);

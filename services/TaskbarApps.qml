@@ -206,11 +206,9 @@ Singleton {
         path: `${Paths.state}/taskbar-pins.json`
         printErrors: false
         onLoaded: {
-            try {
-                const list = JSON.parse(text());
-                if (Array.isArray(list))
-                    root.pinned = list.filter(p => typeof p === "string");
-            } catch (e) {}
+            const list = SavedFile.parse(this, null);
+            if (Array.isArray(list))
+                root.pinned = list.filter(p => typeof p === "string");
         }
     }
 }

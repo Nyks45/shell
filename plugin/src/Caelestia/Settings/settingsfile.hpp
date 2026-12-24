@@ -37,6 +37,7 @@ private:
     QTimer* m_saveDebounce;
     QTimer* m_loadDebounce; // Null when not watching
     int m_loadRetries;
+    bool m_unreadable = false; // What is on the disk could not be loaded: kept aside before writing over it
     std::optional<QJsonValue> m_lastData;
     std::optional<QJsonValue> m_pendingWrite;
 
@@ -48,6 +49,7 @@ private:
     void onLoadDebounced();
     void save();
     void writeNow();
+    void keepUnreadable();
 };
 
 } // namespace caelestia::shell::settings

@@ -14,7 +14,7 @@ Singleton {
 
     property string city
     property string loc
-    property var cc
+    property var cc: null
     property list<var> forecast
     property list<var> hourlyForecast
 
@@ -222,8 +222,10 @@ Singleton {
                 loc = result.latitude + "," + result.longitude;
                 city = fixCityName(result.name);
             } else {
+                // (asking again would get the same answer, over and over)
                 loc = "";
-                reload();
+                cc = null;
+                city = Tr.trCtx("Unknown city", "weather location unavailable");
             }
         });
     }

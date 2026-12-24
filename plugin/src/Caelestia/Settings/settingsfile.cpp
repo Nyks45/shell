@@ -1,5 +1,6 @@
 #include "settingsfile.hpp"
 
+#include <qdatetime.h>
 #include <qdir.h>
 #include <qfile.h>
 #include <qfileinfo.h>
@@ -121,6 +122,7 @@ SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
     QFile file(m_path);
 
     if (!file.exists()) {
+        m_unreadable = false;
         if (m_lastData) {
             m_lastData = std::nullopt;
             emit changed();
@@ -130,6 +132,7 @@ SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
     }
 
     if (!file.open(QIODevice::ReadOnly)) {
+        m_unreadable = true;
         qCWarning(lcSettingsFile, "Failed to open %s for reading: %s", qUtf8Printable(m_path),
             qUtf8Printable(file.errorString()));
         emit readFailed(mark(u"Failed to open: %1"_s, { file.errorString() }));
@@ -143,6 +146,7 @@ SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
     const auto doc = QJsonDocument::fromJson(data, &error);
 
     if (error.error != QJsonParseError::NoError) {
+        m_unreadable = !data.trimmed().isEmpty();
         if (reportErrors) {
             qCWarning(lcSettingsFile, "Failed to parse %s as JSON: %s", qUtf8Printable(m_path),
                 qUtf8Printable(error.errorString()));
@@ -154,6 +158,7 @@ SettingsFile::LoadResult SettingsFile::load(bool reportErrors) {
         return LoadResult::ParseError;
     }
 
+    m_unreadable = false;
     const auto json = doc.isObject() ? QJsonValue(doc.object()) : QJsonValue(doc.array());
 
     if (json == m_lastData)
@@ -188,6 +193,17 @@ void SettingsFile::save() {
     writeNow();
 }
 
+void SettingsFile::keepUnreadable() {
+    if (!m_unreadable)
+        return;
+    m_unreadable = false;
+
+    const auto kept = m_path + u".broken-"_s + QDateTime::currentDateTime().toString(u"yyyyMMdd-HHmmss"_s);
+    // (a file we may not read can still be moved)
+    if (QFile::copy(m_path, kept) || QFile::rename(m_path, kept))
+        qCWarning(lcSettingsFile) << m_path << "could not be read: kept as" << kept;
+}
+
 void SettingsFile::writeNow() {
     if (!m_pendingWrite)
         return;
@@ -203,6 +219,8 @@ void SettingsFile::writeNow() {
         emit writeFailed(mark(u"Failed to create parent directory"_s));
         return;
     }
+
+    keepUnreadable();
 
     // Write atomically
     QSaveFile file(m_path);

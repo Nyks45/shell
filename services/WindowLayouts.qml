@@ -299,11 +299,7 @@ Singleton {
 
         path: `${Paths.state}/window-layouts.json`
         printErrors: false
-        onLoaded: {
-            try {
-                root.list = JSON.parse(text());
-            } catch (e) {}
-        }
+        onLoaded: root.list = SavedFile.parse(this, [])
     }
 
     // qs -c caelestia ipc call layouts restore NAME

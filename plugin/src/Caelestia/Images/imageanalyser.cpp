@@ -361,9 +361,9 @@ void ImageAnalyser::update() {
             m_futureWatcher->cancel();
         }
         m_jobKey = key;
-        m_futureWatcher->setFuture(QtConcurrent::run([=, this](QPromise<AnalyseResult>& promise) {
-            const QImage image(m_source);
-            analyse(promise, image, m_rescaleSize);
+        m_futureWatcher->setFuture(QtConcurrent::run([source = m_source, size = m_rescaleSize](QPromise<AnalyseResult>& promise) {
+            const QImage image(source);
+            analyse(promise, image, size);
         }));
     }
 }

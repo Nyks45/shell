@@ -281,6 +281,12 @@ void FileSystemModel::updateWatcher() {
 }
 
 void FileSystemModel::updateEntries() {
+    for (auto& future : m_futures) {
+        future.cancel();
+    }
+    m_futures.clear();
+    m_scans.clear();
+
     if (m_path.isEmpty()) {
         if (!m_entries.isEmpty()) {
             beginResetModel();
@@ -292,11 +298,6 @@ void FileSystemModel::updateEntries() {
 
         return;
     }
-
-    for (auto& future : m_futures) {
-        future.cancel();
-    }
-    m_futures.clear();
 
     updateEntriesForDir(m_path);
 }
@@ -327,15 +328,23 @@ void FileSystemModel::updateEntriesForDir(const QString& dir) {
     if (m_futures.contains(dir))
         m_futures[dir].cancel();
     m_futures.insert(dir, future);
+    const auto scan = ++m_lastScan;
+    m_scans.insert(dir, scan);
 
     future
         .then(this,
-            [dir, this](const PathDiff& result) {
+            [dir, scan, this](const PathDiff& result) {
+                if (m_scans.value(dir) != scan)
+                    return;
+                m_scans.remove(dir);
                 m_futures.remove(dir);
                 if (!result.removed.isEmpty() || !result.added.isEmpty())
                     applyChanges(result.removed, result.added);
             })
-        .onCanceled(this, [dir, this] {
+        .onCanceled(this, [dir, scan, this] {
+            if (m_scans.value(dir) != scan)
+                return;
+            m_scans.remove(dir);
             m_futures.remove(dir);
         });
 }

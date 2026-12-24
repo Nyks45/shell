@@ -270,11 +270,9 @@ Singleton {
         path: `${Paths.state}/day-use.json`
         printErrors: false
         onLoaded: {
-            try {
-                const d = JSON.parse(text());
-                if (d && typeof d === "object" && !root.loaded)
-                    root.days = d;
-            } catch (e) {}
+            const d = SavedFile.parse(this, null);
+            if (d && typeof d === "object" && !root.loaded)
+                root.days = d;
             root.loaded = true;
             root.changed();
         }

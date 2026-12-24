@@ -46,7 +46,7 @@ Singleton {
 
         if (slept && gap >= restMs)
             rested(now);
-        else if (lit && on && gap > 0 && !slept) {
+        else if (lit && gap > 0 && !slept) { // (lit since the last look, also when it has just gone off)
             const h = gap / 3600000;
             const m = Brightness.monitors.find(b => /^(eDP|LVDS|DSI)/i.test(b.modelData?.name ?? ""));
             hours += h;

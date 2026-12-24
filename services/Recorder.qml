@@ -10,7 +10,6 @@ Singleton {
 
     readonly property alias running: props.running
     readonly property alias paused: props.paused
-    readonly property alias elapsed: props.elapsed
     property int refCount: 0
     property bool needsStart
     property list<string> startArgs
@@ -38,7 +37,6 @@ Singleton {
 
         property bool running: false
         property bool paused: false
-        property real elapsed: 0 // Might get too large for int
 
         reloadableId: "recorder"
     }
@@ -62,13 +60,11 @@ Singleton {
                 commandProc.exec(["caelestia", "record", ...root.startArgs]);
                 props.running = true;
                 props.paused = false;
-                props.elapsed = 0;
             } else if (running !== props.running && !commandProc.running) {
                 // The recording was started/stopped outside the shell (e.g. via
                 // keybind), or our command finished without reaching the optimistic state
                 props.running = running;
                 props.paused = false;
-                props.elapsed = 0;
             }
 
             root.needsStart = false;
@@ -86,20 +82,13 @@ Singleton {
         onExited: checkProc.running = true
     }
 
-    // Only poll while something is showing the state, i.e. the utilities drawer is open
+    // Only poll while something is showing the state, i.e. the quick panel is open
     Timer {
-        interval: 1000
+        interval: 2000
         running: root.refCount > 0
         repeat: true
         triggeredOnStart: true
 
         onTriggered: checkProc.running = true
-    }
-
-    Timer {
-        interval: 1000
-        repeat: true
-        running: props.running && !props.paused
-        onTriggered: props.elapsed++
     }
 }

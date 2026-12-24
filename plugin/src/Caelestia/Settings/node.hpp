@@ -64,6 +64,7 @@ protected:
 
     [[nodiscard]] bool removeQuarantined(const QString& key);
     [[nodiscard]] ChangeBatcher* batcher() const;
+    [[nodiscard]] WriteOrigin writeOrigin() const;
 
     [[nodiscard]] virtual QString keyOf(const Node* child) const;
 

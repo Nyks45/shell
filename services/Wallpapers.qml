@@ -100,25 +100,47 @@ Searcher {
         target: "wallpaper"
     }
 
+    // The file is emptied for a moment while the CLI writes a new choice: only what is still missing after
+    // another look is replaced by the built-in wallpaper
+    Timer {
+        id: lookAgain
+
+        property bool looked
+
+        interval: 300
+        onTriggered: currentFile.reload()
+    }
+
+    function noWallpaper(): void {
+        if (!lookAgain.looked) {
+            lookAgain.looked = true;
+            lookAgain.start();
+            return;
+        }
+        root.actualCurrent = root.fallback;
+        root.previewColourLock = false;
+        Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
+    }
+
     FileView {
+        id: currentFile
+
         path: root.currentNamePath
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
         onLoaded: {
-            let wall = text().trim();
+            const wall = text().trim();
             if (!wall) {
-                wall = root.fallback;
-                Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
+                root.noWallpaper();
+                return;
             }
+            lookAgain.looked = false;
+            lookAgain.stop();
             root.actualCurrent = wall;
             root.previewColourLock = false;
         }
-        onLoadFailed: {
-            root.actualCurrent = root.fallback;
-            root.previewColourLock = false;
-            Quickshell.execDetached(["caelestia", "wallpaper", "-f", root.fallback, ...root.smartArg]);
-        }
+        onLoadFailed: root.noWallpaper()
     }
 
     FileSystemModel {

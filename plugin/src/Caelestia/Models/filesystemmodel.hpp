@@ -147,6 +147,8 @@ private:
     QFileSystemWatcher m_watcher;
     QList<FileSystemEntry*> m_entries;
     QHash<QString, QFuture<PathDiff>> m_futures;
+    QHash<QString, quint64> m_scans; // The scan each folder waits for; an older one's result is dropped
+    quint64 m_lastScan = 0;
 
     QString m_path;
     bool m_recursive;

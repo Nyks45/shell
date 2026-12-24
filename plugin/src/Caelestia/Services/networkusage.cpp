@@ -67,8 +67,10 @@ void NetworkUsage::tick() {
             continue;
         }
         const QByteArray iface = line.left(splitIdx).trimmed();
-        if (iface == QByteArrayView("lo")) {
-            continue; // Skip loopback interface
+        // Only real devices: a tunnel's or bridge's traffic also passes one of them
+        if (iface == QByteArrayView("lo") ||
+            !QFile::exists(u"/sys/class/net/%1/device"_s.arg(QString::fromLatin1(iface)))) {
+            continue;
         }
 
         // Parse every counter through tx bytes to validate the row

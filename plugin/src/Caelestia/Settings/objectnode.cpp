@@ -178,7 +178,9 @@ QSet<QString> ObjectNode::loadFromJson(const QJsonObject& json, QList<Diagnostic
 }
 
 void ObjectNode::resetUnvisited(const QSet<QString>& visited) {
-    const WriteScope scope(this, WriteOrigin::FileReset);
+    // (a reset asked for in the UI stays one, or it would not be saved)
+    const auto asked = writeOrigin() == WriteOrigin::QmlReset;
+    const WriteScope scope(this, asked ? WriteOrigin::QmlReset : WriteOrigin::FileReset);
 
     for (const auto& desc : schema().descriptors()) {
         if (visited.contains(desc.key))

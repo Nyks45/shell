@@ -3,6 +3,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
+import Caelestia.I18n
 import qs.utils
 
 // How apps look, for the settings app's Fonts / App appearance /
@@ -17,6 +19,8 @@ Singleton {
     // The settings app's choices for Qt apps and the icon theme (app-look.json)
     property var prefs: ({})
     property var cli: ({})
+    // It holds the CLI's own settings too: never written over while it can't be read
+    property bool cliBroken
     property list<var> iconThemes: []
     property list<string> qtStyles: ["Fusion"]
 
@@ -110,6 +114,11 @@ Singleton {
     }
 
     function saveCli(next: var): void {
+        if (cliBroken) {
+            console.warn(`${cliPath} can't be read: nothing saved in it`);
+            Toaster.toast(Tr.tr("Not saved"), Tr.tr("There is a mistake in %1, so it is left alone").arg(Paths.shortenHome(cliPath)), "error");
+            return;
+        }
         cli = next;
         cliFile.setText(JSON.stringify(next, null, 4) + "\n");
     }
@@ -238,11 +247,7 @@ for k, v in seen.items():
         path: root.prefsPath
         printErrors: false
         onLoaded: {
-            try {
-                root.prefs = JSON.parse(text());
-            } catch (e) {
-                root.prefs = {};
-            }
+            root.prefs = SavedFile.parse(this, {});
         }
     }
 
@@ -255,9 +260,11 @@ for k, v in seen.items():
         onFileChanged: reload()
         onLoaded: {
             try {
-                root.cli = JSON.parse(text());
+                root.cli = text().trim() ? JSON.parse(text()) : {};
+                root.cliBroken = false;
             } catch (e) {
                 root.cli = {};
+                root.cliBroken = true;
             }
         }
     }

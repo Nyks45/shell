@@ -36,7 +36,7 @@ Item {
     GlassShape {
         id: body
         anchors.fill: parent
-        shape: root.hasData && root.followWeather ? root.look.shape : (MaterialShape[root.shapeName] ?? MaterialShape.Cookie9Sided)
+        shape: root.hasData && root.followWeather && root.look ? root.look.shape : (MaterialShape[root.shapeName] ?? MaterialShape.Cookie9Sided)
         fill: root.palette.fill
         animationDuration: Theme.anim.slow
         animationEasing.type: Easing.OutBack

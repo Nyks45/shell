@@ -252,6 +252,10 @@ bool Node::removeQuarantined(const QString& key) {
     return removed;
 }
 
+WriteOrigin Node::writeOrigin() const {
+    return m_rootNode->m_writeOrigin;
+}
+
 ChangeBatcher* Node::batcher() const {
     return m_rootNode->m_batcher;
 }

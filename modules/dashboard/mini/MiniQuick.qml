@@ -62,6 +62,14 @@ Item {
         return entry ? entry.enabled : true;
     }
 
+    // (a recording can also be started and stopped by key)
+    readonly property bool showsRecorder: visible && enabledRoundIds.includes("recorder")
+    onShowsRecorderChanged: Recorder.refCount += showsRecorder ? 1 : -1
+    Component.onDestruction: {
+        if (showsRecorder)
+            Recorder.refCount--;
+    }
+
     readonly property bool expandedAudio: detail.kind === "audio" && detail.t > 0.01
 
     function consumeQuickDetail(): void {
@@ -320,7 +328,7 @@ Item {
                                         case "gameMode":
                                             return RuntimeState.gameMode;
                                         case "vpn":
-                                            return VPN.connected;
+                                            return VPN.connected || VPN.connectingNow;
                                         case "wallpaperPlaying":
                                             return PersistentState.wallpaperPlaying;
                                         case "keepAwake":

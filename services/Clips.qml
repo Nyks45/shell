@@ -19,8 +19,59 @@ Singleton {
         const pinned = pins.map(p => Object.assign({}, p, {
                 pinned: true
             }));
+        const known = new Map(pins.map(p => [p.kind + p.key, p]));
+        return [...pinned, ...history.filter(e => {
+                if (!known.has(e.kind + e.key))
+                    return true;
+                // The same line doesn't make a picture or a long text the same thing: their content decides
+                return cut(e) && sums[e.id] !== undefined && !pins.some(p => sums[`pin${p.id}`] === sums[e.id]);
+            })];
+    }
+    // Checksums of what looks like something pinned: history id, or pin + its id
+    property var sums: ({})
+    readonly property var alike: {
         const known = new Set(pins.map(p => p.kind + p.key));
-        return [...pinned, ...history.filter(e => !known.has(e.kind + e.key))];
+        return history.filter(e => cut(e) && known.has(e.kind + e.key));
+    }
+
+    onAlikeChanged: compare()
+
+    // cliphist lists a picture by its size and format, and only the start of a long text
+    function cut(entry: var): bool {
+        return entry.kind === "image" || /(…|\.\.\.)\s*$/.test(entry.key);
+    }
+
+    function compare(): void {
+        const ids = alike.map(e => String(e.id)).filter(id => sums[id] === undefined);
+        if (summer.running || !ids.length)
+            return;
+        const keys = new Set(alike.map(e => e.kind + e.key));
+        summer.command = ["sh", "-c", `cd "$PIN_DIR" || exit; for p in $PINS; do echo "pin$p $(sha1sum < "$p")"; done; for i; do echo "$i $(cliphist decode "$i" | sha1sum)"; done`, "sh", ...ids];
+        summer.environment = {
+            PIN_DIR: pinDir,
+            PINS: pins.filter(p => keys.has(p.kind + p.key)).map(p => p.id).join(" ")
+        };
+        summer.running = true;
+    }
+
+    Process {
+        id: summer
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const next = Object.assign({}, root.sums);
+                for (const line of text.split("\n")) {
+                    const [id, sum] = line.split(/\s+/);
+                    if (sum)
+                        next[id] = sum;
+                }
+                root.sums = next;
+            }
+        }
+        onExited: code => {
+            if (code === 0)
+                Qt.callLater(root.compare);
+        }
     }
     property bool loaded
     property bool available: true
@@ -189,6 +240,7 @@ Singleton {
             root.wanted = [];
             root.pictures = {};
             root.history = [];
+            root.sums = {};
             root.loaded = false;
             job.createObject(root, {
                 environment: {
@@ -217,11 +269,7 @@ Singleton {
 
         path: `${Paths.state}/clipboard-pins.json`
         printErrors: false
-        onLoaded: {
-            try {
-                root.pins = JSON.parse(text()) ?? [];
-            } catch (e) {}
-        }
+        onLoaded: root.pins = SavedFile.parse(this, [])
     }
 
     Component {

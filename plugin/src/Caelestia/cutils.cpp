@@ -34,18 +34,26 @@ void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QJSValue& onSa
 
 void CUtils::saveItem(
     QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved, const QJSValue& onFailed) {
+    const auto fail = [&onFailed, &path] {
+        if (onFailed.isCallable())
+            onFailed.call({ path.toLocalFile() });
+    };
+
     if (!target) {
         qCWarning(lcCUtils) << "saveItem: a target is required";
+        fail();
         return;
     }
 
     if (!path.isLocalFile()) {
         qCWarning(lcCUtils) << "saveItem:" << path << "is not a local file";
+        fail();
         return;
     }
 
     if (!target->window()) {
         qCWarning(lcCUtils) << "saveItem: unable to save target" << target << "without a window";
+        fail();
         return;
     }
 
@@ -59,6 +67,7 @@ void CUtils::saveItem(
     const auto grabResult = target->grabToImage();
     if (!grabResult) {
         qCWarning(lcCUtils) << "saveItem: failed to grab" << target;
+        fail();
         return;
     }
 

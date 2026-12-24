@@ -306,7 +306,7 @@ Singleton {
     FileView {
         id: tempFile
 
-        path: root.roomWhite && Laptop.alsPath && !Hypr.monitors?.values?.every?.(m => m.lastIpcObject?.dpmsStatus === false) ? `${Laptop.alsPath}/in_colortemp_raw` : ""
+        path: root.roomWhite && Laptop.alsPath && !ShellState.dpmsOff ? `${Laptop.alsPath}/in_colortemp_raw` : ""
         printErrors: false
         onLoaded: {
             const k = Number(text().trim()) / 1000;

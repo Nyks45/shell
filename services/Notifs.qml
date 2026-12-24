@@ -262,6 +262,27 @@ Singleton {
         }
     }
 
+    // Pictures of messages that are gone (left over from a crash or an older version)
+    Process {
+        id: strayPictures
+
+        command: ["find", Paths.notifimagecache, "-maxdepth", "1", "-type", "f", "-name", "*.png", "-mmin", "+2"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const used = new Set(root.list.map(n => n.image));
+                for (const f of text.split("\n"))
+                    if (f && !used.has(f))
+                        CUtils.deleteFile(Qt.resolvedUrl(f));
+            }
+        }
+    }
+
+    Timer {
+        interval: 20000
+        running: root.loaded
+        onTriggered: strayPictures.running = true
+    }
+
     FileView {
         id: storage
 
@@ -269,7 +290,7 @@ Singleton {
         path: `${Paths.state}/notifs.json`
         onLoaded: {
             try {
-                const data = JSON.parse(text());
+                const data = SavedFile.parse(this, []);
                 if (Array.isArray(data)) {
                     const loadedList = [];
                     for (const notif of data) {

@@ -269,7 +269,9 @@ void ListNode::resetToDefaults() {
     if (fallbackNode() && m_globalOnly)
         return;
 
-    const WriteScope scope(this, WriteOrigin::FileReset);
+    // (a reset asked for in the UI stays one, or it would not be saved)
+    const auto asked = writeOrigin() == WriteOrigin::QmlReset;
+    const WriteScope scope(this, asked ? WriteOrigin::QmlReset : WriteOrigin::FileReset);
     setValue(valuesKey(), fallbackNode() ? fallbackNode()->value(valuesKey()) : QVariant::fromValue(defaultValue()));
 }
 

@@ -129,9 +129,10 @@ QtObject {
 
                     const cache = `${Paths.notifimagecache}/${hash}.png`;
                     CUtils.saveItem(this, Qt.resolvedUrl(cache), () => {
+                        notif.dropPicture(cache); // (an earlier one, when the app sent a new picture)
                         notif.image = cache;
                         notif.dummyImageLoader.active = false;
-                    });
+                    }, () => notif.dummyImageLoader.active = false);
                 }
 
                 anchors.fill: parent
@@ -172,16 +173,20 @@ QtObject {
         }
 
         function onImageChanged(): void {
-            notif.image = notif.notification.image;
+            // (what an update leaves out stays: the kept copy of the picture too)
+            if (notif.notification.image || !notif.image.startsWith(Paths.notifimagecache))
+                notif.image = notif.notification.image;
             notif.maybeTriggerDummyImageLoader();
         }
 
         function onExpireTimeoutChanged(): void {
             notif.expireTimeout = notif.notification.expireTimeout;
+            Qt.callLater(notif.restartTimer);
         }
 
         function onUrgencyChanged(): void {
             notif.urgency = notif.notification.urgency;
+            Qt.callLater(notif.restartTimer);
         }
 
         function onResidentChanged(): void {
@@ -230,6 +235,24 @@ QtObject {
             dummyImageLoader.active = true;
     }
 
+    // Its time counts anew when the app changed how long it stays (not while a pointer holds it)
+    function restartTimer(): void {
+        if (closed || !popup || !timer.running)
+            return;
+        timer.interval = shownMs();
+        timer.restart();
+    }
+
+    property string keptPicture
+
+    // Faces and covers from messages don't stay on the disk after them
+    function dropPicture(next: string): void {
+        const old = keptPicture || (image.startsWith(Paths.notifimagecache) ? image : "");
+        keptPicture = next;
+        if (old && old !== next && !Notifs.list.some(n => n !== this && n.image === old))
+            CUtils.deleteFile(Qt.resolvedUrl(old));
+    }
+
     function lock(item: Item): void {
         locks.add(item);
     }
@@ -244,6 +267,7 @@ QtObject {
         closed = true;
         if (locks.size === 0 && Notifs.list.includes(this)) {
             Notifs.list = Notifs.list.filter(n => n !== this);
+            dropPicture("");
             notification?.dismiss();
             destroy();
         }

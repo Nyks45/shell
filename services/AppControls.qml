@@ -90,13 +90,11 @@ Singleton {
         path: `${Paths.state}/app-dims.json`
         printErrors: false
         onLoaded: {
-            try {
-                const d = JSON.parse(text());
-                if (d && typeof d === "object") {
-                    root.dims = d;
-                    root.sendAll();
-                }
-            } catch (e) {}
+            const d = SavedFile.parse(this, null);
+            if (d && typeof d === "object") {
+                root.dims = d;
+                root.sendAll();
+            }
         }
     }
 }

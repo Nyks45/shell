@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Singleton {
@@ -27,6 +28,8 @@ Singleton {
     property int providerGeneration: 0
     property bool disconnectPending: false
     readonly property bool connecting: connectProc.running || connectPending
+    // The service itself says it is still at it (a captive portal can keep it there)
+    readonly property bool connectingNow: status.state === "connecting"
     readonly property bool disconnecting: disconnectProc.running || disconnectPending
 
     // Internal id of the currently selected provider (persisted). Only one
@@ -73,6 +76,11 @@ Singleton {
 
     // For auto connect on init from config
     property bool autoConnectPending
+    // Coming back at login: the network or the service may not be there yet
+    property int autoTries: 0
+    readonly property list<int> autoWaits: [5000, 10000, 20000, 40000, 80000]
+    // Looks at a VPN that is still connecting get slower
+    property int connectingLooks: 0
 
     // The selected provider entry, or null when nothing valid is selected.
     readonly property var selected: root.providers.find(p => p.id === root.selectedProvider) ?? null
@@ -296,14 +304,32 @@ Singleton {
     }
 
     function disconnect(): void {
-        if (connected && !connecting) {
+        if (disconnecting || (!connected && !connectingNow))
+            return;
+        const switching = pendingSwitchProvider.length > 0;
+        endAutoConnect();
+        if (!switching)
+            GlobalConfig.utilities.vpn.enabled = false;
+        onDemandConnectTimer.stop();
+        onDemandRetries = 0;
+        // (one waiting for a password is left to finish: the command to undo it would ask for one too)
+        if (!connectProc.running) {
+            connectPending = false;
             disconnectPending = true;
             disconnectProc.exec(active.disconnectCmd);
         }
     }
 
     function toggle(): void {
-        connected ? disconnect() : connect();
+        endAutoConnect();
+        connected || connectingNow ? disconnect() : connect();
+    }
+
+    // Started by hand, or given up
+    function endAutoConnect(): void {
+        autoConnectPending = false;
+        autoTries = 0;
+        autoConnectTimer.stop();
     }
 
     // Start or stop an on-demand provider's service (polkit lets the seat user do it without a
@@ -329,6 +355,13 @@ Singleton {
             server: ""
         };
         connectedChanged(); // Force bindings to reeval (mainly for switches)
+        if (autoTries > 0 && autoTries <= autoWaits.length && nextState !== "missing-cli") {
+            console.info(lc, `Not connected yet, trying again in ${autoWaits[autoTries - 1] / 1000} s: ${reason}`);
+            autoConnectTimer.interval = autoWaits[autoTries - 1];
+            autoConnectTimer.restart();
+            return;
+        }
+        autoTries = 0;
         if (GlobalConfig.utilities.toasts.vpnChanged)
             Toaster.toast(Tr.tr("VPN connection failed"), reason, "vpn_key_alert");
     }
@@ -338,6 +371,13 @@ Singleton {
         connectedChanged(); // Force bindings to reeval (mainly for switches)
         if (GlobalConfig.utilities.toasts.vpnChanged)
             Toaster.toast(Tr.tr("VPN disconnection failed"), reason, "vpn_key_alert");
+    }
+
+    // Something changed: at the quick pace again
+    function lookSoon(): void {
+        connectingLooks = 0;
+        statusCheckTimer.interval = 600;
+        statusCheckTimer.restart();
     }
 
     function checkStatus(): void {
@@ -611,8 +651,10 @@ Singleton {
 
         status = newStatus;
         root.connected = newStatus.connected;
-        if (newStatus.state === "connected")
+        if (newStatus.state === "connected") {
             root.registerAttempted = false;
+            root.endAutoConnect();
+        }
 
         // A fresh status is authoritative; drop any in-flight connect/disconnect wait.
         root.connectPending = false;
@@ -627,14 +669,24 @@ Singleton {
             emitStatusToast(newStatus, oldState);
         }
 
-        if (newStatus.state === "connecting")
-            statusCheckTimer.restart();
+        if (newStatus.state === "connecting") {
+            // 0.6 s at first, then slower and slower; not at all while the screen is off
+            statusCheckTimer.interval = [600, 600, 1000, 1000, 2000, 5000][root.connectingLooks] ?? 15000;
+            root.connectingLooks++;
+            if (!ShellState.dpmsOff)
+                statusCheckTimer.restart();
+        } else {
+            root.connectingLooks = 0;
+            statusCheckTimer.interval = 600;
+        }
 
         // Auto connect if config was enabled on init
         if (root.autoConnectPending) {
             root.autoConnectPending = false;
-            if (!newStatus.connected)
+            if (!newStatus.connected) {
+                root.autoTries++;
                 root.connect();
+            }
         }
     }
 
@@ -695,9 +747,9 @@ Singleton {
             pingMs = -1;
         }
 
-        // Update config flag, but not on provider switch
-        if (pendingSwitchProvider.length === 0 && GlobalConfig.utilities.vpn.enabled !== connected)
-            GlobalConfig.utilities.vpn.enabled = connected;
+        // On again at the next login. Only turning it off (disconnect()) ends that, not a lost network
+        if (connected && !GlobalConfig.utilities.vpn.enabled)
+            GlobalConfig.utilities.vpn.enabled = true;
 
         if (!connected && pendingSwitchProvider.length > 0) {
             const id = pendingSwitchProvider;
@@ -745,7 +797,7 @@ Singleton {
             root.pendingConnectAfterSelect = false;
             Qt.callLater(() => root.connect());
         } else {
-            statusCheckTimer.start();
+            root.lookSoon();
         }
     }
 
@@ -777,7 +829,7 @@ Singleton {
         root.refreshSplit();
         if (root.selectedProvider.length > 0) {
             root.autoConnectPending = GlobalConfig.utilities.vpn.enabled;
-            statusCheckTimer.start();
+            root.lookSoon();
         }
     }
 
@@ -903,7 +955,7 @@ Singleton {
                     root.serviceStates = d.services ?? ({});
                     root.availabilityChecked = true;
                     if (root.selectedProvider.length > 0 && !statusProc.running)
-                        statusCheckTimer.restart();
+                        root.lookSoon();
                 } catch (e) {}
             }
         }
@@ -914,7 +966,9 @@ Singleton {
         enabled: root.selectedProvider.length > 0
 
         function onNetworkChanged(): void {
-            statusCheckTimer.restart();
+            if (autoConnectTimer.running) // (what it waited for)
+                autoConnectTimer.interval = 1500;
+            root.lookSoon();
         }
     }
 
@@ -1088,7 +1142,7 @@ Singleton {
                     return;
                 }
 
-                statusCheckTimer.restart();
+                root.lookSoon();
             });
         }
         stdout: SplitParser {
@@ -1130,7 +1184,7 @@ Singleton {
             root.disconnectExited = true;
             if (root.active.onDemand)
                 root.onDemandService("stop");
-            statusCheckTimer.start();
+            root.lookSoon();
         }
         stderr: StdioCollector {
             onStreamFinished: {
@@ -1158,7 +1212,7 @@ Singleton {
                     root.connectPending = true;
                     connectProc.exec(root.active.connectCmd);
                 } else {
-                    statusCheckTimer.restart();
+                    root.lookSoon();
                 }
             } else {
                 const wantConnect = root.connectAfterRegister;
@@ -1260,6 +1314,25 @@ Singleton {
                 root.splitLoaded = true;
             }
         }
+    }
+
+    Timer {
+        id: autoConnectTimer
+
+        onTriggered: {
+            root.autoConnectPending = true;
+            root.checkStatus();
+        }
+    }
+
+    Connections {
+        function onDpmsOffChanged(): void {
+            if (!ShellState.dpmsOff && root.connectingNow) {
+                root.lookSoon();
+            }
+        }
+
+        target: ShellState
     }
 
     Timer {

@@ -208,6 +208,22 @@ Singleton {
 
     Component.onCompleted: refresh()
 
+    // A screen plugged in later (its EDID can be a moment behind)
+    Connections {
+        function onScreensChanged(): void {
+            lookLater.restart();
+        }
+
+        target: Quickshell
+    }
+
+    Timer {
+        id: lookLater
+
+        interval: 1500
+        onTriggered: root.refresh()
+    }
+
     Process {
         id: edidProc
 

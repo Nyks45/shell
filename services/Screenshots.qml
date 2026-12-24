@@ -290,11 +290,7 @@ Singleton {
         printErrors: false
         blockAllReads: true
         onLoaded: {
-            try {
-                root.prefs = JSON.parse(text());
-            } catch (e) {
-                root.prefs = {};
-            }
+            root.prefs = SavedFile.parse(this, {});
         }
     }
 }

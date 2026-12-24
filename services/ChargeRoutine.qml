@@ -167,13 +167,11 @@ Singleton {
         path: `${Paths.state}/charge-routine.json`
         printErrors: false
         onLoaded: {
-            try {
-                const d = JSON.parse(text());
-                root.unplugs = (d.unplugs ?? []).filter(x => typeof x === "number");
-                root.limitBefore = d.limitBefore ?? 0;
-                root.target = d.target ?? 0;
-                root.served = d.served ?? 0;
-            } catch (e) {}
+            const d = SavedFile.parse(this, {});
+            root.unplugs = (d.unplugs ?? []).filter(x => typeof x === "number");
+            root.limitBefore = d.limitBefore ?? 0;
+            root.target = d.target ?? 0;
+            root.served = d.served ?? 0;
             root.loaded = true;
         }
         onLoadFailed: root.loaded = true
