@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import Caelestia.Components
 import Caelestia.I18n
 import qs.services
 
@@ -22,11 +23,6 @@ Item {
     FrameAnimation {
         running: root.visible && !ShellState.dpmsOff
         onTriggered: root.spinPhase += frameTime * (0.5 + 9 * root.boost + 4 * root.pulse) * 1.6
-    }
-
-    function rand(seed: real): real {
-        const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-        return x - Math.floor(x);
     }
 
     Shape {
@@ -78,30 +74,11 @@ Item {
         }
     }
 
-    Repeater {
-        model: LockTheme.lock.ringDots
+    Dots {}
 
-        Rectangle {
-            id: dot
-
-            required property int index
-
-            readonly property real ring: 1.5 + root.rand(index + 1) * 1.9
-            readonly property real angle: root.rand(index + 50) * Math.PI * 2 + root.spinPhase / Math.pow(ring, 1.5)
-            readonly property real unit: (((angle + Math.PI / 2) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2) * 10
-            readonly property int low: Math.floor(unit) % 10
-            readonly property real mix: unit - Math.floor(unit)
-            readonly property real level: root.levels.length === 10 ? (root.levels[low] ?? 0) * (1 - mix) + (root.levels[(low + 1) % 10] ?? 0) * mix : 0
-
-            width: 3 + 2.5 * root.pulse + 4 * level
-            height: width
-            radius: width / 2
-            x: root.width / 2 + Math.cos(angle) * ring * root.radius * (1 + LockTheme.lock.pulseGain * root.pulse + 0.25 * level) - width / 2
-            y: root.height / 2 + Math.sin(angle) * ring * root.radius * (1 + LockTheme.lock.pulseGain * root.pulse + 0.25 * level) * LockTheme.lock.ringTilt - width / 2
-            z: Math.sin(angle) > 0 ? 2 : 0
-            color: index % 3 === 0 ? LockTheme.colors.tertiary : LockTheme.colors.primary
-            opacity: 0.75 + 0.25 * level
-        }
+    Dots {
+        front: true
+        z: 2
     }
 
     Rectangle {
@@ -191,5 +168,19 @@ Item {
                 duration: LockTheme.anim.medium
             }
         }
+    }
+
+    // Before the hole, and behind it
+    component Dots: OrbitDots {
+        anchors.fill: parent
+        count: LockTheme.lock.ringDots
+        phase: root.spinPhase
+        pulse: root.pulse
+        pulseGain: LockTheme.lock.pulseGain
+        tilt: LockTheme.lock.ringTilt
+        radius: root.radius
+        levels: root.levels
+        color: LockTheme.colors.primary
+        accent: LockTheme.colors.tertiary
     }
 }

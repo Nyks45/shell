@@ -53,6 +53,10 @@ StyledRect {
     property real checkedRadius: Tokens.rounding.medium
     property real defaultRadius: Tokens.rounding.large
 
+    // A finger held still makes no click here: `held` while it stays (a tooltip)
+    property bool holdable
+    property bool held
+
     signal clicked
 
     onCheckedChanged: internalChecked = checked
@@ -77,6 +81,14 @@ StyledRect {
 
         color: root.internalChecked ? root.activeOnColour : root.inactiveOnColour
         disabled: root.disabled
+        onPressAndHold: e => {
+            if (root.holdable && byTouch) {
+                root.held = true;
+                e.accepted = true; // (no click when it's let go)
+            }
+        }
+        onPressedChanged: if (!pressed)
+            root.held = false
         onClicked: {
             if (root.isToggle && !root.followChecked)
                 root.internalChecked = !root.internalChecked;

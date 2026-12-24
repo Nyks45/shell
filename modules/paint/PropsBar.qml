@@ -97,7 +97,7 @@ Item {
         font: Tokens.font.label.medium
     }
 
-    component Toggle: PaintButton {
+    component Toggle: TipButton {
         Layout.alignment: Qt.AlignVCenter
         type: IconButton.Tonal
         isToggle: true
@@ -120,9 +120,9 @@ Item {
 
         objectName: `swatch:${c}`
         Layout.alignment: Qt.AlignVCenter
-        implicitWidth: 24
-        implicitHeight: 24
-        radius: 12
+        implicitWidth: ShellState.touchMode ? 32 : 24
+        implicitHeight: implicitWidth
+        radius: implicitWidth / 2
         color: c
         border.width: chosen ? 3 : 1
         border.color: chosen ? Colours.palette.m3primary : Colours.palette.m3outline
@@ -175,28 +175,28 @@ Item {
                 }
 
                 // ---- selection actions ----
-                PaintButton {
+                TipButton {
                     visible: root.hasSel
                     icon: "control_point_duplicate"
                     tip: Tr.tr("Duplicate")
                     keys: "Ctrl+D"
                     onClicked: root.win.duplicate()
                 }
-                PaintButton {
+                TipButton {
                     visible: root.hasSel
                     icon: "flip_to_front"
                     tip: Tr.tr("Bring to front")
                     keys: "Ctrl+Shift+]"
                     onClicked: root.win.reorder("front")
                 }
-                PaintButton {
+                TipButton {
                     visible: root.hasSel
                     icon: "flip_to_back"
                     tip: Tr.tr("Send to back")
                     keys: "Ctrl+Shift+["
                     onClicked: root.win.reorder("back")
                 }
-                PaintButton {
+                TipButton {
                     visible: root.hasSel
                     icon: "delete"
                     tip: Tr.tr("Delete")
@@ -375,7 +375,7 @@ Item {
                     }
                 }
 
-                PaintButton {
+                TipButton {
                     visible: root.showColour && !root.compact
                     icon: "swap_horiz"
                     tip: Tr.tr("Swap the colours")
@@ -418,7 +418,7 @@ Item {
                     }
                 }
 
-                PaintButton {
+                TipButton {
                     id: moreColours
 
                     visible: root.showColour
@@ -426,7 +426,7 @@ Item {
                     tip: Tr.tr("More colours")
                     onClicked: root.openPicker("colour", moreColours)
                 }
-                PaintButton {
+                TipButton {
                     visible: root.showColour
                     icon: "colorize"
                     tip: Tr.tr("Pick a colour from the picture")
@@ -592,7 +592,7 @@ Item {
                     label.elide: Text.ElideRight
                     onClicked: fontMenu.expanded = !fontMenu.expanded
                 }
-                PaintButton {
+                TipButton {
                     visible: root.showFont
                     icon: "text_decrease"
                     tip: Tr.tr("Smaller text")
@@ -604,7 +604,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: `${Math.round(root.vFont)} px`
                 }
-                PaintButton {
+                TipButton {
                     visible: root.showFont
                     icon: "text_increase"
                     tip: Tr.tr("Bigger text")

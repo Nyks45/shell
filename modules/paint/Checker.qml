@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Effects
 
-// A light/dark checkerboard: what shows through transparent pixels
+// A light/dark checkerboard: what shows through transparent pixels. One small tile, repeated by the
+// graphics chip: the page zoomed in is many times the screen.
 Item {
     id: root
 
@@ -18,23 +19,16 @@ Item {
         maskSpreadAtMin: 1
     }
 
-    Canvas {
-        id: canvas
+    Image {
+        readonly property int c: Math.max(2, Math.round(root.cell))
 
         anchors.fill: parent
-        renderStrategy: Canvas.Cooperative
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.fillStyle = root.light;
-            ctx.fillRect(0, 0, width, height);
-            ctx.fillStyle = root.dark;
-            const c = Math.max(2, root.cell);
-            for (let y = 0; y < height; y += c)
-                for (let x = ((y / c) % 2) * c; x < width; x += c * 2)
-                    ctx.fillRect(x, y, c, c);
-        }
+        fillMode: Image.Tile
+        horizontalAlignment: Image.AlignLeft
+        verticalAlignment: Image.AlignTop
+        smooth: false
+        sourceSize: Qt.size(c * 2, c * 2)
+        source: `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${c * 2}" height="${c * 2}" shape-rendering="crispEdges"><path fill="${root.light}" d="M0 0h${c * 2}v${c * 2}H0z"/><path fill="${root.dark}" d="M0 0h${c}v${c}H0zM${c} ${c}h${c}v${c}H${c}z"/></svg>`)}`
     }
 
     Rectangle {
@@ -43,6 +37,6 @@ Item {
         anchors.fill: parent
         radius: root.radius
         visible: false
-        layer.enabled: true
+        layer.enabled: root.radius > 0
     }
 }

@@ -10,7 +10,7 @@ StyledRect {
     property Item target
     property string text
     property bool shown
-    property int side: PaintTip.Below
+    property int side: Tip.Below
 
     enum Side {
         Below,
@@ -27,20 +27,23 @@ StyledRect {
     radius: Tokens.rounding.small
     color: Colours.palette.m3inverseSurface
 
+    // (where the target is when it's shown: it may have moved since)
     x: {
+        shown;
         if (!target || !parent)
             return 0;
         const p = target.mapToItem(parent, 0, 0);
-        const want = side === PaintTip.Right ? p.x + target.width + 8 : p.x + (target.width - width) / 2;
+        const want = side === Tip.Right ? p.x + target.width + 8 : p.x + (target.width - width) / 2;
         return Math.max(4, Math.min(parent.width - width - 4, want));
     }
     y: {
+        shown;
         if (!target || !parent)
             return 0;
         const p = target.mapToItem(parent, 0, 0);
-        if (side === PaintTip.Right)
+        if (side === Tip.Right)
             return Math.max(4, Math.min(parent.height - height - 4, p.y + (target.height - height) / 2));
-        if (side === PaintTip.Above || p.y + target.height + height + 12 > parent.height)
+        if (side === Tip.Above || p.y + target.height + height + 12 > parent.height)
             return p.y - height - 6;
         return p.y + target.height + 6;
     }

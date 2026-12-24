@@ -41,25 +41,25 @@ Item {
             anchors.rightMargin: Tokens.padding.medium
             spacing: Tokens.spacing.extraSmall
 
-            PaintButton {
+            TipButton {
                 icon: "note_add"
                 tip: Tr.tr("New picture")
                 keys: "Ctrl+N"
                 onClicked: root.win.dialogsRef.newPicture()
             }
-            PaintButton {
+            TipButton {
                 icon: "folder_open"
                 tip: Tr.tr("Open")
                 keys: "Ctrl+O"
                 onClicked: root.win.openDialogRef.open()
             }
-            PaintButton {
+            TipButton {
                 icon: "save"
                 tip: Tr.tr("Save")
                 keys: "Ctrl+S"
                 onClicked: root.win.save()
             }
-            PaintButton {
+            TipButton {
                 icon: "save_as"
                 tip: Tr.tr("Save as…")
                 keys: "Ctrl+Shift+S"
@@ -68,20 +68,20 @@ Item {
 
             Sep {}
 
-            PaintButton {
+            TipButton {
                 icon: "content_copy"
                 tip: root.win.area ? Tr.tr("Copy the area") : root.win.selected.length ? Tr.tr("Copy the selection") : Tr.tr("Copy the picture")
                 keys: "Ctrl+C"
                 onClicked: root.win.copy()
             }
-            PaintButton {
+            TipButton {
                 icon: "content_cut"
                 tip: Tr.tr("Cut")
                 keys: "Ctrl+X"
                 disabled: !root.win.area && root.win.selected.length === 0
                 onClicked: root.win.cut()
             }
-            PaintButton {
+            TipButton {
                 icon: "content_paste"
                 tip: Tr.tr("Paste")
                 keys: "Ctrl+V"
@@ -90,14 +90,14 @@ Item {
 
             Sep {}
 
-            PaintButton {
+            TipButton {
                 icon: "undo"
                 tip: Tr.tr("Undo")
                 keys: "Ctrl+Z"
                 disabled: root.win.history.length === 0 && !root.win.editing
                 onClicked: root.win.undo()
             }
-            PaintButton {
+            TipButton {
                 icon: "redo"
                 tip: Tr.tr("Redo")
                 keys: "Ctrl+Shift+Z"
@@ -134,7 +134,7 @@ Item {
                 Layout.fillWidth: true
             }
 
-            PaintButton {
+            TipButton {
                 objectName: "top:zoom_out"
                 icon: "zoom_out"
                 tip: Tr.tr("Zoom out")
@@ -152,7 +152,7 @@ Item {
                 onClicked: zoomMenu.expanded = !zoomMenu.expanded
             }
 
-            PaintButton {
+            TipButton {
                 objectName: "top:zoom_in"
                 icon: "zoom_in"
                 tip: Tr.tr("Zoom in")
@@ -162,7 +162,7 @@ Item {
 
             Sep {}
 
-            PaintButton {
+            TipButton {
                 icon: "keyboard"
                 tip: Tr.tr("Keyboard shortcuts")
                 keys: "F1"

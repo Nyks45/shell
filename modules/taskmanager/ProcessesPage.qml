@@ -305,8 +305,38 @@ Item {
         return list;
     }
 
-    function refresh(): void {
-        const items = Processes.tree(apps(), expanded, filter, sortKey, ascending);
+    // Rows change places only while nobody is about to click one: until 3 s after the pointer or a
+    // finger last moved over them
+    property real steadyUntil
+
+    function hold(): void {
+        steadyUntil = Date.now() + 3000;
+    }
+
+    // `items` in the order the rows have now; new ones after the one they'd follow
+    function inPlace(items: var): var {
+        const fresh = new Map(items.map(i => [i.key, i]));
+        const order = [];
+        for (let i = 0; i < rows.count; i++) {
+            const key = rows.get(i).key;
+            if (fresh.has(key))
+                order.push(key);
+        }
+        const known = new Set(order);
+        for (let i = 0; i < items.length; i++) {
+            const key = items[i].key;
+            if (known.has(key))
+                continue;
+            order.splice(i > 0 ? order.indexOf(items[i - 1].key) + 1 : 0, 0, key);
+            known.add(key);
+        }
+        return order.map(k => fresh.get(k));
+    }
+
+    function refresh(steady = false): void {
+        let items = Processes.tree(apps(), expanded, filter, sortKey, ascending);
+        if (steady)
+            items = inPlace(items);
         // (in place, so the list keeps its scroll position and rows)
         for (let i = 0; i < items.length; i++) {
             if (i < rows.count)
@@ -430,7 +460,7 @@ Item {
         function onUpdated(): void {
             // (nothing changes places under a finger or an open menu)
             if (!root.rowHeld && !root.menuOpen)
-                root.refresh();
+                root.refresh(Date.now() < root.steadyUntil);
         }
 
         target: Processes
@@ -632,6 +662,7 @@ Item {
                             if (pressed)
                                 pressedKey = rowItem.key;
                             root.rowHeld = pressed;
+                            root.hold();
                         }
                         onClicked: mouse => {
                             root.selected = pressedKey;
@@ -644,6 +675,7 @@ Item {
                             root.forceActiveFocus();
                             root.openMenu(mapToItem(root, x, y));
                         }
+                        onPositionChanged: root.hold()
                         onDoubleClicked: if (rowItem.isGroup)
                             root.toggle(rowItem.key)
                     }

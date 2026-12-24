@@ -2,7 +2,7 @@ qml_module(caelestia-components
     URI Caelestia.Components
     SOURCES
         animatedrepeater.cpp
-        lazylistview.cpp
+        orbitdots.cpp
         wavyline.cpp
         buttonrow.cpp
         circularindicatormanager.cpp

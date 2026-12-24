@@ -46,7 +46,10 @@ StyledRect {
     visible: opacity > 0
     opacity: open ? 1 : 0
     z: 950
-    implicitWidth: 260
+    // (thicker for a finger)
+    readonly property int barHeight: ShellState.touchMode ? 24 : 14
+
+    implicitWidth: ShellState.touchMode ? 300 : 260
     implicitHeight: col.implicitHeight + Tokens.padding.medium * 2
     radius: Tokens.rounding.medium
     color: Colours.palette.m3surfaceContainerHigh
@@ -117,9 +120,9 @@ StyledRect {
                 Rectangle {
                     x: root.sat * sv.width - width / 2
                     y: (1 - root.val) * sv.height - height / 2
-                    width: 14
-                    height: 14
-                    radius: 7
+                    width: root.barHeight
+                    height: width
+                    radius: width / 2
                     color: "transparent"
                     border.width: 2
                     border.color: root.val > 0.5 && root.sat < 0.5 ? "black" : "white"
@@ -145,8 +148,8 @@ StyledRect {
 
             objectName: "picker-hue"
             Layout.fillWidth: true
-            Layout.preferredHeight: 14
-            radius: 7
+            Layout.preferredHeight: root.barHeight
+            radius: height / 2
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop {
@@ -182,9 +185,9 @@ StyledRect {
             Rectangle {
                 x: root.hue * hueBar.width - width / 2
                 anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                radius: 8
+                width: root.barHeight + 2
+                height: width
+                radius: width / 2
                 color: Qt.hsva(root.hue, 1, 1, 1)
                 border.width: 2
                 border.color: "white"
@@ -208,17 +211,17 @@ StyledRect {
             id: alphaBar
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 14
+            Layout.preferredHeight: root.barHeight
 
             Checker {
                 anchors.fill: parent
                 cell: 7
-                radius: 7
+                radius: height / 2
             }
 
             Rectangle {
                 anchors.fill: parent
-                radius: 7
+                radius: height / 2
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop {
@@ -235,9 +238,9 @@ StyledRect {
             Rectangle {
                 x: root.alphaValue * alphaBar.width - width / 2
                 anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                radius: 8
+                width: root.barHeight + 2
+                height: width
+                radius: width / 2
                 color: root.current
                 border.width: 2
                 border.color: "white"

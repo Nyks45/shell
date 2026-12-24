@@ -65,7 +65,7 @@ Item {
                             height: 2
                         }
 
-                        PaintButton {
+                        TipButton {
                             objectName: `tool:${entry.modelData.id}`
                             type: IconButton.Tonal
                             isToggle: true
@@ -73,7 +73,7 @@ Item {
                             icon: entry.modelData.icon
                             tip: Tr.tr(Tools.names[entry.modelData.id])
                             keys: entry.modelData.key
-                            tipSide: PaintTip.Right
+                            tipSide: Tip.Right
                             inactiveColour: "transparent"
                             onClicked: root.win.setTool(entry.modelData.id)
                         }

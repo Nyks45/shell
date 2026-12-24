@@ -238,8 +238,9 @@ Item {
             }
 
             // Play beep on volume change toggle
-            IconButton {
+            TipButton {
                 id: beepBtn
+                tip: Tr.tr("Beep when the volume changes")
 
                 type: Audio.beepOnVolumeChange ? IconButton.Filled : IconButton.Tonal
                 isToggle: true
@@ -252,8 +253,9 @@ Item {
             }
 
             // Open full Sound page in Settings
-            IconButton {
+            TipButton {
                 id: settingsBtn
+                tip: Tr.tr("Sound settings")
 
                 type: IconButton.Text
                 icon: "open_in_new"
@@ -262,8 +264,9 @@ Item {
                 onClicked: root.settingsRequested("audio")
             }
 
-            IconButton {
+            TipButton {
                 id: closeBtn
+                tip: Tr.tr("Close")
 
                 visible: root.showCloseButton
                 type: IconButton.Tonal
@@ -859,8 +862,9 @@ Item {
                     }
 
                     // Lock/unlock stereo/surround channels
-                    IconButton {
+                    TipButton {
                         visible: card.canLockChannels
+                        tip: card.locked ? Tr.tr("Set left and right separately") : Tr.tr("Set left and right together")
                         type: card.locked ? IconButton.Tonal : IconButton.Filled
                         isToggle: true
                         followChecked: true
@@ -878,7 +882,8 @@ Item {
                     Layout.fillWidth: true
                     spacing: Tokens.spacing.small
 
-                    IconButton {
+                    TipButton {
+                        tip: card.muted ? Tr.tr("Unmute") : Tr.tr("Mute")
                         type: card.muted ? IconButton.Filled : IconButton.Tonal
                         isToggle: true
                         followChecked: true
@@ -909,7 +914,8 @@ Item {
                         Layout.fillWidth: true
                         spacing: Tokens.spacing.small
 
-                        IconButton {
+                        TipButton {
+                            tip: card.muted ? Tr.tr("Unmute") : Tr.tr("Mute")
                             type: card.muted ? IconButton.Filled : IconButton.Tonal
                             isToggle: true
                             followChecked: true
@@ -1057,7 +1063,8 @@ Item {
                         onClicked: Audio.setPortLatencyOffset(card.cardName, card.activePort, 0)
                     }
 
-                    IconButton {
+                    TipButton {
+                        tip: Tr.tr("5 ms earlier")
                         type: IconButton.Tonal
                         icon: "remove"
                         font: Tokens.font.icon.small
@@ -1073,7 +1080,8 @@ Item {
                         font: Tokens.font.body.small
                     }
 
-                    IconButton {
+                    TipButton {
+                        tip: Tr.tr("5 ms later")
                         type: IconButton.Tonal
                         icon: "add"
                         font: Tokens.font.icon.small
@@ -1150,7 +1158,8 @@ Item {
                     Layout.fillWidth: true
                     spacing: Tokens.spacing.small
 
-                    IconButton {
+                    TipButton {
+                        tip: monCard.muted ? Tr.tr("Unmute") : Tr.tr("Mute")
                         type: monCard.muted ? IconButton.Filled : IconButton.Tonal
                         isToggle: true
                         followChecked: true
@@ -1297,7 +1306,8 @@ Item {
                             elide: Text.ElideRight
                         }
 
-                        IconButton {
+                        TipButton {
+                            tip: Tr.tr("5 ms earlier")
                             type: IconButton.Tonal
                             icon: "remove"
                             font: Tokens.font.icon.small
@@ -1313,7 +1323,8 @@ Item {
                             font: Tokens.font.label.small
                         }
 
-                        IconButton {
+                        TipButton {
+                            tip: Tr.tr("5 ms later")
                             type: IconButton.Tonal
                             icon: "add"
                             font: Tokens.font.icon.small
