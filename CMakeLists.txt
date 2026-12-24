@@ -156,7 +156,7 @@ if("shell" IN_LIST ENABLE_MODULES)
         install(PROGRAMS assets/caelestia-adblock assets/caelestia-bt-agent assets/caelestia-fans assets/caelestia-vpn-split assets/caelestia-disks assets/caelestia-spotify assets/caelestia-devices assets/caelestia-packages assets/caelestia-system assets/caelestia-session assets/caelestia-shell-style DESTINATION "${INSTALL_LIBDIR}")
     endif()
     install(FILES assets/systemd-user/caelestia-openrgb.service assets/systemd-user/caelestia-devices.service assets/systemd-user/caelestia-gamelogs.path assets/systemd-user/caelestia-gamelogs.service assets/systemd-user/caelestia-clipboard.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/user")
-    install(FILES assets/systemd/caelestia-login.service assets/systemd/caelestia-plymouth-handoff.socket assets/systemd/caelestia-plymouth-handoff.service assets/systemd/caelestia-streaming-mode.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system")
+    install(FILES assets/systemd/caelestia-login.service assets/systemd/caelestia-plymouth-handoff.socket assets/systemd/caelestia-plymouth-handoff.service assets/systemd/caelestia-streaming-mode.service assets/systemd/caelestia-streaming-boot.service DESTINATION "${CMAKE_INSTALL_LIBDIR}/systemd/system")
     # Before and after every sleep: other devices can wake this computer while it serves Arcadia
     if(IS_ABSOLUTE "${INSTALL_LIBDIR}")
         set(HELPER "${INSTALL_LIBDIR}/caelestia-streaming-mode")

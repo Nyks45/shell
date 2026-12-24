@@ -4,6 +4,8 @@ Conflicts=getty@tty1.service sddm.service plymouth-quit.service plymouth-quit-wa
 After=systemd-user-sessions.service getty@tty1.service plymouth-start.service systemd-logind.service caelestia-plymouth-handoff.socket
 Wants=caelestia-plymouth-handoff.socket
 PartOf=graphical.target
+# The computer starts in streaming mode (caelestia-streaming-boot.service)
+ConditionPathExists=!/run/caelestia-streaming-mode/at-boot
 
 [Service]
 User=hakan

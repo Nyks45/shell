@@ -1,0 +1,12 @@
+[Unit]
+Description=Caelestia: Start in Streaming Mode
+ConditionPathExists=/etc/caelestia/streaming-at-boot.json
+After=systemd-user-sessions.service systemd-logind.service plymouth-start.service
+Before=caelestia-login.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/caelestia/caelestia-streaming-mode boot
+
+[Install]
+WantedBy=graphical.target

@@ -24,6 +24,9 @@ SLEEP_SOCK = f"{STATE_DIR}/sleep.sock"
 EXTRA_KEEP_CONF = "/etc/caelestia/streaming-keep-services.conf"
 INHIBIT_UNIT = "caelestia-streaming-inhibit.service"
 VISIT_UNIT = "caelestia-streaming-visit.service"
+BOOT_UNIT = "caelestia-streaming-boot.service"
+BOOT_CONF = "/etc/caelestia/streaming-at-boot.json"  # this computer starts in streaming mode
+BOOT_FLAG = f"{STATE_DIR}/at-boot"  # while it stands, caelestia-login.service doesn't start
 WAKE_LOG = f"{STATE_DIR}/wake.log"
 WAKE_PID = f"{STATE_DIR}/wake.pid"
 VISIT_FILE = f"{STATE_DIR}/visit.json"  # what the visit changed, to be given back even when it is killed
@@ -686,7 +689,9 @@ def read_backlights():
         mx = read_text(m_path)
         if cur is not None and mx is not None:
             try:
-                saved.append({"path": b_path, "brightness": cur, "max": max(1, int(mx))})
+                top = max(1, int(mx))
+                # (dark already, after a power cut in this mode: whoever comes back to the desktop must see it)
+                saved.append({"path": b_path, "brightness": cur if int(cur) > 0 else str(max(1, top // 3)), "max": top})
             except ValueError:
                 pass
     return saved
@@ -698,6 +703,11 @@ def blank_display(backlights):
     if os.path.exists(FB_BLANK):
         if not write_sysfs(FB_BLANK, "4\n"):
             write_sysfs(FB_BLANK, "1\n")
+
+
+def screen_is_on():
+    """Whether a connected screen still gets a picture; a dark backlight doesn't tell."""
+    return any(read_text(f"{c}/status") == "connected" and read_text(f"{c}/dpms") == "On" for c in glob.glob("/sys/class/drm/card*-*"))
 
 
 def wake_display(backlights):
@@ -870,6 +880,15 @@ def cmd_headless_run():
     )
 
     backlights = read_backlights()
+    if os.path.exists(BOOT_FLAG):  # right after the start: dark at once, and what still starts is there before it is sorted out
+        run_cmd("plymouth", "quit")
+        run_cmd("chvt", "1")
+        blank_display(backlights)
+        until = time.monotonic() + 90
+        for cmd in (["systemctl"], ["systemctl", f"--machine={user}@.host", "--user"] if user else None):
+            while cmd and not stop_flag and time.monotonic() < until and run_cmd(*cmd, "is-system-running").stdout.strip() not in ("running", "degraded"):
+                if select.select([wake_r], [], [], 1.0)[0] and not stop_flag:
+                    time.sleep(1.0)  # asked to sleep already: the loop below does it
     power_tweaks = capture_power_tweaks(include_gpu=True)
     wowlan_saved = capture_wowlan()
     _, stop_sys, _, stop_user = compute_stop_lists(user, bool(disable_bt))
@@ -956,12 +975,13 @@ def cmd_headless_run():
         open_console()
 
         screen_on = False
+        look_soon = True  # The desktop's last breath, or a wake, can switch the picture on again behind the dark backlight.
         last_active = time.monotonic()
         prev_bytes = read_net_bytes()
         prev_mtimes = read_server_state_mtimes(user)
 
         def do_suspend_and_resume():
-            nonlocal screen_on, last_active, prev_bytes, prev_mtimes
+            nonlocal screen_on, look_soon, last_active, prev_bytes, prev_mtimes
             enable_wowlan()
             blank_display(backlights)
             screen_on = False
@@ -987,6 +1007,7 @@ def cmd_headless_run():
                 return
 
             blank_display(backlights)
+            look_soon = True
             close_console()
             open_console()  # Discard input queued during wake and refresh the VT handle.
             set_power_profile("power-saver")
@@ -1008,6 +1029,8 @@ def cmd_headless_run():
                 timeout = 5.0
             else:
                 timeout = None
+            if look_soon and not screen_on:
+                timeout = 3.0
 
             readable, _, _ = select.select(watch_fds, [], [], timeout)
 
@@ -1054,6 +1077,10 @@ def cmd_headless_run():
             if not readable:
                 if tty_fd is None:
                     open_console()
+                look_soon = False
+                if not screen_on and screen_is_on():
+                    sys.stderr.write("streaming mode: the screen had come on again, switching it off\n")
+                    blank_display(backlights)
                 if screen_on:
                     blank_display(backlights)
                     screen_on = False
@@ -1119,7 +1146,7 @@ def cmd_headless_run():
             except OSError:
                 pass
 
-        for path in (STATE_FILE, REQ_FILE, SLEEP_SOCK):
+        for path in (STATE_FILE, REQ_FILE, SLEEP_SOCK, BOOT_FLAG):
             try:
                 os.remove(path)
             except OSError:
@@ -1127,6 +1154,65 @@ def cmd_headless_run():
 
         run_cmd("systemctl", "start", "--no-block", LOGIN_UNIT)
 
+    return 0
+
+
+# ---- Starting in streaming mode: a computer that only serves is back after a power cut by itself, with its screen off.
+# A key shows the state and Enter opens the desktop, as always in this mode.
+
+
+def cmd_boot_on(args):
+    validate_user(args.user)
+    validate_args(args.charge_limit, args.disable_bt, args.auto_sleep_min)
+    os.makedirs(os.path.dirname(BOOT_CONF), exist_ok=True)
+    tmp = f"{BOOT_CONF}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"user": args.user, "charge_limit": args.charge_limit, "disable_bt": args.disable_bt, "auto_sleep_min": args.auto_sleep_min}, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, BOOT_CONF)
+    res = run_cmd("systemctl", "enable", BOOT_UNIT)
+    if res.returncode != 0:
+        sys.stderr.write(res.stderr or f"could not enable {BOOT_UNIT}\n")
+        os.remove(BOOT_CONF)
+        return 1
+    return 0
+
+
+def cmd_boot_off():
+    run_cmd("systemctl", "disable", BOOT_UNIT)
+    try:
+        os.remove(BOOT_CONF)
+    except OSError:
+        pass
+    return 0
+
+
+def cmd_boot():
+    """Runs before the login service; anything wrong with the file, and the desktop starts as usual."""
+    conf = read_json(BOOT_CONF)
+    try:
+        user, limit, bt, minutes = conf["user"], conf["charge_limit"], conf["disable_bt"], conf["auto_sleep_min"]
+        validate_user(user)
+        validate_args(limit, bt, minutes)
+    except (SystemExit, KeyError, TypeError) as err:
+        sys.stderr.write(f"{BOOT_CONF}: {err}\n")
+        return 1
+    write_json_atomic(REQ_FILE, {"user": user, "charge_limit": limit, "disable_bt": bt, "auto_sleep_min": minutes})
+    with open(BOOT_FLAG, "w", encoding="utf-8"):
+        pass
+    res = run_cmd("systemctl", "start", "--no-block", STREAMING_UNIT)
+    if res.returncode != 0:
+        sys.stderr.write(res.stderr or f"could not start {STREAMING_UNIT}\n")
+        os.remove(BOOT_FLAG)
+        return 1
+    return 0
+
+
+def cmd_boot_over():
+    """After the streaming service, whatever ended it: the desktop must be able to start."""
+    if os.path.exists(BOOT_FLAG):
+        os.remove(BOOT_FLAG)
+        run_cmd("systemctl", "start", "--no-block", LOGIN_UNIT)
     return 0
 
 
@@ -1433,6 +1519,13 @@ def main():
     sub.add_parser("headless-run")
     p_visit = sub.add_parser("visit")
     p_visit.add_argument("--user", required=True)
+    p_boot = sub.add_parser("boot-on")
+    p_boot.add_argument("--user", required=True)
+    p_boot.add_argument("--charge-limit", type=int, default=70)
+    p_boot.add_argument("--disable-bt", type=int, default=1)
+    p_boot.add_argument("--auto-sleep-min", type=int, default=35)
+    for name in ("boot-off", "boot", "boot-over"):
+        sub.add_parser(name)
     sub.add_parser("visit-restore")
     p_hook = sub.add_parser("sleep-hook")
     p_hook.add_argument("when", choices=("pre", "post"))
@@ -1454,6 +1547,14 @@ def main():
         return cmd_headless_run()
     if args.cmd == "visit":
         return cmd_visit(args)
+    if args.cmd == "boot-on":
+        return cmd_boot_on(args)
+    if args.cmd == "boot-off":
+        return cmd_boot_off()
+    if args.cmd == "boot":
+        return cmd_boot()
+    if args.cmd == "boot-over":
+        return cmd_boot_over()
     if args.cmd == "visit-restore":
         visit_restore()
         return 0

@@ -1,10 +1,12 @@
 [Unit]
 Description=Caelestia Headless Streaming Mode
-After=network-online.target systemd-logind.service
+After=network-online.target systemd-logind.service getty@tty1.service
+Conflicts=getty@tty1.service
 
 [Service]
 Type=simple
 ExecStart=/usr/lib/caelestia/caelestia-streaming-mode headless-run
+ExecStopPost=/usr/lib/caelestia/caelestia-streaming-mode boot-over
 StandardInput=tty
 StandardOutput=tty
 StandardError=journal
