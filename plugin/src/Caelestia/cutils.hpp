@@ -33,6 +33,9 @@ public:
     // Of a grabbed picture meant to be `full` large only the top left `size` counts
     Q_INVOKABLE void writeImage(const QImage& image, const QSize& full, const QSize& size, const QString& path,
         int quality, const QJSValue& done);
+    // A small square copy of a picture (a file, or one an image provider has) in `dir`, named by what it
+    // shows: the same one twice is one file. done(path), empty when there is none
+    Q_INVOKABLE void keepPicture(const QUrl& source, int size, const QString& dir, const QJSValue& done);
     Q_INVOKABLE static bool saveImage(
         const QImage& image, const QSize& full, const QSize& size, const QString& path);
     // The endings of the picture files that can be opened here

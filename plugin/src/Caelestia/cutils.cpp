@@ -1,6 +1,7 @@
 #include "cutils.hpp"
 
 #include <xkbcommon/xkbcommon.h>
+#include <qcryptographichash.h>
 #include <qdir.h>
 #include <qfileinfo.h>
 #include <qimage.h>
@@ -10,6 +11,7 @@
 #include <qmetaobject.h>
 #include <qpainter.h>
 #include <qqmlengine.h>
+#include <qquickimageprovider.h>
 #include <qquickitemgrabresult.h>
 #include <qquickwindow.h>
 #include <qregularexpression.h>
@@ -17,6 +19,7 @@
 #include <qtconcurrentrun.h>
 
 #include <fcntl.h>
+#include <algorithm>
 #include <string_view>
 #include <unistd.h>
 
@@ -135,6 +138,49 @@ void CUtils::writeImage(const QImage& grabbed, const QSize& full, const QSize& s
     }).then(this, [done](bool ok) {
         if (done.isCallable())
             done.call({ ok });
+    });
+}
+
+void CUtils::keepPicture(const QUrl& source, int size, const QString& dir, const QJSValue& done) {
+    // The provider's own is asked for here (it may be gone a moment later), the rest is a worker's
+    QImage given;
+    if (source.scheme() == QStringLiteral("image")) {
+        auto* engine = qmlEngine(this);
+        auto* base = engine ? engine->imageProvider(source.host()) : nullptr;
+        auto* provider = dynamic_cast<QQuickImageProvider*>(base);
+        if (provider && provider->imageType() == QQmlImageProviderBase::Image) {
+            QSize real;
+            given = provider->requestImage(source.toString(QUrl::RemoveScheme | QUrl::RemoveAuthority).mid(1), &real, {});
+        }
+    }
+    const auto file = source.isLocalFile() ? source.toLocalFile() : QString();
+    QtConcurrent::run([given, file, size, dir]() -> QString {
+        auto image = given;
+        if (image.isNull() && !file.isEmpty()) {
+            QImageReader reader(file);
+            reader.setAutoTransform(true);
+            // (a photo isn't unpacked whole for a thumbnail)
+            if (const auto full = reader.size(); full.isValid() && std::min(full.width(), full.height()) > size * 2)
+                reader.setScaledSize(full.scaled(size * 2, size * 2, Qt::KeepAspectRatioByExpanding));
+            image = reader.read();
+        }
+        if (image.isNull() || size <= 0 || !QDir().mkpath(dir))
+            return {};
+        // (scaled to fill the square, its middle)
+        image = image.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        image = image.copy((image.width() - size) / 2, (image.height() - size) / 2, size, size).convertToFormat(QImage::Format_RGBA8888);
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        hash.addData(QByteArrayView(image.constBits(), image.sizeInBytes()));
+        const QString path = dir + u'/' + QString::fromLatin1(hash.result().toHex().first(24)) + QStringLiteral(".png");
+        if (QFile::exists(path))
+            return path;
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly) || !image.save(&out, "PNG") || !out.commit())
+            return {};
+        return path;
+    }).then(this, [done](const QString& path) {
+        if (done.isCallable())
+            done.call({ path });
     });
 }
 

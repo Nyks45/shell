@@ -94,61 +94,6 @@ QtObject {
         }
     }
 
-    readonly property LazyLoader dummyImageLoader: LazyLoader {
-        active: false
-
-        // qmllint disable uncreatable-type
-        PanelWindow {
-            // qmllint enable uncreatable-type
-            implicitWidth: TokenConfig.sizes.notifs.image
-            implicitHeight: TokenConfig.sizes.notifs.image
-            color: "transparent"
-            mask: Region {}
-
-            Image {
-                function tryCache(): void {
-                    if (status === Image.Error) {
-                        notif.dummyImageLoader.active = false;
-                        return;
-                    }
-                    if (status !== Image.Ready || width != TokenConfig.sizes.notifs.image || height != TokenConfig.sizes.notifs.image)
-                        return;
-
-                    const cacheKey = notif.appName + notif.summary + notif.notificationId + notif.image;
-                    let h1 = 0xdeadbeef, h2 = 0x41c6ce57, ch;
-                    for (let i = 0; i < cacheKey.length; i++) {
-                        ch = cacheKey.charCodeAt(i);
-                        h1 = Math.imul(h1 ^ ch, 2654435761);
-                        h2 = Math.imul(h2 ^ ch, 1597334677);
-                    }
-                    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-                    h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-                    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-                    h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-                    const hash = (h2 >>> 0).toString(16).padStart(8, 0) + (h1 >>> 0).toString(16).padStart(8, 0);
-
-                    const cache = `${Paths.notifimagecache}/${hash}.png`;
-                    CUtils.saveItem(this, Qt.resolvedUrl(cache), () => {
-                        notif.dropPicture(cache); // (an earlier one, when the app sent a new picture)
-                        notif.image = cache;
-                        notif.dummyImageLoader.active = false;
-                    }, () => notif.dummyImageLoader.active = false);
-                }
-
-                anchors.fill: parent
-                source: Qt.resolvedUrl(notif.image)
-                fillMode: Image.PreserveAspectCrop
-                cache: false
-                asynchronous: true
-                opacity: 0
-
-                onStatusChanged: tryCache()
-                onWidthChanged: tryCache()
-                onHeightChanged: tryCache()
-            }
-        }
-    }
-
     readonly property Connections conn: Connections {
         function onClosed(): void {
             notif.close();
@@ -176,7 +121,7 @@ QtObject {
             // (what an update leaves out stays: the kept copy of the picture too)
             if (notif.notification.image || !notif.image.startsWith(Paths.notifimagecache))
                 notif.image = notif.notification.image;
-            notif.maybeTriggerDummyImageLoader();
+            notif.keepImage();
         }
 
         function onExpireTimeoutChanged(): void {
@@ -230,9 +175,28 @@ QtObject {
         ageMins = Math.floor(diff / 60000);
     }
 
-    function maybeTriggerDummyImageLoader(): void {
-        if (image && !image.startsWith("image://icon/") && !image.startsWith(Paths.notifimagecache))
-            dummyImageLoader.active = true;
+    // The app's picture is only there as long as the app keeps it: a small copy of our own instead
+    function keepImage(): void {
+        const from = image;
+        // (a file comes as an icon with a path, and is often a passing one)
+        const file = from.startsWith("image://icon//") ? from.slice("image://icon/".length) : from.startsWith("/") ? from : "";
+        if (!from || (!file && from.startsWith("image://icon/")) || from.startsWith(Paths.notifimagecache))
+            return;
+        const source = file ? "file://" + file.split("/").map(encodeURIComponent).join("/") : from;
+        CUtils.keepPicture(source, TokenConfig.sizes.notifs.image * 2, Paths.notifimagecache, path => {
+            // (another picture, or gone, meanwhile)
+            if (!path || !notif || notif.closed || notif.image !== from) {
+                if (path && !Notifs.list.some(n => n.image === path))
+                    CUtils.deleteFile(Qt.resolvedUrl(path));
+                return;
+            }
+            if (!CUtils.fileExists(path)) {
+                notif.keepImage(); // (thrown away with another message that had the same one)
+                return;
+            }
+            notif.dropPicture(path); // (an earlier one, when the app sent a new picture)
+            notif.image = path;
+        });
     }
 
     // Its time counts anew when the app changed how long it stays (not while a pointer holds it)
@@ -284,7 +248,7 @@ QtObject {
         appIcon = notification.appIcon;
         appName = notification.appName;
         image = notification.image;
-        maybeTriggerDummyImageLoader();
+        keepImage();
         expireTimeout = notification.expireTimeout;
         hints = notification.hints;
         caelestiaIcon = String(notification.hints?.["x-caelestia-icon"] ?? "") || caelestiaIcon;

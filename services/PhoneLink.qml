@@ -70,7 +70,7 @@ Singleton {
     }
 
     function sendFile(id: string, path: string): void {
-        call(id, "/share", ".share", "shareUrl", ["s", `file://${encodeURI(path)}`]);
+        call(id, "/share", ".share", "shareUrl", ["s", "file://" + path.split("/").map(encodeURIComponent).join("/")]);
     }
 
     Component {
