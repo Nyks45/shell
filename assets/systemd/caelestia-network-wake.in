@@ -1,0 +1,6 @@
+#!/bin/sh
+# systemd runs this before and after every sleep. Where Arcadia (or HolyArrs) serves other devices, they can wake this
+# computer over the network; it then keeps its screen off (caelestia-streaming-mode, "visit").
+case "$1" in pre|post) ;; *) exit 0 ;; esac
+[ -x "@HELPER@" ] && exec "@HELPER@" sleep-hook "$1"
+exit 0
