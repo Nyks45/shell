@@ -77,8 +77,9 @@ Item {
                     c++;
                 }
             }
+            // (more than fit: on top of each other in the last column rather than out of sight)
             out[e.name] = {
-                col: c,
+                col: Math.min(c, cols - 1),
                 row: r
             };
             taken.add(key(c, r));

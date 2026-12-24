@@ -8,11 +8,29 @@ Item {
     property real progress: 0.3
 
     property bool smoothProgress: true
-    property real shownProgress: progress
+    property real shownProgress: 0
 
-    Behavior on shownProgress {
-        enabled: root.smoothProgress && root.animated && root.visible && Theme.anim.scale > 0
-        NumberAnimation { duration: Math.round(1000 * Theme.anim.scale) }
+    // A jump glides; the song going on moves it by half a pixel a second, and gliding that would
+    // draw every frame for as long as music plays
+    onProgressChanged: follow(smoothProgress && animated && visible && Theme.anim.scale > 0 && Math.abs(progress - shownProgress) * width > 4)
+    Component.onCompleted: follow(false)
+
+    function follow(glide: bool): void {
+        jump.stop();
+        if (!glide) {
+            shownProgress = progress;
+            return;
+        }
+        jump.to = progress;
+        jump.start();
+    }
+
+    NumberAnimation {
+        id: jump
+
+        target: root
+        property: "shownProgress"
+        duration: Math.round(1000 * Theme.anim.scale)
     }
     property bool animated: true
     property color color: Colors.secondary

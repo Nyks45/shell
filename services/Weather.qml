@@ -47,7 +47,11 @@ Singleton {
 
         if (configLocation) {
             if (configLocation.indexOf(",") !== -1 && !isNaN(parseFloat(configLocation.split(",")[0]))) {
-                loc = configLocation;
+                // (a new place asks for its weather by itself; the same one only when it is missing or old)
+                if (loc !== configLocation)
+                    loc = configLocation;
+                else if (!cc || Date.now() - fetchedAt > 1800000)
+                    fetchWeatherData();
                 fetchCityFromCoords(configLocation);
             } else {
                 fetchCoordsFromCity(configLocation);

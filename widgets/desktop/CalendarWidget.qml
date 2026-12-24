@@ -287,12 +287,19 @@ Item {
 
     // A swipe across it: the month before or after
     DragHandler {
+        property real moved
+
         target: null
         enabled: root.expanded && !Widgets.editing
         acceptedDevices: PointerDevice.TouchScreen
         yAxis.enabled: false
-        onActiveChanged: if (!active && Math.abs(activeTranslation.x) > 30)
-            root.shift(activeTranslation.x < 0 ? 1 : -1)
+        onActiveTranslationChanged: if (active)
+            moved = activeTranslation.x
+        onActiveChanged: {
+            if (!active && Math.abs(moved) > 30)
+                root.shift(moved < 0 ? 1 : -1);
+            moved = 0;
+        }
     }
 
     WheelHandler {
