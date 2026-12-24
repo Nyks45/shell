@@ -762,6 +762,11 @@ function S.apply()
     if ${s.autostart === false ? "false" : "true"} and os.getenv("CAELESTIA_BOOT_LOCK") ~= "1" then
         hl.on("hyprland.start", function()
             local dir = ${JSON.stringify(root.autostartDir)}
+            -- Ordinary priority and an own systemd scope for each
+            local launch = "/usr/lib/caelestia/caelestia-launch"
+            local there = io.open(launch)
+            if there then there:close() end
+            if not there then launch = nil end
             local list = io.popen("ls -1 '" .. dir .. "' 2>/dev/null")
             if not list then return end
             for name in list:lines() do
@@ -773,7 +778,8 @@ function S.apply()
                         local exec = text:match("\\nExec=([^\\n]+)")
                         local hidden = text:match("\\nHidden=true") or text:match("\\nX%-GNOME%-Autostart%-enabled=false")
                         if exec and not hidden then
-                            hl.exec_cmd((exec:gsub("%%[fFuUdDnNickvm]", "")))
+                            exec = exec:gsub("%%[fFuUdDnNickvm]", "")
+                            hl.exec_cmd(launch and launch .. " " .. name:gsub("[^%w._-]", "_") .. " sh -c '" .. exec:gsub("'", "'\\\\''") .. "'" or exec)
                         end
                     end
                 end

@@ -105,12 +105,12 @@ if("shell" IN_LIST ENABLE_MODULES)
     install(FILES ${SHELL_QSB} DESTINATION "${INSTALL_QSCONFDIR}/assets/shaders")
     install(FILES ${WIDGETS_QSB} DESTINATION "${INSTALL_QSCONFDIR}/widgets/shaders")
 
-    install(PROGRAMS assets/wrap_term_launch.sh assets/caelestia-paint assets/paint-paste.sh DESTINATION "${INSTALL_QSCONFDIR}/assets")
+    install(PROGRAMS assets/wrap_term_launch.sh assets/caelestia-launch assets/caelestia-paint assets/paint-paste.sh DESTINATION "${INSTALL_QSCONFDIR}/assets")
 
     # The settings' root helper (named actions only) and its polkit action: the
     # shell's own password prompt, remembered for a few minutes
     install(PROGRAMS assets/caelestia-paint DESTINATION "${INSTALL_LIBDIR}")
-    install(PROGRAMS assets/caelestia-admin assets/caelestia-set-password assets/caelestia-gaming assets/caelestia-shell-run assets/caelestia-shell-restart DESTINATION "${INSTALL_LIBDIR}")
+    install(PROGRAMS assets/caelestia-admin assets/caelestia-set-password assets/caelestia-gaming assets/caelestia-shell-run assets/caelestia-shell-restart assets/caelestia-launch DESTINATION "${INSTALL_LIBDIR}")
     # The webcam presence sensor (lock/wake/dim) and the rule that lets the seat user read it
     install(PROGRAMS assets/caelestia-presence DESTINATION "${INSTALL_LIBDIR}")
 install(PROGRAMS assets/caelestia-camera DESTINATION "${INSTALL_LIBDIR}")

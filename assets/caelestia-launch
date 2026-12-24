@@ -1,0 +1,22 @@
+#!/bin/sh
+# caelestia-launch NAME COMMAND [ARG...]: starts an app at ordinary priority and in its own systemd scope.
+# Without it an app keeps the high priority of the shell or Hyprland (it competes with the animations),
+# and sits in one group with the whole desktop, where the memory killer (systemd-oomd) can't single it out.
+# If the scope can't be made the app starts all the same.
+name=$(printf %s "${1:-app}" | tr -c 'A-Za-z0-9_.' '_' | cut -c1-60)
+shift
+[ $# -gt 0 ] || exit 2
+busctl --user --quiet --timeout=2 call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+    StartTransientUnit 'ssa(sv)a(sa(sv))' "app-caelestia-$name-$$.scope" fail \
+    4 PIDs au 1 $$ Slice s app.slice CollectMode s inactive-or-failed Description s "$name" 0 >/dev/null 2>&1 && {
+    # The move comes a moment after the answer: what the app starts before it would stay outside
+    n=0
+    while [ $n -lt 30 ]; do
+        read -r group < /proc/$$/cgroup || break
+        case $group in *app-caelestia-*) break ;; esac
+        sleep 0.01
+        n=$((n + 1))
+    done
+}
+renice -n 0 -p $$ >/dev/null 2>&1
+exec "$@"

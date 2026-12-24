@@ -57,8 +57,8 @@ pkill -x gcr-prompter >/dev/null 2>&1 || true
 if "$2" status 2>/dev/null | grep -q '"kept": true' && busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null | grep -q true; then
     timeout 10 pkexec "$2" open >/dev/null 2>&1 || true
 fi
-python3 - <<'PY'
-import glob, os, re, shutil, subprocess
+python3 - "$3" <<'PY'
+import glob, os, re, shutil, subprocess, sys
 d = os.path.expanduser("~/.config/autostart")
 for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
     try:
@@ -80,9 +80,11 @@ for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
         continue
     cmd = re.sub(r"%[fFuUdDnNickvm]", "", m.group(1)).strip()
     if cmd:
-        subprocess.Popen(["sh", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Ordinary priority and an own systemd scope for each
+        own = [sys.argv[1], os.path.basename(p)[:-8]] if os.access(sys.argv[1], os.X_OK) else []
+        subprocess.Popen([*own, "sh", "-c", cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 PY
-`, "sh", sentinel, Keyring.helper]);
+`, "sh", sentinel, Keyring.helper, `${Quickshell.shellDir}/assets/caelestia-launch`]);
     }
 
     WlSessionLock {

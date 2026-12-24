@@ -23,13 +23,7 @@ Searcher {
             return;
         }
 
-        if (entry.runInTerminal)
-            Quickshell.execDetached({
-                command: [...GlobalConfig.general.apps.terminal, `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command],
-                workingDirectory: entry.workingDirectory
-            });
-        else
-            entry.execute();
+        Launch.app(entry);
     }
 
     function setSearchKeys(nextKeys: list<string>, nextWeights: list<real>): void {

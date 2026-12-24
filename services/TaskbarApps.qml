@@ -168,13 +168,7 @@ Singleton {
         const entry = app?.entry ?? lookupEntry(app?.cls ?? "");
         if (!entry)
             return;
-        if (entry.runInTerminal)
-            Quickshell.execDetached({
-                command: [...GlobalConfig.general.apps.terminal, `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command],
-                workingDirectory: entry.workingDirectory
-            });
-        else
-            entry.execute();
+        Launch.app(entry);
     }
 
     // The app's most recently used window.

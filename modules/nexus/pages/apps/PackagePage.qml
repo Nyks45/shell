@@ -11,6 +11,7 @@ import qs.components
 import qs.components.controls
 import qs.components.effects
 import qs.services
+import qs.utils
 import qs.modules.nexus.common
 
 // One app or package (nState.selectedPackage): what it is, install / open /
@@ -166,7 +167,7 @@ PageBase {
                 visible: !!root.entry && root.installed && !root.busy
                 text: Tr.trCtx("Open", "button")
                 type: TextButton.Filled
-                onClicked: root.entry.execute()
+                onClicked: Launch.app(root.entry)
             }
 
             TextButton {
