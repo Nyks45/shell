@@ -26,6 +26,7 @@ INHIBIT_UNIT = "caelestia-streaming-inhibit.service"
 VISIT_UNIT = "caelestia-streaming-visit.service"
 WAKE_LOG = f"{STATE_DIR}/wake.log"
 WAKE_PID = f"{STATE_DIR}/wake.pid"
+VISIT_FILE = f"{STATE_DIR}/visit.json"  # what the visit changed, to be given back even when it is killed
 VISIT_QUIET_MIN = 35  # as the headless mode's own sleep
 STREAMING_UNIT = "caelestia-streaming-mode.service"
 LOGIN_UNIT = "caelestia-login.service"
@@ -592,6 +593,7 @@ def cmd_sleep_now():
 def cmd_soft_on(args):
     validate_user(args.user)
     validate_args(args.charge_limit, args.disable_bt)
+    end_visit()
 
     power_tweaks = capture_power_tweaks(include_gpu=False)
     state = {
@@ -827,6 +829,8 @@ def cmd_headless_run():
         auto_sleep_min = 35
 
     disable_bt = 1 if int(req.get("disable_bt", 1)) else 0
+
+    end_visit()
 
     wake_r, wake_w = os.pipe()
     stop_flag = False
@@ -1127,8 +1131,9 @@ def cmd_headless_run():
 
 
 # ---- Woken over the network out of an ordinary sleep: the computer serves Arcadia with its screen off, as in streaming
-# mode, while everything that was open stays open. Opening the lid gives the desktop back; quiet for long
-# enough, it goes back to sleep. Only with a closed lid: otherwise somebody may be sitting there. Started by the hook in system-sleep (caelestia-network-wake).
+# mode, while everything that was open stays open. Opening the lid gives the desktop back, or a key, the touchpad or a
+# mouse where the lid is open; quiet for long enough, it goes back to sleep. Started by the hook in system-sleep
+# (caelestia-network-wake).
 
 
 def server_owner():
@@ -1156,7 +1161,7 @@ def lid_closed():
 
 def stop_listening():
     pid = read_text(WAKE_PID) or ""
-    if pid.isdigit() and "iw" in (read_text(f"/proc/{pid}/comm") or ""):
+    if pid.isdigit() and read_text(f"/proc/{pid}/comm") == "iw":
         try:
             os.kill(int(pid), signal.SIGTERM)
         except OSError:
@@ -1185,18 +1190,60 @@ def cmd_sleep_hook(when):
 
     if not os.path.exists(WAKE_PID):
         return 0
+    # The desktop stands still until this is done, so somebody who opened the lid waits a tenth of a second at most.
     called = False
-    for _ in range(10):
-        if "magic packet" in (read_text(WAKE_LOG) or "").lower():
-            called = True
+    for _ in range(10 if lid_closed() else 2):
+        told = (read_text(WAKE_LOG) or "").lower()
+        called = "magic packet" in told
+        if called or "wowlan" in told:
             break
-        time.sleep(0.1)
+        time.sleep(0.05)
     stop_listening()
     user = server_owner()
-    if called and user and not streaming_mode_on() and lid_closed():
-        run_cmd("systemd-run", f"--unit={VISIT_UNIT}", "--collect", "--no-block", "--description=Arcadia for another device, screen off",
-                sys.argv[0], "visit", "--user", user)
+    if not called or not user or streaming_mode_on():
+        return 0
+    for _ in range(10):  # (the last visit may still be ending)
+        res = run_cmd("systemd-run", f"--unit={VISIT_UNIT}", "--collect", "--no-block", "--description=Arcadia for another device, screen off",
+                      "--property=OOMScoreAdjust=-900", f"--property=ExecStopPost={sys.argv[0]} visit-restore", sys.argv[0], "visit", "--user", user)
+        if res.returncode == 0:
+            return 0
+        time.sleep(0.2)
+    sys.stderr.write(res.stderr or "could not start the visit\n")
     return 0
+
+
+def has_bit(caps, bit):
+    """Whether a device's capability line (64 bits a word, the highest first) names this event code."""
+    words = (caps or "").split()
+    return len(words) > bit // 64 and bool(int(words[-1 - bit // 64], 16) >> bit % 64 & 1)
+
+
+def open_inputs():
+    """The lid switch, and what a person's hand moves: keyboards, touchpads, mice, touchscreens, the power button."""
+    lids, hands = [], []
+    for dev in glob.glob("/sys/class/input/event*"):
+        keys = read_text(f"{dev}/device/capabilities/key")
+        lid = has_bit(read_text(f"{dev}/device/capabilities/sw"), 0)
+        if not lid and not any(has_bit(keys, code) for code in (30, 116, 0x110, 0x14A)):
+            continue
+        try:
+            fd = os.open(f"/dev/input/{os.path.basename(dev)}", os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        except OSError:
+            continue
+        (lids if lid else hands).append(fd)
+    return lids, hands
+
+
+def drain(fd):
+    """Reads what waits there; False when the device is gone."""
+    try:
+        while os.read(fd, 4096):
+            pass
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
 
 
 def session_screen(user, on):
@@ -1211,6 +1258,82 @@ def session_screen(user, on):
                 "dispatch", f'hl.dsp.dpms({{ action = "{action}" }})')
 
 
+def visit_restore(user=None):
+    """Gives back what a visit changed; the screen first, somebody may be looking at it."""
+    saved = read_json(VISIT_FILE)
+    if not isinstance(saved, dict):
+        return
+    for bl in saved.get("backlights") or []:
+        write_sysfs(bl["path"], f"{bl['brightness']}\n")
+    session_screen(user or saved.get("user"), True)
+    restore_power_tweaks(saved.get("power_tweaks"))
+    if saved.get("power_profile"):
+        set_power_profile(saved["power_profile"])
+    try:
+        os.remove(VISIT_FILE)
+    except OSError:
+        pass
+
+
+def end_visit():
+    """Streaming mode begins: it must not take the visit's values for the usual ones."""
+    if unit_active(VISIT_UNIT):
+        run_cmd("systemctl", "stop", VISIT_UNIT)
+    visit_restore()
+
+
+def visit_until(sleep_srv, user, stopped):
+    """Serves until somebody is there ("person"), it was quiet for long ("quiet"), Arcadia's sleep button ("sleep") or a stop."""
+    lids, hands = open_inputs()
+    closed = lid_closed()
+    dark_again = time.monotonic() + 3
+    last_active = last_look = time.monotonic()
+    prev_bytes, prev_mtimes = read_net_bytes(), read_server_state_mtimes(user)
+    try:
+        while not stopped():
+            now = time.monotonic()
+            wait = min(last_look + 30, dark_again or last_look + 30) - now if lids else 1.0
+            readable, _, _ = select.select([sleep_srv, *lids, *([] if closed else hands)], [], [], max(0.05, wait))
+            for fd in readable:
+                if fd is not sleep_srv and not drain(fd):
+                    (lids if fd in lids else hands).remove(fd)
+                    os.close(fd)
+            if any(fd in hands for fd in readable):
+                return "person"
+            was, closed = closed, lid_closed()
+            if was and not closed:
+                return "person"
+            if closed and not was:
+                session_screen(user, False)
+            if sleep_srv in readable:
+                try:
+                    conn, _ = sleep_srv.accept()
+                    with conn:
+                        conn.settimeout(1.0)
+                        asked = conn.recv(64).strip() == b"sleep"
+                        conn.sendall(b"ok\n" if asked else b"err\n")
+                    if asked:
+                        time.sleep(1.5)  # (the button's answer gets out)
+                        return "sleep"
+                except OSError:
+                    pass
+            now = time.monotonic()
+            if dark_again and now >= dark_again:  # (waking switches the screen on, sooner or later)
+                dark_again = None
+                session_screen(user, False)
+            if now - last_look >= 30:
+                last_look = now
+                active, prev_bytes, prev_mtimes = is_streaming_active(user, prev_bytes, prev_mtimes)
+                if active:
+                    last_active = now
+                elif now - last_active >= VISIT_QUIET_MIN * 60:
+                    return "quiet"
+    finally:
+        for fd in lids + hands:
+            os.close(fd)
+    return "stop"
+
+
 def cmd_visit(args):
     user = args.user
     validate_user(user)
@@ -1221,95 +1344,66 @@ def cmd_visit(args):
     def handle_sig(_signum, _frame):
         nonlocal stop_flag
         stop_flag = True
+        raise InterruptedError
 
     signal.signal(signal.SIGTERM, handle_sig)
     signal.signal(signal.SIGINT, handle_sig)
 
-    # Without this logind would send it back to sleep half a minute later, its lid being closed.
-    inhibit = subprocess.Popen(
-        ["systemd-inhibit", "--what=handle-lid-switch:sleep:idle", "--who=Arcadia", "--why=Another device uses Arcadia", "sleep", "infinity"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    backlights = read_backlights()
-    profile = get_power_profile()
-    tweaks = capture_power_tweaks(include_gpu=False)
-    sleep_srv = None
-    sleep_again = False
-    try:
-        session_screen(user, False)
-        for bl in backlights:
-            write_sysfs(bl["path"], "0\n")
-        set_power_profile("power-saver")
-        apply_power_tweaks(tweaks, include_gpu=False)
-        start_streaming_services(user)
-
-        # Arcadia says itself when it is done (its host's ARCADIA_HOST_SLEEP_SOCKET).
-        ensure_state_dir()
+    visit_restore(user)  # (left by one that was killed)
+    why = "sleep"
+    while why in ("sleep", "quiet"):
+        # Without this logind would send it back to sleep half a minute later, its lid being closed.
+        inhibit = subprocess.Popen(
+            ["systemd-inhibit", "--what=handle-lid-switch:sleep:idle", "--who=Arcadia", "--why=Another device uses Arcadia", "sleep", "infinity"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        sleep_srv = None
+        why = "stop"
         try:
-            os.remove(SLEEP_SOCK)
-        except OSError:
-            pass
-        sleep_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sleep_srv.bind(SLEEP_SOCK)
-        pw = pwd.getpwnam(user)
-        os.chown(SLEEP_SOCK, pw.pw_uid, pw.pw_gid)
-        os.chmod(SLEEP_SOCK, 0o600)
-        sleep_srv.listen(4)
+            backlights = read_backlights()
+            tweaks = capture_power_tweaks(include_gpu=False)
+            write_json_atomic(VISIT_FILE, {"user": user, "backlights": backlights, "power_profile": get_power_profile(), "power_tweaks": tweaks})
+            session_screen(user, False)
+            for bl in backlights:
+                write_sysfs(bl["path"], "0\n")
+            set_power_profile("power-saver")
+            apply_power_tweaks(tweaks, include_gpu=False)
+            start_streaming_services(user)
 
-        last_active = last_look = time.monotonic()
-        prev_bytes, prev_mtimes = read_net_bytes(), read_server_state_mtimes(user)
-        while not stop_flag:
-            readable, _, _ = select.select([sleep_srv], [], [], 1.0)
-            if not lid_closed() or streaming_mode_on():
-                break
-            if readable:
-                asked = False
-                try:
-                    conn, _ = sleep_srv.accept()
-                    with conn:
-                        conn.settimeout(1.0)
-                        asked = conn.recv(64).strip() == b"sleep"
-                        conn.sendall(b"ok\n" if asked else b"err\n")
-                except OSError:
-                    pass
-                if asked:
-                    sleep_again = True
-                    break
-            now = time.monotonic()
-            if now - last_look >= 30:
-                last_look = now
-                active, prev_bytes, prev_mtimes = is_streaming_active(user, prev_bytes, prev_mtimes)
-                if active:
-                    last_active = now
-                elif now - last_active >= VISIT_QUIET_MIN * 60:
-                    sleep_again = True
-                    break
-    finally:
-        if sleep_srv is not None:
-            sleep_srv.close()
-            if not streaming_mode_on():
+            # Arcadia's own "sleep now" button (its host's ARCADIA_HOST_SLEEP_SOCKET)
+            try:
+                os.remove(SLEEP_SOCK)
+            except OSError:
+                pass
+            sleep_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sleep_srv.bind(SLEEP_SOCK)
+            pw = pwd.getpwnam(user)
+            os.chown(SLEEP_SOCK, pw.pw_uid, pw.pw_gid)
+            os.chmod(SLEEP_SOCK, 0o600)
+            sleep_srv.listen(4)
+            why = visit_until(sleep_srv, user, lambda: stop_flag)
+        except InterruptedError:
+            why = "stop"
+        finally:
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)  # (what is given back is given back whole)
+            visit_restore(user)
+            if sleep_srv is not None:
+                sleep_srv.close()
                 try:
                     os.remove(SLEEP_SOCK)
                 except OSError:
                     pass
-        if not streaming_mode_on():
-            restore_power_tweaks(tweaks)
-            if profile:
-                set_power_profile(profile)
-        for bl in backlights:
-            write_sysfs(bl["path"], f"{bl['brightness']}\n")
-        if not sleep_again:
-            session_screen(user, True)
-        inhibit.terminate()
-        try:
-            inhibit.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            inhibit.kill()
-    if sleep_again and lid_closed() and not streaming_mode_on():
-        res = run_cmd("systemctl", "suspend")
-        if res.returncode != 0:
-            sys.stderr.write(res.stderr or "could not go back to sleep\n")
-        session_screen(user, True)  # (for whoever opens it next; a screen behind a closed lid stays dark)
+            inhibit.terminate()
+            try:
+                inhibit.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                inhibit.kill()
+            signal.signal(signal.SIGTERM, handle_sig)
+        if why in ("sleep", "quiet"):
+            res = run_cmd("systemctl", "suspend")
+            if res.returncode == 0:
+                break
+            sys.stderr.write(res.stderr or "could not go back to sleep\n")  # something else holds it awake: again later
     return 0
 
 
@@ -1339,6 +1433,7 @@ def main():
     sub.add_parser("headless-run")
     p_visit = sub.add_parser("visit")
     p_visit.add_argument("--user", required=True)
+    sub.add_parser("visit-restore")
     p_hook = sub.add_parser("sleep-hook")
     p_hook.add_argument("when", choices=("pre", "post"))
 
@@ -1359,6 +1454,9 @@ def main():
         return cmd_headless_run()
     if args.cmd == "visit":
         return cmd_visit(args)
+    if args.cmd == "visit-restore":
+        visit_restore()
+        return 0
     if args.cmd == "sleep-hook":
         return cmd_sleep_hook(args.when)
     return 2
