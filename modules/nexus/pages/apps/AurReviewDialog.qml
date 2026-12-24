@@ -25,6 +25,22 @@ DialogRowButton {
     property bool readOnly
     property var acceptCallback: null
 
+    // {name, state (new, changed, same, removed; "" when it was never built here), text, diff...}
+    readonly property var files: info?.files ?? []
+    property int fileIndex
+    readonly property var file: files[fileIndex] ?? null
+    property bool whole
+    readonly property bool showsDiff: !!file?.diff && !whole
+    readonly property list<string> shownLines: {
+        const f = file;
+        if (!f)
+            return (info?.pkgbuild ?? "").split("\n");
+        if (f.binary)
+            return [Tr.tr("(not a text file)")];
+        const out = (showsDiff ? f.diff : f.text).replace(/\t/g, "    ").replace(/\n$/, "").split("\n");
+        return f.truncated ? [...out, "… " + Tr.tr("(truncated — open on AUR to see all)")] : out;
+    }
+
     function openFor(item: var, label: string, callback: var): void {
         pkgItem = item;
         readOnly = typeof callback !== "function";
@@ -38,6 +54,8 @@ DialogRowButton {
         if (!pkgItem?.name)
             return;
         info = null;
+        fileIndex = 0;
+        whole = false;
         error = "";
         loading = true;
         pkgbuildProc.running = false;
@@ -76,6 +94,8 @@ DialogRowButton {
                 try {
                     const parsed = JSON.parse(text);
                     root.info = parsed;
+                    // (what changed first)
+                    root.fileIndex = Math.max(0, (parsed.files ?? []).findIndex(f => f.state === "changed" || f.state === "new"));
                     root.error = parsed.error ?? "";
                 } catch (e) {
                     root.error = Tr.tr("Couldn't read the PKGBUILD response.");
@@ -158,6 +178,62 @@ DialogRowButton {
                 }
             }
 
+            // Its files: the install script runs as root, so it's one to read too
+            Flow {
+                Layout.fillWidth: true
+                visible: root.files.length > 1 || root.files.some(f => f.state)
+                spacing: Tokens.spacing.extraSmall
+
+                Repeater {
+                    model: root.files
+
+                    TextButton {
+                        required property var modelData
+                        required property int index
+
+                        text: modelData.name + (modelData.state === "changed" ? " · " + Tr.tr("changed") : modelData.state === "new" ? " · " + Tr.tr("new") : modelData.state === "removed" ? " · " + Tr.tr("removed") : "")
+                        isToggle: true
+                        followChecked: true
+                        checked: root.fileIndex === index
+                        type: TextButton.Tonal
+                        onClicked: root.fileIndex = index
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: hint.text !== "" || wholeSwitch.visible
+                spacing: Tokens.spacing.small
+
+                StyledText {
+                    id: hint
+
+                    Layout.fillWidth: true
+                    text: {
+                        if (!root.file)
+                            return "";
+                        if (root.file.name.endsWith(".install"))
+                            return Tr.tr("This script runs as root when the package is installed, updated or removed.");
+                        if (root.info?.compared && root.files.every(f => f.state === "same"))
+                            return Tr.tr("Nothing changed since it was last built here.");
+                        return root.showsDiff ? Tr.tr("What changed since it was last built here") : "";
+                    }
+                    color: root.file?.name.endsWith(".install") ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                    font: Tokens.font.label.small
+                    wrapMode: Text.WordWrap
+                }
+
+                TextButton {
+                    id: wholeSwitch
+
+                    visible: !!root.file?.diff
+                    text: root.whole ? Tr.tr("Only the changes") : Tr.tr("The whole file")
+                    type: TextButton.Text
+                    onClicked: root.whole = !root.whole
+                }
+            }
+
             StyledRect {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -166,22 +242,45 @@ DialogRowButton {
                 color: Colours.palette.m3surfaceContainer
                 clip: true
 
-                StyledFlickable {
+                // A long file by its lines: only those in sight are made
+                ListView {
+                    id: lines
+
+                    WheelGlide {
+                        view: lines
+                    }
+
                     anchors.fill: parent
                     anchors.margins: Tokens.padding.medium
                     clip: true
                     visible: !root.loading && !root.error
-                    contentHeight: pkgText.implicitHeight
-                    contentWidth: width
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.shownLines
 
-                    StyledText {
-                        id: pkgText
+                    StyledScrollBar.vertical: StyledScrollBar {
+                        flickable: lines
+                    }
 
-                        width: parent.width
-                        text: root.info ? ((root.info.pkgbuild || "") + (root.info.truncated ? "\n… " + Tr.tr("(PKGBUILD truncated — open on AUR to see all)") : "")) : ""
-                        font: Tokens.font.mono.small
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
+                    delegate: Rectangle {
+                        id: line
+
+                        required property string modelData
+                        readonly property string sign: root.showsDiff ? modelData.charAt(0) : ""
+
+                        width: ListView.view.width
+                        height: lineText.implicitHeight
+                        color: sign === "+" ? Qt.alpha(Colours.palette.m3primary, 0.16) : sign === "-" ? Qt.alpha(Colours.palette.m3error, 0.16) : "transparent"
+
+                        StyledText {
+                            id: lineText
+
+                            width: parent.width
+                            text: line.modelData || " "
+                            color: line.sign === "@" ? Colours.palette.m3outline : Colours.palette.m3onSurface
+                            font: Tokens.font.mono.small
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                        }
                     }
                 }
 

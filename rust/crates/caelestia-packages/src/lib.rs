@@ -1973,22 +1973,155 @@ fn cmd_pkgbuild(args: &[String]) -> i32 {
     ));
 
     let url = format!(
-        "https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h={}",
+        "https://aur.archlinux.org/cgit/aur.git/snapshot/{}.tar.gz",
         url_encode(pkgbase)
     );
-    match fetch_bytes(&url, 10) {
-        Ok(raw) => {
-            let truncated = raw.len() > 131072;
-            let limit = raw.len().min(131072);
-            d["pkgbuild"] = serde_json::json!(String::from_utf8_lossy(&raw[..limit]).into_owned());
-            d["truncated"] = serde_json::json!(truncated);
+    let files = fetch_bytes(&url, 15).and_then(|raw| {
+        let mut tar = Vec::new();
+        // (recipes are small; a broken or hostile one doesn't fill the memory)
+        flate2::read::GzDecoder::new(raw.as_slice())
+            .take(32 << 20)
+            .read_to_end(&mut tar)
+            .map_err(|e| e.to_string())?;
+        Ok(untar(&tar))
+    });
+    match files {
+        Ok(files) if files.iter().any(|(n, _)| n == "PKGBUILD") => {
+            let raw = &files.iter().find(|(n, _)| n == "PKGBUILD").unwrap().1;
+            d["pkgbuild"] = serde_json::json!(String::from_utf8_lossy(&raw[..raw.len().min(RECIPE_MAX)]));
+            d["truncated"] = serde_json::json!(raw.len() > RECIPE_MAX);
+            let built = last_built(pkgbase);
+            d["compared"] = serde_json::json!(built.is_some());
+            d["files"] = serde_json::json!(recipe_files(&files, built.as_ref()));
         }
-        Err(e) => {
-            d["error"] = serde_json::json!(format!("Couldn't fetch PKGBUILD: {e}"));
-        }
+        Ok(_) => d["error"] = serde_json::json!("There is no PKGBUILD in this recipe."),
+        Err(e) => d["error"] = serde_json::json!(format!("Couldn't fetch PKGBUILD: {e}")),
     }
     out_json(&d);
     0
+}
+
+const RECIPE_MAX: usize = 131072; // bytes shown of a file
+
+/// The files of an AUR snapshot (a plain tar with one folder), without that folder.
+fn untar(tar: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let field = |b: &[u8]| String::from_utf8_lossy(b.split(|c| *c == 0).next().unwrap_or_default()).into_owned();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(head) = tar.get(at..at + 512) {
+        if head[0] == 0 {
+            break;
+        }
+        let Ok(size) = usize::from_str_radix(field(&head[124..136]).trim(), 8) else {
+            break;
+        };
+        let (name, prefix) = (field(&head[..100]), field(&head[345..500]));
+        let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        let Some(end) = (at + 512).checked_add(size) else {
+            break;
+        };
+        let Some(data) = tar.get(at + 512..end) else {
+            break;
+        };
+        let inside = path.split_once('/').map_or("", |(_, p)| p);
+        match head[156] {
+            b'0' | 0 if !inside.is_empty() => out.push((inside.to_string(), data.to_vec())),
+            // (a link: what it points to)
+            b'2' if !inside.is_empty() => {
+                out.push((inside.to_string(), format!("-> {}", field(&head[157..257])).into_bytes()))
+            }
+            _ => {}
+        }
+        at = end.div_ceil(512) * 512;
+    }
+    out
+}
+
+/// The recipe as paru built it last: the files of its clone's last commit. None: never built here.
+fn last_built(pkgbase: &str) -> Option<HashMap<String, Vec<u8>>> {
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".cache"));
+    let dir = cache.join("paru/clone").join(pkgbase);
+    if !dir.join(".git").is_dir() {
+        return None;
+    }
+    let git = |args: &[&str]| -> Option<Vec<u8>> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        out.status.success().then_some(out.stdout)
+    };
+    let names = git(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])?;
+    let mut files = HashMap::new();
+    for name in names.split(|c| *c == 0).filter(|n| !n.is_empty()).take(200) {
+        let name = String::from_utf8_lossy(name).into_owned();
+        if let Some(data) = git(&["show", &format!("HEAD:{name}")]) {
+            files.insert(name, data);
+        }
+    }
+    (!files.is_empty()).then_some(files)
+}
+
+/// What there is to read of a recipe: PKGBUILD, then the install script (it runs as root), then
+/// the rest; each with what changed since `built`.
+fn recipe_files(files: &[(String, Vec<u8>)], built: Option<&HashMap<String, Vec<u8>>>) -> Vec<serde_json::Value> {
+    let hidden = |n: &str| matches!(n, ".SRCINFO" | ".gitignore" | ".gitattributes" | ".nvchecker.toml");
+    let text = |b: &[u8]| -> Option<String> {
+        let cut = &b[..b.len().min(RECIPE_MAX)];
+        (!cut.contains(&0)).then(|| String::from_utf8_lossy(cut).into_owned())
+    };
+    let rank = |n: &str| match n {
+        "PKGBUILD" => 0,
+        n if n.ends_with(".install") => 1,
+        _ => 2,
+    };
+    let mut all: Vec<(&str, Option<&[u8]>)> = files
+        .iter()
+        .filter(|(n, _)| !hidden(n))
+        .map(|(n, d)| (n.as_str(), Some(d.as_slice())))
+        .collect();
+    if let Some(old) = built {
+        for name in old.keys() {
+            if !hidden(name) && !files.iter().any(|(n, _)| n == name) {
+                all.push((name, None));
+            }
+        }
+    }
+    all.sort_by_key(|(n, _)| (rank(n), *n));
+    all.into_iter()
+        .take(60)
+        .map(|(name, data)| {
+            let was = built.and_then(|b| b.get(name)).map(Vec::as_slice);
+            let state = match (data, was) {
+                (None, _) => "removed",
+                (_, _) if built.is_none() => "",
+                (Some(_), None) => "new",
+                (Some(a), Some(b)) if a == b => "same",
+                _ => "changed",
+            };
+            let diff = match (state, data.and_then(text), was.and_then(text)) {
+                ("changed", Some(new), Some(old)) => TextDiff::from_lines(&old, &new)
+                    .unified_diff()
+                    .context_radius(3)
+                    .to_string(),
+                _ => String::new(),
+            };
+            let shown = data.or(was).unwrap_or_default();
+            serde_json::json!({
+                "name": name,
+                "state": state,
+                "text": text(shown).unwrap_or_default(),
+                "binary": text(shown).is_none(),
+                "truncated": shown.len() > RECIPE_MAX,
+                "diff": diff,
+            })
+        })
+        .collect()
 }
 
 fn self_test() -> i32 {
@@ -2138,6 +2271,46 @@ Include = /etc/pacman.d/cachyos-v3-mirrorlist
         assert_eq!(d["added"], serde_json::json!(["added=true"]));
         assert!(d["diff"].as_str().unwrap().contains("-UUID=111"));
         assert!(d["diff"].as_str().unwrap().contains("+added=true"));
+    }
+
+    #[test]
+    fn recipe_files_say_what_changed() {
+        let entry = |name: &str, kind: u8, data: &[u8]| {
+            let mut h = vec![0u8; 512];
+            h[..name.len()].copy_from_slice(name.as_bytes());
+            h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+            h[156] = kind;
+            h.extend_from_slice(data);
+            h.resize(h.len().div_ceil(512) * 512, 0);
+            h
+        };
+        let mut tar = entry("pax_global_header", b'g', b"52 comment=abc\n");
+        tar.extend(entry("demo/", b'5', b""));
+        tar.extend(entry("demo/.SRCINFO", b'0', b"x"));
+        tar.extend(entry("demo/fix.patch", b'0', b"p\n"));
+        tar.extend(entry("demo/demo.install", b'0', b"post_install() { rm x; }\n"));
+        tar.extend(entry("demo/PKGBUILD", b'0', b"pkgver=2\nsame\n"));
+        tar.extend(vec![0u8; 1024]);
+        let files = untar(&tar);
+        assert_eq!(files.len(), 4);
+        // cut short anywhere: no crash
+        for n in 0..tar.len() {
+            untar(&tar[..n]);
+        }
+
+        let names = |v: &[serde_json::Value]| -> Vec<String> {
+            v.iter().map(|f| format!("{}:{}", f["name"].as_str().unwrap(), f["state"].as_str().unwrap())).collect()
+        };
+        assert_eq!(names(&recipe_files(&files, None)), ["PKGBUILD:", "demo.install:", "fix.patch:"]);
+        let built = HashMap::from([
+            ("PKGBUILD".to_string(), b"pkgver=1\nsame\n".to_vec()),
+            ("fix.patch".to_string(), b"p\n".to_vec()),
+            ("old.patch".to_string(), b"o\n".to_vec()),
+        ]);
+        let v = recipe_files(&files, Some(&built));
+        assert_eq!(names(&v), ["PKGBUILD:changed", "demo.install:new", "fix.patch:same", "old.patch:removed"]);
+        let diff = v[0]["diff"].as_str().unwrap();
+        assert!(diff.contains("-pkgver=1") && diff.contains("+pkgver=2"));
     }
 
     #[test]

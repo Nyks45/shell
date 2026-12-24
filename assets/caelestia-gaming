@@ -2361,6 +2361,25 @@ LOG_ERR = re.compile(r"(^|:)err:|Unhandled exception|unhandled page fault|wine: 
 
 GAME_LOGS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "caelestia/game-logs")
 LOGS_KEPT = 15  # launches kept per game
+LOGS_BYTES = 200 << 20  # and in all: a chatty game writes gigabytes
+
+
+def logs_trim(keep=None):
+    """The oldest logs go until all of them together fit (never `keep`, the newest one)."""
+    logs = []
+    for d, _, names in os.walk(GAME_LOGS):
+        for n in names:
+            p = os.path.join(d, n)
+            if n.endswith(".log") and not os.path.islink(p):
+                st = os.stat(p)
+                logs.append((st.st_mtime, st.st_size, p))
+    total = sum(size for _, size, _ in logs)
+    for _, size, p in sorted(logs):
+        if total <= LOGS_BYTES:
+            break
+        if p != keep:
+            os.remove(p)
+            total -= size
 
 
 def c_game_logs_collect(args):
@@ -2391,6 +2410,7 @@ def c_game_logs_collect(args):
             for old in runs[:-LOGS_KEPT]:
                 os.remove(os.path.join(dest_dir, old))
             print(f"Filed {name} as {dest}", flush=True)
+            logs_trim(dest)
 
 
 def game_log_ids(key):

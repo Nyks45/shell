@@ -28,6 +28,20 @@ ColumnLayout {
     readonly property string ownW: String(Hypr.focusedMonitor?.width || 1920)
     readonly property string ownH: String(Hypr.focusedMonitor?.height || 1080)
 
+    readonly property var screens: Hypr.monitors.values.filter(m => m.width > 0).map(m => `${m.width}x${m.height}`)
+
+    // Smaller pictures of the output's own shape: two thirds and half of it are scaled evenly, then the usual
+    // heights. Even numbers: some games and encoders want them
+    readonly property var renderSizes: {
+        const w = Number(parsed.outW || ownW), h = Number(parsed.outH || ownH);
+        const even = n => Math.round(n / 2) * 2;
+        const out = [2 / 3, 0.5].map(f => [even(w * f), even(h * f)]);
+        for (const height of [1080, 900, 720])
+            if (height < h && !out.some(s => Math.abs(s[1] - height) < 40))
+                out.push([even(height * w / h), height]);
+        return out.sort((a, b) => b[1] - a[1]).map(s => `${s[0]}x${s[1]}`);
+    }
+
     // Words as a shell reads them: "a b" and 'a b' are one
     function shellWords(text: string): var {
         return (text.match(/(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+/g) ?? []).map(w => w.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|\\(.)/g, (m, d, s, c) => d !== undefined ? d.replace(/\\(["\\$`])/g, "$1") : s !== undefined ? s : c));
@@ -221,7 +235,8 @@ ColumnLayout {
         Variants {
             id: outSizes
 
-            model: [...new Set([`${root.ownW}x${root.ownH}`, "2560x1440", "1920x1080", "3840x2160"])]
+            // (every connected screen's own, then the usual ones)
+            model: [...new Set([`${root.ownW}x${root.ownH}`, ...root.screens, "2560x1440", "1920x1080", "3840x2160"])]
 
             MenuItem {
                 required property string modelData
@@ -245,24 +260,28 @@ ColumnLayout {
         enabled: root.canChange
         label: Tr.tr("Render resolution")
         subtext: Tr.tr("Internal game resolution before upscaling")
-        menuItems: [
+        menuItems: [matchOutput, ...inSizes.instances]
+
+        MenuItem {
+            id: matchOutput
+
+            text: Tr.tr("Match output")
+            value: "match"
+        }
+
+        Variants {
+            id: inSizes
+
+            model: root.renderSizes
+
             MenuItem {
-                text: Tr.tr("Match output")
-                value: "match"
-            },
-            MenuItem {
-                text: "1920×1080"
-                value: "1920x1080"
-            },
-            MenuItem {
-                text: "1600×900"
-                value: "1600x900"
-            },
-            MenuItem {
-                text: "1280×720"
-                value: "1280x720"
+                required property string modelData
+
+                text: modelData.replace("x", "×")
+                value: modelData
             }
-        ]
+        }
+
         active: {
             const cur = root.parsed.inW && root.parsed.inH ? `${root.parsed.inW}x${root.parsed.inH}` : "match";
             return menuItems.find(i => i.value === cur) ?? null;

@@ -228,10 +228,18 @@ Item {
             opacity: 0
         }
 
+        // Without a row to grow out of there is nothing to morph, and the blob isn't painted then
+        StyledRect {
+            anchors.fill: parent
+            visible: root.headlessModal
+            radius: dialogBg.radius
+            color: Colours.palette.m3surfaceContainerHighest
+        }
+
         BlobRect {
             id: dialogBg
 
-            visible: root.headlessModal || root.open || root.transitioning
+            visible: !root.headlessModal && (root.open || root.transitioning)
             anchors.fill: parent
 
             deformScale: !root.headlessModal && (root.open || root.transitioning) ? 0.00005 : 0
