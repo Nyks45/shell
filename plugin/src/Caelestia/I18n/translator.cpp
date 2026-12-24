@@ -280,7 +280,14 @@ QString Translator::translate(const QString& text, const QString& context) const
         return text;
 
     const auto translated = lookup(catalogKey(text, context));
-    return translated.isNull() ? text : translated;
+    if (translated.isNull())
+        return text;
+    m_sources.insert(translated, text);
+    return translated;
+}
+
+QString Translator::source(const QString& translated) const {
+    return m_sources.value(translated, translated);
 }
 
 QString Translator::translatePlural(const QString& text, const QString& plural, int n, const QString& context) const {

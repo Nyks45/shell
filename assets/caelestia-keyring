@@ -3,7 +3,7 @@
 
   status     what's kept (JSON; needs no root)
   remember   keeps the keyring's password, read as one line on stdin
-  open       opens the keyring with it, if it's locked
+  open       opens the keyring with it, if it's locked: once per login
   forget     removes it
 
 All but status run as root, through pkexec (org.caelestia.shell.keyring, no
@@ -11,7 +11,9 @@ password for the user at the seat), for the calling user only. The password is
 also the sign-in one, so it's never readable for the user's programs: sealed by
 the TPM to this computer and its Secure Boot state (systemd-creds, PCR 7) in a
 file only root can read, and handed to the keyring daemon's own socket, never
-over the session bus.
+over the session bus. That daemon belongs to the user, though: a hostile program
+running as them could stand in for it. So it's handed over once per login, right
+after the first unlock, and only to the user manager's own socket or service.
 """
 
 import json
@@ -24,6 +26,7 @@ import sys
 DIR = "/var/lib/caelestia/keyring"
 RUN = "/run/user/%d/keyring/control"
 # (its socket may be systemd's: socket activation)
+GIVEN = "/run/caelestia-keyring"
 DAEMONS = ("/usr/bin/gnome-keyring-daemon", "/usr/lib/systemd/systemd")
 CREDS = "/usr/bin/systemd-creds"
 UNLOCK = 1
@@ -32,6 +35,41 @@ OK, DENIED = 0, 1
 
 def files(uid):
     return f"{DIR}/{uid}.cred", f"{DIR}/{uid}.stale"
+
+
+def login(uid):
+    """This login's own id: the user manager starts anew with each one."""
+    p = subprocess.run(["/usr/bin/systemctl", "show", f"user@{uid}.service", "-p", "InvocationID,MainPID"],
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+    d = dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    return d.get("InvocationID", ""), int(d.get("MainPID") or 0)
+
+
+def trusted(uid, pid):
+    """The user manager itself (it holds the socket), or the keyring service it started."""
+    exe = os.readlink(f"/proc/{pid}/exe")
+    if exe not in DAEMONS:
+        return False
+    if exe != DAEMONS[0]:
+        return pid == login(uid)[1]
+    with open(f"/proc/{pid}/cgroup") as f:
+        return f.read().strip().endswith("/gnome-keyring-daemon.service")
+
+
+def given(uid):
+    """Marks this login; True when it was already."""
+    now = login(uid)[0]
+    os.makedirs(GIVEN, mode=0o700, exist_ok=True)
+    path = f"{GIVEN}/{uid}"
+    try:
+        with open(path) as f:
+            if not now or f.read() == now:
+                return True
+    except OSError:
+        pass
+    with open(path, "w") as f:
+        f.write(now)
+    return not now
 
 
 def unlock(uid, password):
@@ -46,7 +84,7 @@ def unlock(uid, password):
         finally:
             os.seteuid(0)
         pid, peer, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-        if peer != uid or os.readlink(f"/proc/{pid}/exe") not in DAEMONS:
+        if peer != uid or not trusted(uid, pid):
             return None
         body = struct.pack(">II", UNLOCK, len(password)) + password
         s.sendall(b"\0")
@@ -97,6 +135,8 @@ def open_keyring(uid):
     cred, stale = files(uid)
     if not os.path.exists(cred):
         return ""
+    if given(uid):
+        return "Opened once in this login already: type the password."
     plain = creds("decrypt", f"--name=keyring-{uid}", cred, "-")
     result = DENIED if plain.returncode else unlock(uid, plain.stdout)
     if result == DENIED:

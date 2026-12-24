@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Caelestia.Blobs
+import Caelestia.Components
 import Caelestia.Config
 import qs.components
 import qs.components.controls
@@ -71,9 +72,9 @@ Item {
 
     // Refresh library silently while Game Hub is open
     Timer {
-        running: root.visible
+        running: root._active && root.visible && root.Exposure.exposed && ShellState.desktopSeen
         repeat: true
-        interval: 3000
+        interval: 10000
         onTriggered: Games.check()
     }
 
@@ -163,7 +164,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "library"
+            active: root._active && contentHost.activeViewKey === "library"
             visible: active
             sourceComponent: LibraryView {
                 hubState: root.hubState
@@ -172,7 +173,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "repo-saves" && Games.repoInstalled
+            active: root._active && contentHost.activeViewKey === "repo-saves" && Games.repoInstalled
             visible: active
             sourceComponent: RepoSavesView {
                 hubState: root.hubState
@@ -181,7 +182,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "detail"
+            active: root._active && contentHost.activeViewKey === "detail"
             visible: active
             sourceComponent: GameDetailView {
                 hubState: root.hubState
@@ -190,7 +191,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "system"
+            active: root._active && contentHost.activeViewKey === "system"
             visible: active
             sourceComponent: SystemGamingView {
                 hubState: root.hubState
@@ -199,7 +200,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "graphics"
+            active: root._active && contentHost.activeViewKey === "graphics"
             visible: active
             sourceComponent: GraphicsView {
                 hubState: root.hubState
@@ -208,7 +209,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "compat"
+            active: root._active && contentHost.activeViewKey === "compat"
             visible: active
             sourceComponent: CompatView {
                 hubState: root.hubState
@@ -217,7 +218,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            active: root.visible && contentHost.activeViewKey === "overlay"
+            active: root._active && contentHost.activeViewKey === "overlay"
             visible: active
             sourceComponent: OverlayView {
                 hubState: root.hubState

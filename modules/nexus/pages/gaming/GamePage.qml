@@ -84,8 +84,7 @@ PageBase {
                     i++;
                 v = text.slice(vs, i);
             }
-            const valueOk = k === "WINEDLLOVERRIDES" ? /^[A-Za-z0-9_.,=;*-]{0,400}$/.test(v) : /^[A-Za-z0-9_.,=:\/@+ -]{0,400}$/.test(v);
-            if (!valueOk)
+            if (!valueOk(k, v))
                 return {
                     items,
                     bad: text.slice(start, i)
@@ -106,8 +105,20 @@ PageBase {
         return items.map(e => /\s/.test(e.v) || e.v === "" ? `${e.k}="${e.v}"` : `${e.k}=${e.v}`).join(" ");
     }
 
-    // The game's extra environment as items (each saved one parsed the same way)
-    readonly property var savedEnv: parseEnv((shown?.otherEnv ?? []).join(" ")).items
+    // The game's extra environment, one "KEY=value" each (never joined and read again: a value can have
+    // spaces). What can't be edited here ($HOME, quotes...) stays as it is and is only named.
+    function envItems(list: var): var {
+        return Array.from(list ?? []).map(e => ({
+                    k: e.slice(0, e.indexOf("=")),
+                    v: e.slice(e.indexOf("=") + 1)
+                }));
+    }
+    readonly property var savedEnv: envItems(shown?.otherEnv).filter(e => valueOk(e.k, e.v))
+    readonly property var keptEnv: envItems(game?.otherEnv).filter(e => !valueOk(e.k, e.v)).map(e => e.k)
+
+    function valueOk(k: string, v: string): bool {
+        return k === "WINEDLLOVERRIDES" ? /^[A-Za-z0-9_.,=;*-]{0,400}$/.test(v) : /^[A-Za-z0-9_.,=:\/@+ -]{0,400}$/.test(v);
+    }
 
     // Wrapper commands: separated by ";" (a wrapper's own arguments stay with
     // it: "gamescope -W 2560 -- ; prime-run"); each word as caelestia-gaming
@@ -185,9 +196,9 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         Timer {
-            running: root.visible
+            running: root.seen
             repeat: true
-            interval: 3000
+            interval: 10000
             onTriggered: Games.check()
         }
 
@@ -574,7 +585,7 @@ PageBase {
                             header: Tr.tr("Delete logs for %1?").arg(root.game?.title ?? ""),
                             body: Tr.tr("Delete all %1 saved run log(s) for %2?").arg(Math.max(1, (root.log?.runs ?? []).length)).arg(root.game?.title ?? ""),
                             confirmLabel: Tr.tr("Delete all"),
-                            onConfirm: () => Admin.exec([Games.helper, "game-log", root.game.key, "delete"], Tr.tr("Delete %1's logs").arg(root.game.title), () => root.readLog())
+                            onConfirm: () => Admin.exec([Games.helper, "game-log", root.game.settingsKey || root.game.key, "delete"], Tr.tr("Delete %1's logs").arg(root.game.title), () => root.readLog())
                         })
                         // (all of this game's kept launches)
                     }
@@ -677,7 +688,7 @@ PageBase {
             visible: !!root.game
             enabled: root.canChange
             label: Tr.tr("Extra environment variables")
-            subtext: Tr.tr("KEY=VALUE pairs besides the toggles above; quote a value with spaces")
+            subtext: Tr.tr("KEY=VALUE pairs besides the toggles above; quote a value with spaces") + (root.keptEnv.length ? "\n" + Tr.tr("Also set, and left as they are: %1").arg(root.keptEnv.join(", ")) : "")
             placeholderText: Tr.tr("e.g. DXVK_FRAME_RATE=144 MANGOHUD_CONFIG=\"fps, gpu\"")
             errorText: root.extraEnvError
             value: root.envText(root.savedEnv)
@@ -699,7 +710,8 @@ PageBase {
                 // Sent unquoted (the helper quotes them when it writes them)
                 if (root.envText(res.items) !== root.envText(root.savedEnv))
                     root.change({
-                        otherEnv: res.items.map(e => `${e.k}=${e.v}`)
+                        otherEnv: res.items.map(e => `${e.k}=${e.v}`),
+                        keepEnv: root.keptEnv.filter(k => !res.items.some(e => e.k === k))
                     });
             }
         }

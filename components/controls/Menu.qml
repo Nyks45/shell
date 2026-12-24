@@ -37,6 +37,9 @@ MouseArea {
     property bool _menuCounted: false
     property var _menuWin: null
 
+    // Shows a choice as taken at once. Off: only what `active` is bound to counts (the choice may fail)
+    property bool picksItself: true
+
     signal itemSelected(item: MenuItem)
 
     function syncDrawerMenuCount(open: bool): void {
@@ -321,7 +324,8 @@ MouseArea {
                                 disabled: !root.expanded
                                 onClicked: {
                                     root.itemSelected(item.modelData);
-                                    root.active = item.modelData;
+                                    if (root.picksItself)
+                                        root.active = item.modelData;
                                     item.modelData.clicked();
                                     root.expanded = false;
                                 }

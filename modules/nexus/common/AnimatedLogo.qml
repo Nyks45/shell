@@ -369,8 +369,10 @@ Item {
     }
 
     SequentialAnimation {
+        // Twice, then they rest: no endless drawing for a page left open
         running: root.visible
-        loops: Animation.Infinite
+        paused: running && !root.Window.active
+        loops: 1
 
         PauseAnimation {
             duration: 2500
@@ -378,7 +380,7 @@ Item {
 
         ParallelAnimation {
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star1
@@ -400,7 +402,7 @@ Item {
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star2
@@ -422,7 +424,7 @@ Item {
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star3
@@ -444,7 +446,7 @@ Item {
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star1
@@ -466,7 +468,7 @@ Item {
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star2
@@ -488,7 +490,7 @@ Item {
             }
 
             SequentialAnimation {
-                loops: Animation.Infinite
+                loops: 2
 
                 NumberAnimation {
                     target: root.star3

@@ -80,7 +80,7 @@ PageBase {
         }
 
         Timer {
-            running: root.visible
+            running: root.seen
             interval: 4000
             repeat: true
             onTriggered: if (!showProc.running)
@@ -178,15 +178,22 @@ PageBase {
             text: Tr.tr("Run the task now")
             subtext: root.info.Triggers ?? ""
             disabled: Admin.busy
-            onClicked: Admin.exec(["systemctl", ...(root.user ? ["--user"] : []), "start", root.unit.replace(/\.timer$/, ".service")], Tr.tr("Run %1").arg(root.title), () => root.load())
+            onClicked: Admin.exec(["systemctl", ...(root.user ? ["--user"] : []), "start", root.info.Triggers || root.unit.replace(/\.timer$/, ".service")], Tr.tr("Run %1").arg(root.title), () => root.load())
         }
 
         ToggleRow {
             visible: root.enabled === "enabled" || root.enabled === "disabled"
             text: Tr.tr("Start at boot")
-            subtext: root.user ? Tr.tr("When you sign in") : Tr.tr("When the computer starts")
+            subtext: root.confirm === "disable" ? Tr.tr("Turn it off again to confirm: the computer needs it to start properly") : root.user ? Tr.tr("When you sign in") : Tr.tr("When the computer starts")
             checked: root.enabled === "enabled"
-            onToggled: root.act([checked ? "enable" : "disable"], checked ? Tr.tr("Start %1 at boot").arg(root.title) : Tr.tr("Don't start %1 at boot").arg(root.title))
+            onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => root.enabled === "enabled");
+                if (want)
+                    root.act(["enable"], Tr.tr("Start %1 at boot").arg(root.title));
+                else
+                    root.guarded("disable", ["disable"], Tr.tr("Don't start %1 at boot").arg(root.title));
+            }
         }
 
         ToggleRow {
@@ -195,14 +202,15 @@ PageBase {
             subtext: root.confirm === "mask" ? Tr.tr("Click again: nothing can start it then") : Tr.tr("Nothing can start it, not even other services (mask)")
             checked: root.enabled === "masked"
             onToggled: {
-                if (checked && root.vital && root.confirm !== "mask") {
-                    checked = Qt.binding(() => root.enabled === "masked");
+                const want = checked;
+                checked = Qt.binding(() => root.enabled === "masked");
+                if (want && root.vital && root.confirm !== "mask") {
                     root.confirm = "mask";
                     confirmReset.restart();
                     return;
                 }
                 root.confirm = "";
-                root.act([checked ? "mask" : "unmask"], checked ? Tr.tr("Block %1").arg(root.title) : Tr.tr("Unblock %1").arg(root.title));
+                root.act([want ? "mask" : "unmask"], want ? Tr.tr("Block %1").arg(root.title) : Tr.tr("Unblock %1").arg(root.title));
             }
         }
 

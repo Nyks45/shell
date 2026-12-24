@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Caelestia.Components
 import Caelestia.Config
 import qs.components
 import qs.components.containers
@@ -16,6 +17,9 @@ ColumnLayout {
     required property string title
     required property NexusState nState
     property bool isSubPage
+    // Really in sight: not on a hidden workspace, behind the lock or with the screen off. For
+    // everything that is read again and again (`visible` stays true there)
+    readonly property bool seen: visible && Exposure.exposed && ShellState.desktopSeen
     // Shown inside another page (a merged page): no title or scroll area of
     // its own; dialogs open over the host's scroll area (hostFlickable)
     property bool embedded

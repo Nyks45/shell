@@ -182,6 +182,8 @@ PageBase {
         SelectRow {
             id: typeSelect
 
+            picksItself: true
+
             label: Tr.tr("VPN type")
             subtext: root.providerType === "custom" ? Tr.tr("Run your own connect and disconnect commands") : Tr.tr("Uses the built-in integration for %1").arg(root.builtInPresets[root.providerType] ?? root.providerType)
             segmentedAllowed: false

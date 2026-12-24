@@ -1,5 +1,6 @@
 #pragma once
 
+#include <qhash.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
 
@@ -31,6 +32,9 @@ public:
         const QString& text, const QString& plural, int n, const QString& context) const;
     // NOLINTEND(readability-identifier-naming)
 
+    // The English text something shown was translated from (what isn't known: itself)
+    Q_INVOKABLE [[nodiscard]] QString source(const QString& translated) const;
+
     Q_INVOKABLE [[nodiscard]] static QString mark(const QString& text, const QStringList& args = {});
     Q_INVOKABLE [[nodiscard]] static QString markCtx(
         const QString& text, const QString& context, const QStringList& args = {});
@@ -53,6 +57,7 @@ private:
     quint32 m_origs = 0;
     quint32 m_trans = 0;
     PluralRules m_plurals;
+    mutable QHash<QString, QString> m_sources;
 
     [[nodiscard]] static QStringList findSupportedLangs();
     void loadTranslations();

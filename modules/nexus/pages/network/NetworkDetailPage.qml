@@ -141,13 +141,19 @@ PageBase {
                 implicitWidth: forgetLayout.implicitWidth + Tokens.padding.extraLarge * 2
                 implicitHeight: forgetLayout.implicitHeight + Tokens.padding.medium * 2
 
-                onClicked: {
-                    Nmcli.forgetNetwork(root.ssid, result => {
-                        if (!result.success)
-                            Toaster.toast(Tr.tr("Couldn't forget this network"), result.error.trim(), "error", Toast.Error);
-                    });
-                    root.nState.closeSubPage();
-                }
+                onClicked: confirmDialog.ask({
+                    header: Tr.tr("Forget %1?").arg(root.ssid),
+                    body: Tr.tr("Its password is deleted here too: you'll need it to join again."),
+                    confirmLabel: Tr.tr("Forget"),
+                    icon: "delete",
+                    onConfirm: () => {
+                        Nmcli.forgetNetwork(root.ssid, result => {
+                            if (!result.success)
+                                Toaster.toast(Tr.tr("Couldn't forget this network"), result.error.trim(), "error", Toast.Error);
+                        });
+                        root.nState.closeSubPage();
+                    }
+                })
 
                 ColumnLayout {
                     id: forgetLayout
@@ -513,6 +519,12 @@ PageBase {
                     }
                 }
             }
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+
+            hostFlickable: root.flickable
         }
     }
 }

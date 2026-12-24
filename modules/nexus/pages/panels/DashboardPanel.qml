@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -192,12 +193,16 @@ PageBase {
         }
 
         Repeater {
-            model: root.visibleToggles
+            // By name: a change leaves the rows (a switch slides on, a moved row stays under the finger)
+            model: ScriptModel {
+                values: root.visibleToggles.map(e => e.id)
+            }
 
             ConnectedRect {
                 id: qtRow
 
-                required property var modelData
+                required property string modelData
+                readonly property bool shown: root.visibleToggles.find(e => e.id === modelData)?.enabled ?? false
                 required property int index
 
                 Layout.fillWidth: true
@@ -215,34 +220,34 @@ PageBase {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: root.toggleMeta[qtRow.modelData.id] ?? qtRow.modelData.id
+                        text: root.toggleMeta[qtRow.modelData] ?? qtRow.modelData
                         font: Tokens.font.body.small
                         elide: Text.ElideRight
                     }
 
                     IconButton {
-                        visible: qtRow.modelData.id !== "wifi" && qtRow.modelData.id !== "bluetooth"
+                        visible: qtRow.modelData !== "wifi" && qtRow.modelData !== "bluetooth"
                         icon: "arrow_upward"
                         type: IconButton.Text
                         disabled: {
                             const prev = root.visibleToggles[qtRow.index - 1];
                             return !prev || prev.id === "wifi" || prev.id === "bluetooth";
                         }
-                        onClicked: root.moveToggle(qtRow.modelData.id, -1)
+                        onClicked: root.moveToggle(qtRow.modelData, -1)
                     }
 
                     IconButton {
-                        visible: qtRow.modelData.id !== "wifi" && qtRow.modelData.id !== "bluetooth"
+                        visible: qtRow.modelData !== "wifi" && qtRow.modelData !== "bluetooth"
                         icon: "arrow_downward"
                         type: IconButton.Text
                         disabled: qtRow.index >= root.visibleToggles.length - 1
-                        onClicked: root.moveToggle(qtRow.modelData.id, 1)
+                        onClicked: root.moveToggle(qtRow.modelData, 1)
                     }
 
                     StyledSwitch {
                         cLayer: 2
-                        checked: qtRow.modelData.enabled
-                        onToggled: root.setToggleEnabled(qtRow.modelData.id, checked)
+                        checked: qtRow.shown
+                        onToggled: root.setToggleEnabled(qtRow.modelData, checked)
                     }
                 }
             }

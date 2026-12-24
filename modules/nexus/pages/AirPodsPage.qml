@@ -197,7 +197,7 @@ PageBase {
             icon: "bluetooth_connected"
             text: Tr.tr("Connect")
             subtext: root.btDevice?.state === BluetoothDeviceState.Connecting ? Tr.tr("Connecting…") : ""
-            onClicked: root.btDevice.connect()
+            onClicked: BluetoothAgent.connectTo(root.btDevice)
         }
 
         ToggleRow {

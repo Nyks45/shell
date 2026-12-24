@@ -1,5 +1,6 @@
 #include "cutils.hpp"
 
+#include <xkbcommon/xkbcommon.h>
 #include <qdir.h>
 #include <qfileinfo.h>
 #include <qloggingcategory.h>
@@ -128,6 +129,19 @@ QString CUtils::toLocalFile(const QUrl& url) {
 
 bool CUtils::fileExists(const QString& path) {
     return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+QString CUtils::keyName(const QString& text) {
+    if (xkb_keysym_from_name(text.toUtf8().constData(), XKB_KEYSYM_CASE_INSENSITIVE) != XKB_KEY_NoSymbol)
+        return text;
+    const auto letters = text.toLower().toUcs4();
+    if (letters.size() != 1)
+        return {};
+    const auto sym = xkb_utf32_to_keysym(letters.first());
+    char name[64];
+    if (sym == XKB_KEY_NoSymbol || xkb_keysym_get_name(sym, name, sizeof(name)) <= 0)
+        return {};
+    return QString::fromUtf8(name);
 }
 
 bool CUtils::hasGameWindow(const QList<int>& pids) {

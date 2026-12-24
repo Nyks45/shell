@@ -4,6 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
+import Caelestia
+import Caelestia.I18n
 import qs.utils
 
 // Bluetooth pairing agent (org.bluez.Agent1 via caelestia-bt-agent):
@@ -44,6 +46,39 @@ Singleton {
             return;
         }
         adapter.enabled = true;
+    }
+
+    // Connect, and say so when it doesn't answer (BlueZ just goes back to "disconnected")
+    property BluetoothDevice _trying: null
+
+    function connectTo(device: BluetoothDevice): void {
+        if (!device)
+            return;
+        _trying = device;
+        tryTimer.restart();
+        device.connect();
+    }
+
+    Connections {
+        function onStateChanged(): void {
+            const device = root._trying;
+            if (device.state === BluetoothDeviceState.Connected) {
+                root._trying = null;
+            } else if (device.state === BluetoothDeviceState.Disconnected) {
+                root._trying = null;
+                Toaster.toast(Tr.tr("%1 didn't answer").arg(device.name), Tr.tr("Is it on, near, and not connected to something else?"), "bluetooth_disabled", Toast.Warning);
+            }
+        }
+
+        target: root._trying
+        enabled: !!root._trying
+    }
+
+    Timer {
+        id: tryTimer
+
+        interval: 45000
+        onTriggered: root._trying = null
     }
 
     function addHost(item: Item): void {

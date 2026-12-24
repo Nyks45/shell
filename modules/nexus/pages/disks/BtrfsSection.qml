@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Io
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -90,7 +91,7 @@ ColumnLayout {
     }
 
     Timer {
-        running: root.scrubRunning
+        running: root.scrubRunning && root.visible && root.Exposure.exposed && ShellState.desktopSeen
         interval: 3000
         repeat: true
         onTriggered: scrubProc.running = true

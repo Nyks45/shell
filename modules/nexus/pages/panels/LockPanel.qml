@@ -82,8 +82,21 @@ PageBase {
         loadFaces()
 
     // The camera's state (face unlock needs it on), kept live while open
-    Component.onCompleted: Laptop.use()
-    Component.onDestruction: Laptop.release()
+    property bool using
+
+    function useLaptop(on: bool): void {
+        if (on === using)
+            return;
+        using = on;
+        if (on)
+            Laptop.use();
+        else
+            Laptop.release();
+    }
+
+    Component.onCompleted: useLaptop(seen)
+    Component.onDestruction: useLaptop(false)
+    onSeenChanged: useLaptop(seen)
 
     title: Tr.tr("Lock screen")
     isSubPage: false
@@ -213,7 +226,13 @@ PageBase {
                 subtext: Tr.tr("Added %1 · remove").arg(modelData.time)
                 trailingIcon: "delete"
                 disabled: root.faceBusy !== ""
-                onClicked: root.removeFace(modelData.id)
+                onClicked: confirmDialog.ask({
+                    header: Tr.tr("Remove %1?").arg(text),
+                    body: Tr.tr("This face no longer unlocks the computer. A new scan takes about 20 seconds."),
+                    confirmLabel: Tr.tr("Remove"),
+                    icon: "delete",
+                    onConfirm: () => root.removeFace(modelData.id)
+                })
             }
         }
 
@@ -254,6 +273,12 @@ PageBase {
                     root.checked = true;
                 }
             }
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+
+            hostFlickable: root.flickable
         }
     }
 }

@@ -169,8 +169,10 @@ PageBase {
                                 text: device.connected ? Tr.trCtx("Disconnect", "button") : Tr.trCtx("Connect", "button")
                                 type: TextButton.Tonal
                                 onClicked: {
-                                    if (device.modelData)
-                                        device.modelData.connected = !device.connected;
+                                    if (device.connected)
+                                        device.modelData.disconnect();
+                                    else
+                                        BluetoothAgent.connectTo(device.modelData);
                                 }
                             }
                         }

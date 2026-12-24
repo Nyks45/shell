@@ -177,13 +177,25 @@ PageBase {
                     IconButton {
                         type: IconButton.Text
                         icon: "save"
-                        onClicked: WindowLayouts.save(layoutRow.modelData.name)
+                        onClicked: confirmDialog.ask({
+                            header: Tr.tr("Replace %1?").arg(layoutRow.modelData.name),
+                            body: Tr.tr("It will hold the windows as they are open now."),
+                            confirmLabel: Tr.tr("Replace"),
+                            icon: "save",
+                            onConfirm: () => WindowLayouts.save(layoutRow.modelData.name)
+                        })
                     }
 
                     IconButton {
                         type: IconButton.Text
                         icon: "delete"
-                        onClicked: WindowLayouts.remove(layoutRow.modelData.name)
+                        onClicked: confirmDialog.ask({
+                            header: Tr.tr("Delete %1?").arg(layoutRow.modelData.name),
+                            body: Tr.tr("Your windows stay as they are; only this saved layout goes."),
+                            confirmLabel: Tr.tr("Delete"),
+                            icon: "delete",
+                            onConfirm: () => WindowLayouts.remove(layoutRow.modelData.name)
+                        })
                     }
                 }
             }
@@ -531,6 +543,12 @@ PageBase {
                     widthPresetsRow.toggleWidth(pct);
                 clear();
             }
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+
+            hostFlickable: root.flickable
         }
     }
 }

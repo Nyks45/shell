@@ -112,6 +112,8 @@ PageBase {
         SelectRow {
             id: securitySelect
 
+            picksItself: true
+
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
             label: Tr.tr("Security")
             // TRANSLATORS: WPA/WPA2/WPA3 are protocol names, leave them untranslated

@@ -85,6 +85,28 @@ Singleton {
 
     property bool quietCheck
 
+    // The package folders' times when `installed` was read: changed since (pacman in a terminal), it's read again
+    property string installedStamp
+
+    function wantInstalled(): void {
+        if (!installedProc.running && !stampProc.running)
+            stampProc.running = true;
+    }
+
+    Process {
+        id: stampProc
+
+        command: ["sh", "-c", 'stat -c %Y /var/lib/pacman/local /var/lib/flatpak/app "$HOME/.local/share/flatpak/app" 2>/dev/null; true']
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (root.installed && text === root.installedStamp)
+                    return;
+                root.installedStamp = text;
+                root.loadInstalled();
+            }
+        }
+    }
+
     function loadInstalled(): void {
         loadingInstalled = true;
         installedProc.running = true;

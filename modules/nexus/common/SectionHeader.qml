@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.services
 
@@ -33,7 +34,8 @@ ConnectedRect {
     readonly property bool atTop: Rows.isAtTop(root)
 
     function guessIcon(t: string): string {
-        const s = (t ?? "").toLowerCase();
+        // (the words below are English)
+        const s = Tr.source(t ?? "").toLowerCase();
         const table = [
             [/blur|glass|transparen|opacity/, "blur_on"],
             [/wallpaper|background/, "wallpaper"],

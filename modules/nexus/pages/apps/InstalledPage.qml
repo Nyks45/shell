@@ -62,8 +62,7 @@ PageBase {
 
     title: Tr.tr("Installed")
 
-    Component.onCompleted: if (!Packages.installed)
-        Packages.loadInstalled()
+    Component.onCompleted: Packages.wantInstalled()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

@@ -189,7 +189,11 @@ PageBase {
             text: Tr.tr("Automatic priorities (ananicy-cpp)")
             subtext: Tr.tr("Gives known apps and games higher or lower priority by rules. Turn off if a game stutters with a scheduler above, and don't use it together with GameMode")
             checked: !!root.scx?.ananicy
-            onToggled: Admin.run("ananicy", [checked ? "on" : "off"], checked ? Tr.tr("Turn on automatic priorities") : Tr.tr("Turn off automatic priorities"), () => root.load())
+            onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => !!root.scx?.ananicy);
+                Admin.run("ananicy", [want ? "on" : "off"], want ? Tr.tr("Turn on automatic priorities") : Tr.tr("Turn off automatic priorities"), () => root.load());
+            }
         }
 
         SectionHeader {

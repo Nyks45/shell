@@ -9,6 +9,10 @@ import qs.services
 Singleton {
     property ShellRoot shellRoot
     property bool dpmsOff: false
+    // Set by the lock screen
+    property bool locked: false
+    // Someone can see the desktop: nothing in a window needs to be kept fresh otherwise
+    readonly property bool desktopSeen: !dpmsOff && !locked
     // The presence sensor sees someone again after nobody was there (LaptopMonitor)
     signal cameBack
     property bool _autoTouchMode: false

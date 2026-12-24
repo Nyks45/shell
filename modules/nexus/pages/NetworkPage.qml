@@ -34,7 +34,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         Timer {
-            running: root.visible && Nmcli.hasWifiHardware && Nmcli.wifiEnabled
+            running: root.seen && Nmcli.hasWifiHardware && Nmcli.wifiEnabled
             repeat: true
             triggeredOnStart: true
             interval: GlobalConfig.nexus.networkRescanInterval
@@ -145,7 +145,7 @@ PageBase {
             onToggled: VPN.toggle()
 
             Timer {
-                running: root.visible
+                running: root.seen
                 repeat: true
                 triggeredOnStart: true
                 interval: 5000
@@ -480,7 +480,11 @@ PageBase {
             }
             checked: AdBlocker.active
             disabled: AdBlocker.busy
-            onToggled: AdBlocker.setEnabled(checked)
+            onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => AdBlocker.active);
+                AdBlocker.setEnabled(want);
+            }
         }
 
         NavRow {

@@ -18,8 +18,7 @@ PageBase {
     readonly property bool favouriteByRegex: app && matchedByRegex(GlobalConfig.launcher.favouriteApps, app.id)
     readonly property bool hiddenByRegex: app && matchedByRegex(GlobalConfig.launcher.hiddenApps, app.id)
 
-    Component.onCompleted: if (!Packages.installed)
-        Packages.loadInstalled()
+    Component.onCompleted: Packages.wantInstalled()
 
     function isRegexEntry(s: string): bool {
         return /^\^.*\$$/.test(s);

@@ -108,14 +108,8 @@ def xe_card():
     return None, ""
 
 
-def c_gpu(args):
-    """The integrated Intel GPU (xe): per GT (graphics, media) its idle residency
-    (busy % = the page's difference between two reads), clocks, clock limits, power
-    profile and throttle reasons; and the graphics stack's versions."""
-    dev, drv = xe_card()
-    if not dev:
-        out({"intel": False})
-        return
+def gpu_facts(d, dev, drv):
+    """What doesn't change while the page is open: the name, the packages, the driver's settings."""
     slot = os.path.basename(os.path.realpath(dev))
     name = sh("lspci", "-s", slot, "-mm").strip()
     m = re.findall(r'"([^"]*)"', name)
@@ -129,8 +123,30 @@ def c_gpu(args):
         cpu = re.search(r"Ultra (\d)", _read("/proc/cpuinfo"))
         if cpu:
             name = name.replace("130V/140V", "130V" if cpu.group(1) == "5" else "140V")
-    d = {"intel": True, "driver": drv, "name": name, "slot": slot,
-         "t": time.monotonic() * 1000, "gts": []}
+    d["name"], d["slot"] = name, slot
+    pkgs = {}
+    for line in sh("pacman", "-Q", "mesa", "vulkan-intel", "intel-media-driver", "vpl-gpu-rt", "intel-compute-runtime").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            pkgs[parts[0]] = re.sub(r"^\d+:", "", parts[1])
+    d["packages"] = pkgs
+    d["vaDriver"] = os.environ.get("LIBVA_DRIVER_NAME", "")
+    # (the module's parameters are root-only: the kernel command line has the ones set)
+    d["params"] = dict(re.findall(rf"\b{drv}\.(\w+)=(\S+)", _read("/proc/cmdline")))
+    d["kept"] = os.path.exists(XE_UNITS)
+
+
+def c_gpu(args):
+    """The integrated Intel GPU (xe; "live": only what changes): per GT (graphics, media) its idle residency
+    (busy % = the page's difference between two reads), clocks, clock limits, power
+    profile and throttle reasons; and the graphics stack's versions."""
+    dev, drv = xe_card()
+    if not dev:
+        out({"intel": False})
+        return
+    d = {"intel": True, "driver": drv, "t": time.monotonic() * 1000, "gts": []}
+    if args[:1] != ["live"]:
+        gpu_facts(d, dev, drv)
     for gt in sorted(glob.glob(os.path.join(dev, "tile*/gt*"))):
         f = os.path.join(gt, "freq0")
         g = {"id": os.path.basename(gt), "label": XE_GT_NAMES.get(os.path.basename(gt), os.path.basename(gt)),
@@ -147,16 +163,6 @@ def c_gpu(args):
         g["powerProfiles"] = [w.strip("[]") for w in prof.split()]
         g["powerProfile"] = next((w.strip("[]") for w in prof.split() if w.startswith("[")), "")
         d["gts"].append(g)
-    pkgs = {}
-    for line in sh("pacman", "-Q", "mesa", "vulkan-intel", "intel-media-driver", "vpl-gpu-rt", "intel-compute-runtime").splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            pkgs[parts[0]] = re.sub(r"^\d+:", "", parts[1])
-    d["packages"] = pkgs
-    d["vaDriver"] = os.environ.get("LIBVA_DRIVER_NAME", "")
-    # (the module's parameters are root-only: the kernel command line has the ones set)
-    d["params"] = dict(re.findall(rf"\b{drv}\.(\w+)=(\S+)", _read("/proc/cmdline")))
-    d["kept"] = os.path.exists(XE_UNITS)
     out(d)
 
 
@@ -384,6 +390,21 @@ def set_vdf_name(d, name):
     write_atomic(p, t)
 
 
+def folder_user(folder):
+    """The name of a program running from inside the folder, or ''."""
+    inside = os.path.realpath(folder) + "/"
+    for p in glob.glob("/proc/[0-9]*"):
+        try:
+            if os.readlink(p + "/exe").startswith(inside):
+                return open(p + "/comm").read().strip()
+            with open(p + "/maps") as f:
+                if inside in f.read():
+                    return open(p + "/comm").read().strip()
+        except OSError:
+            continue
+    return ""
+
+
 def c_install(args):
     source, tag, target = args[0], args[1], args[2]
     latest = "--latest" in args
@@ -440,9 +461,22 @@ def c_install(args):
         final = os.path.join(dest, src["latest"] if latest and src.get("latest") else tops[0])
         if latest and src.get("latest"):
             set_vdf_name(top, src["latest"])
+        # Beside the old one first, then swapped by name: no moment without it, nothing half copied
+        user = folder_user(final)
+        if user:
+            sys.exit(f"{user} is running with it: close the game first")
+        new, old = final + ".caelestia-new", final + ".caelestia-old"
+        for left in (new, old):
+            shutil.rmtree(left, ignore_errors=True)
+        try:
+            shutil.move(top, new)
+        except BaseException:
+            shutil.rmtree(new, ignore_errors=True)
+            raise
         if os.path.exists(final):
-            shutil.rmtree(final)
-        shutil.move(top, final)
+            os.rename(final, old)
+        os.rename(new, final)
+        shutil.rmtree(old, ignore_errors=True)
     print(f"Installed {os.path.basename(final)} for {target}", flush=True)
 
 
@@ -583,38 +617,60 @@ MANGO_KEY = re.compile(r"^[a-z_0-9]+$")
 MANGO_DEFAULT_ON = {"fps", "frame_timing", "cpu_stats", "gpu_stats", "text_outline"}
 
 
-def c_mangohud(args):
+def mango_options(lines):
     opts = {}
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        k, eq, v = line.partition("=")
+        k, v = k.strip(), v.strip()
+        opts[k] = (False if v == "0" and k in MANGO_DEFAULT_ON else v) if eq else True
+    return opts
+
+
+def c_mangohud(args):
     try:
-        for line in open(MANGO):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            k, _, v = line.partition("=")
-            k, v = k.strip(), v.strip()
-            opts[k] = (False if v == "0" and k in MANGO_DEFAULT_ON else v) if _ else True
+        opts = mango_options(open(MANGO).read().splitlines())
     except OSError:
-        pass
+        opts = {}
     out({"file": MANGO, "exists": os.path.exists(MANGO), "options": opts})
 
 
 def c_mangohud_set(args):
     opts = json.loads(sys.stdin.read() or "{}")
-    lines = ["# MangoHud: written by Settings › Gaming › Overlay (other options you add are kept)"]
+    new = {}
     for k, v in opts.items():
         if not MANGO_KEY.match(k):
-            sys.exit(f"not an option name: {k}")
+            continue  # (one written by hand that this page doesn't know: its line stays)
         if v is True:
-            lines.append(k)
+            new[k] = k
         elif v is False or v is None:
-            if k in MANGO_DEFAULT_ON and v is False:
-                lines.append(f"{k}=0")
-            continue
+            new[k] = f"{k}=0" if k in MANGO_DEFAULT_ON and v is False else None
         else:
             v = str(v)
             if "\n" in v or len(v) > 200:
                 sys.exit("not allowed in a value")
-            lines.append(f"{k}={v}")
+            new[k] = f"{k}={v}"
+    try:
+        old = open(MANGO).read().splitlines()
+    except OSError:
+        old = ["# MangoHud: written by Settings › Gaming › Overlay (other options you add are kept)"]
+    was = mango_options(old)
+    for k in was:  # taken out by the page
+        if k not in opts and MANGO_KEY.match(k):
+            new[k] = None
+    lines, done = [], set()
+    for line in old:
+        k = re.split(r"[=\s]", line.strip(), maxsplit=1)[0]
+        if k not in new or (k in opts and opts[k] == was.get(k)):
+            lines.append(line)
+            done.add(k)
+        elif k not in done:
+            done.add(k)
+            if new[k] is not None:
+                lines.append(new[k])
+    lines += [text for k, text in new.items() if k not in done and text is not None]
     os.makedirs(os.path.dirname(MANGO), exist_ok=True)
     tmp = MANGO + ".tmp"
     open(tmp, "w").write("\n".join(lines) + "\n")
@@ -810,6 +866,26 @@ def apply_env(pairs, changes):
 EXTRA_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,80}$")
 
 
+class OtherEnv(list):
+    """The wanted extra variables; `keep` names those that stay untouched."""
+
+    def __init__(self, items, keep):
+        super().__init__(items)
+        self.keep = keep
+
+    def merge(self, pairs):
+        """pairs [(k, v, raw)] as they are now -> as wanted: order and raw text of unchanged ones kept"""
+        want = {k: v for k, v, _ in self}
+        res = []
+        for k, v, raw in pairs:
+            if k in ENV_KEYS or (k in self.keep and k not in want):
+                res.append((k, v, raw))
+            elif k in want:
+                res.append((k, want[k], raw if want[k] == v else ""))
+                del want[k]
+        return res + [(k, v, "") for k, v in want.items()]
+
+
 def check_changes(req):
     env = req.get("env") or {}
     for k, v in env.items():
@@ -848,6 +924,9 @@ def check_changes(req):
             if not pat.match(ev):
                 sys.exit("not allowed in an extra environment value")
             other_env.append((ek, ev, ""))
+        # Extra variables the page showed but can't edit ($HOME, quotes...): left as they are
+        keep = {str(k) for k in req.get("keepEnv") or []}
+        other_env = OtherEnv(other_env, keep)
     custom_wrappers = None
     if "wrappers" in req and req["wrappers"] is not None:
         raw_wrap = req["wrappers"]
@@ -857,7 +936,10 @@ def check_changes(req):
         # ("gamescope -W 2560 --"): a list of words, each like a VALUE word
         custom_wrappers = []
         for entry in raw_wrap:
-            words = str(entry).split()
+            try:
+                words = shlex.split(str(entry))
+            except ValueError:
+                sys.exit("a quote isn't closed in a wrapper")
             if not words:
                 continue
             if words[0] in ("mangohud", PERF):
@@ -869,23 +951,39 @@ def check_changes(req):
     return {k: (None if v is None else str(v)) for k, v in env.items()}, proton, req_args, other_env, custom_wrappers
 
 
-def running(*names):
-    for n in names:
-        if sh("pgrep", "-x", n).strip():
-            return True
-    return False
+def open_launchers():
+    """The launchers that run now, in one walk through the processes."""
+    found = set()
+    for p in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            with open(p) as f:
+                name = f.read().strip()
+            if name in ("steam", "lutris", "heroic"):
+                found.add(name)
+            elif name == "faugus-launcher":
+                found.add("faugus")
+            elif name == "python3":
+                with open(p[:-4] + "cmdline") as f:
+                    line = f.read().replace("\0", " ").rstrip()
+                if re.search(r"-m faugus\.(launcher|tray_only)\b", line) or line.endswith("/faugus-launcher"):
+                    found.add("faugus")
+        except (OSError, UnicodeDecodeError):
+            continue
+    return found
+
+
+def running(name):
+    return name in open_launchers()
 
 
 def faugus_running():
-    for p in sh("pgrep", "-a", "python3").splitlines():
-        if re.search(r"-m faugus\.(launcher|tray_only)\b", p) or p.rstrip().endswith("/faugus-launcher"):
-            return True
-    return bool(sh("pgrep", "-x", "faugus-launcher").strip())
+    return running("faugus")
 
 
 def c_launchers(args):
     """launchers: which of them run now ({"steam": true, ...})"""
-    print(json.dumps({"steam": running("steam"), "lutris": running("lutris"), "faugus": faugus_running()}))
+    now = open_launchers()
+    print(json.dumps({n: n in now for n in ("steam", "lutris", "faugus", "heroic")}))
 
 
 def file_mtime(p):
@@ -1118,7 +1216,7 @@ def steam_shortcut_games(user, mapping):
                       "cover": cover, "hero": hero, "logo": logo,
                       "proton": mapping.get(appid, "") if windows else None,
                       "env": {k: v for k, v, _ in env if k in ENV_KEYS},
-                      "otherEnv": [raw for k, _, raw in env if k not in ENV_KEYS],
+                      "otherEnv": [f"{k}={v}" for k, v, _ in env if k not in ENV_KEYS],
                       "mangohud": "mangohud" in [v for _, v in wrappers], "perf": PERF in [v for _, v in wrappers],
                       "wrappers": [raw for raw, v in wrappers if v not in ("mangohud", PERF)], "args": after,
                       "launchOptions": sc_get(entry, "LaunchOptions"), "size": 0,
@@ -1176,7 +1274,7 @@ def steam_games():
         games.append({"key": f"steam:{appid}", "launcher": "steam", "id": appid, "title": name,
                       "cover": steam_cover(appid), "hero": hero, "logo": logo, "proton": mapping.get(appid, ""),
                       "env": {k: v for k, v, _ in env if k in ENV_KEYS},
-                      "otherEnv": [raw for k, _, raw in env if k not in ENV_KEYS],
+                      "otherEnv": [f"{k}={v}" for k, v, _ in env if k not in ENV_KEYS],
                       "mangohud": "mangohud" in [v for _, v in wrappers], "perf": PERF in [v for _, v in wrappers],
                       "wrappers": [raw for raw, v in wrappers if v not in ("mangohud", PERF)], "args": after,
                       "launchOptions": opts, "size": int(vdf_get(st, "SizeOnDisk", "0") or 0),
@@ -1194,10 +1292,10 @@ def _merge_launch_opts(opts, env_changes, req_args, other_env, custom_wrappers, 
     env, wrappers, after = split_launch(opts)
     env = apply_env(env, env_changes)
     if other_env is not None:
-        env = [item for item in env if item[0] in ENV_KEYS] + other_env
+        env = other_env.merge(env)
     if custom_wrappers is not None:
         managed = [w for w in wrappers if w[1] in ("mangohud", PERF)]
-        wrappers = [(w, w) for cmd in custom_wrappers for w in cmd] + managed
+        wrappers = [(shlex.quote(w), w) for cmd in custom_wrappers for w in cmd] + managed
     for name, key in (("mangohud", "mangohud"), (PERF, "perf")):
         if key in req:
             wrappers = [w for w in wrappers if w[1] != name]
@@ -1308,7 +1406,7 @@ def lutris_games():
                       "runner": runner or "", "proton": (cfg.get("wine") or {}).get("version", "") if runner == "wine" else None,
                       "env": {k: str(v) for k, v in env.items() if k in ENV_KEYS},
                       "otherEnv": [f"{k}={v}" for k, v in env.items() if k not in ENV_KEYS],
-                      "mangohud": bool(system.get("mangohud")), "perf": system.get("prefix_command") == PERF,
+                      "mangohud": bool(system.get("mangohud")), "perf": str(system.get("prefix_command") or "").split(" ")[0] == PERF,
                       "args": str(game_sec.get("args", "") or ""),
                       "_exe": exe_full, "_targetAppid": str(game_sec.get("appid", "") or ""),
                       "lastPlayed": int(lastplayed or 0), "state": "installed", "path": directory or "",
@@ -1319,6 +1417,8 @@ def lutris_games():
 def lutris_write(path, cfg):
     yaml = lutris_yaml()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.exists(path):
+        shutil.copy2(path, path + ".caelestia-bak")
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(yaml.safe_dump(cfg, default_flow_style=False))
@@ -1340,9 +1440,7 @@ def lutris_set(gid, req):
     if env_changes or other_env is not None:
         env = dict(system.get("env") or {})
         if other_env is not None:
-            env = {k: v for k, v in env.items() if k in ENV_KEYS}
-            for k, v, _ in other_env:
-                env[k] = v
+            env = {k: v for k, v, _ in other_env.merge([(k, v, "") for k, v in env.items()])}
         for k, v in env_changes.items():
             if v is None:
                 env.pop(k, None)
@@ -1362,10 +1460,16 @@ def lutris_set(gid, req):
         else:
             system.pop("mangohud", None)
     if "perf" in req:
+        # In front of the game's own prefix (gamescope, prime-run), which stays
+        words = [w for w in str(system.get("prefix_command") or "").split(" ") if w]
+        if words and words[0] == PERF:
+            words.pop(0)
         if req["perf"]:
-            system["prefix_command"] = PERF
-        elif system.get("prefix_command") == PERF:
-            system.pop("prefix_command")
+            words.insert(0, PERF)
+        if words:
+            system["prefix_command"] = " ".join(words)
+        else:
+            system.pop("prefix_command", None)
     if proton is not None:
         if row[1] != "wine":
             sys.exit("this game doesn't run with Wine/Proton")
@@ -1448,7 +1552,7 @@ def faugus_games():
         games.append({"key": f"faugus:{g['gameid']}", "launcher": "faugus", "id": g["gameid"], "title": g.get("title", g["gameid"]),
                       "cover": cover if cover and os.path.exists(os.path.expanduser(cover)) else "",
                       "proton": g.get("runner", ""), "env": {k: v for k, v, _ in env if k in ENV_KEYS},
-                      "otherEnv": [raw for k, _, raw in env if k not in ENV_KEYS],
+                      "otherEnv": [f"{k}={v}" for k, v, _ in env if k not in ENV_KEYS],
                       "wrappers": rest,
                       "mangohud": bool(g.get("mangohud")), "perf": None, "args": g.get("game_arguments", ""),
                       "lastPlayed": int(g.get("last_played") or 0) if str(g.get("last_played") or "0").isdigit() else 0,
@@ -1468,9 +1572,9 @@ def faugus_set(gid, req):
     if env_changes or other_env is not None or custom_wrappers is not None:
         env, rest = faugus_split(g.get("launch_arguments", ""))
         if other_env is not None:
-            env = [item for item in env if item[0] in ENV_KEYS] + other_env
+            env = other_env.merge(env)
         if custom_wrappers is not None:
-            rest = [w for cmd in custom_wrappers for w in cmd]
+            rest = [shlex.quote(w) for cmd in custom_wrappers for w in cmd]
         env = apply_env(env, env_changes)
         g["launch_arguments"] = " ".join([raw or f"{k}={shlex.quote(v)}" for k, v, raw in env] + rest)
     if req_args is not None:
@@ -1548,7 +1652,7 @@ def heroic_games():
                       "env": {k: v for k, v in env.items() if k in ENV_KEYS},
                       "otherEnv": [f"{k}={v}" for k, v in env.items() if k not in ENV_KEYS],
                       # each wrapper with its own arguments ("exe args"), so editing keeps them
-                      "wrappers": [" ".join([w["exe"]] + ([str(w["args"])] if w.get("args") else [])) for w in wrapper_opts if w["exe"] != PERF],
+                      "wrappers": [" ".join([shlex.quote(w["exe"])] + ([str(w["args"])] if w.get("args") else [])) for w in wrapper_opts if w["exe"] != PERF],
                       "mangohud": bool(cfg.get("showMangohud")), "perf": PERF in wrappers, "args": cfg.get("launcherArgs", ""),
                       "lastPlayed": 0, "state": "installed", "path": path, "runner": runner,
                       "play": ["xdg-open", f"heroic://launch?appName={app}&runner={runner}"], "removable": False})
@@ -1566,10 +1670,10 @@ def heroic_set(app, req):
     data = json.load(open(p)) if os.path.exists(p) else {}
     cfg = data.setdefault(app, {})
     if env_changes or other_env is not None:
-        envs = [e for e in cfg.get("enviromentOptions", []) if isinstance(e, dict)]
+        pairs = [(e.get("key"), str(e.get("value", "")), "") for e in cfg.get("enviromentOptions", []) if isinstance(e, dict)]
         if other_env is not None:
-            envs = [e for e in envs if e.get("key") in ENV_KEYS] + [{"key": k, "value": v} for k, v, _ in other_env]
-        pairs = apply_env([(e.get("key"), str(e.get("value", "")), "") for e in envs], env_changes)
+            pairs = other_env.merge(pairs)
+        pairs = apply_env(pairs, env_changes)
         cfg["enviromentOptions"] = [{"key": k, "value": v} for k, v, _ in pairs]
     if req_args is not None:
         if req_args:
@@ -1579,7 +1683,7 @@ def heroic_set(app, req):
     if custom_wrappers is not None:
         # Heroic keeps each wrapper as {exe, args}: the first word and the rest
         kept = [w for w in cfg.get("wrapperOptions", []) if isinstance(w, dict) and w.get("exe") == PERF]
-        cfg["wrapperOptions"] = kept + [{"exe": cmd[0], "args": " ".join(cmd[1:])} for cmd in custom_wrappers]
+        cfg["wrapperOptions"] = kept + [{"exe": cmd[0], "args": " ".join(shlex.quote(w) for w in cmd[1:])} for cmd in custom_wrappers]
     if "mangohud" in req:
         cfg["showMangohud"] = bool(req["mangohud"])
     if "perf" in req:
@@ -1673,8 +1777,10 @@ def _merge_delegated(wrapper, target):
     merged["otherEnv"] = list(target.get("otherEnv") or wrapper.get("otherEnv") or [])
     merged["mangohud"] = bool(target.get("mangohud") or wrapper.get("mangohud"))
     merged["perf"] = target.get("perf") if target.get("perf") is not None else wrapper.get("perf")
-    if target.get("args"):
-        merged["args"] = target["args"]
+    # The real game's own, also when it has none: Steam's only start the other launcher
+    merged["args"] = target.get("args") or ""
+    merged["wrappers"] = list(target.get("wrappers") or [])
+    merged["launchOptions"] = target.get("launchOptions") or ""
     if target.get("path"):
         merged["path"] = target["path"]
     if target.get("size", 0) > merged.get("size", 0):
@@ -1794,15 +1900,16 @@ def stamp():
     (a folder's mtime changes when a file is added or removed in it)."""
     paths = [os.path.join(STEAM_ROOT, "config/config.vdf"), os.path.join(LUTRIS_DATA, "pga.db"),
              os.path.join(LUTRIS_DATA, "games"), FAUGUS_GAMES, os.path.dirname(FAUGUS_GAMES)]
-    paths += [os.path.join(l, "steamapps") for l in steam_libraries()]
     paths += glob.glob(os.path.join(STEAM_ROOT, "userdata/*/config/localconfig.vdf"))
     hd = heroic_dir()
     if hd:
         paths += [os.path.join(hd, f) for f in ("legendaryConfig/legendary/installed.json", "gog_store/installed.json",
                                                  "sideload_apps/library.json", "GamesConfig")]
     # and which launchers are open (their games' settings can't change meanwhile)
-    open_now = [running("steam"), running("lutris"), faugus_running(), running("heroic")]
-    return hashlib.sha1(repr([(p, file_mtime(p)) for p in paths] + open_now).encode()).hexdigest()[:16]
+    open_now = sorted(open_launchers())
+    # Steam's games by their files' names: the folder's own time changes all through a download
+    apps = [sorted(os.path.basename(p) for p in glob.glob(os.path.join(glob.escape(l), "steamapps/appmanifest_*.acf"))) for l in steam_libraries()]
+    return hashlib.sha1(repr([(p, file_mtime(p)) for p in paths] + apps + open_now).encode()).hexdigest()[:16]
 
 
 def c_library_stamp(args):

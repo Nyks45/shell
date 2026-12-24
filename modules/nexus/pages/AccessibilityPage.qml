@@ -23,7 +23,10 @@ PageBase {
 
     function setAnimations(on: bool): void {
         HyprSettings.setOption("animations:enabled", on);
-        GlobalConfig.appearance.anim.durations.scale = on ? 1 : 0.01;
+        const speed = GlobalConfig.appearance.anim.durations.scale;
+        if (!on && speed > 0.05)
+            HyprSettings.setAnimationSpeed(speed);
+        GlobalConfig.appearance.anim.durations.scale = on ? HyprSettings.saved.animationSpeed || 1 : 0.01;
         AppLook.set("org.gnome.desktop.interface", "enable-animations", on);
     }
 

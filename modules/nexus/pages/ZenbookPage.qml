@@ -104,8 +104,21 @@ PageBase {
 
     title: Tr.tr("Zenbook")
 
-    Component.onCompleted: Laptop.use()
-    Component.onDestruction: Laptop.release()
+    property bool using
+
+    function useLaptop(on: bool): void {
+        if (on === using)
+            return;
+        using = on;
+        if (on)
+            Laptop.use();
+        else
+            Laptop.release();
+    }
+
+    Component.onCompleted: useLaptop(seen)
+    Component.onDestruction: useLaptop(false)
+    onSeenChanged: useLaptop(seen)
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -340,7 +353,7 @@ PageBase {
             visible: Laptop.chargeLimit > 0 && Laptop.chargeLimit < 100
             icon: "bolt"
             text: Tr.tr("Charge to 100% once")
-            subtext: Tr.tr("For a long day away from a charger; the limit returns after the next restart")
+            subtext: Tr.tr("For travel: your saved limit comes back once the battery is full")
             disabled: root.chargeLimitPending
             onClicked: {
                 root.chargeLimitPending = true;
@@ -635,8 +648,10 @@ PageBase {
             subtext: root.cameraPending ? Tr.tr("Applying…") : Laptop.cameraEnabled ? Tr.tr("The webcam and IR camera are available to apps") : Tr.tr("Off: no app can use the webcam or the IR camera, even after a restart")
             checked: Laptop.cameraEnabled
             onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => Laptop.cameraEnabled);
                 root.cameraPending = true;
-                Admin.camera([checked ? "on" : "off"], checked ? Tr.tr("Turn the camera on") : Tr.tr("Turn the camera off"), () => {
+                Admin.camera([want ? "on" : "off"], want ? Tr.tr("Turn the camera on") : Tr.tr("Turn the camera off"), () => {
                     root.cameraPending = false;
                     Laptop.refresh();
                 });
@@ -910,7 +925,7 @@ PageBase {
 
         // (non-visual)
         ServiceRef {
-            service: root.visible ? Gpu : null
+            service: root.seen ? Gpu : null
         }
 
         Variants {

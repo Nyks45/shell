@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -23,14 +24,27 @@ ColumnLayout {
     readonly property bool available: true
     readonly property var parsed: parseWrappers(shown?.wrappers ?? [], effLauncher)
 
+    // This screen's own pixels: a picture of another size is stretched or gets bars
+    readonly property string ownW: String(Hypr.focusedMonitor?.width || 1920)
+    readonly property string ownH: String(Hypr.focusedMonitor?.height || 1080)
+
+    // Words as a shell reads them: "a b" and 'a b' are one
+    function shellWords(text: string): var {
+        return (text.match(/(?:[^\s"'\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+/g) ?? []).map(w => w.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|\\(.)/g, (m, d, s, c) => d !== undefined ? d.replace(/\\(["\\$`])/g, "$1") : s !== undefined ? s : c));
+    }
+
+    function shellQuote(word: string): string {
+        return /^[A-Za-z0-9_.,=:\/@%+-]+$/.test(word) ? word : `'${word.replace(/'/g, `'"'"'`)}'`;
+    }
+
     function parseWrappers(rawList: var, launcher: string): var {
-        const words = (rawList ?? []).join(" ").split(/\s+/).filter(Boolean);
+        const words = shellWords(Array.from(rawList ?? []).join(" "));
         const gsIdx = words.indexOf("gamescope");
         if (gsIdx < 0)
             return {
                 enabled: false,
-                outW: "2560",
-                outH: "1440",
+                outW: root.ownW,
+                outH: root.ownH,
                 inW: "",
                 inH: "",
                 scale: "none",
@@ -39,6 +53,7 @@ ColumnLayout {
                 fps: "",
                 hdr: false,
                 grab: false,
+                extra: [],
                 other: words
             };
 
@@ -48,7 +63,8 @@ ColumnLayout {
         const gsWords = words.slice(gsIdx + 1, dashIdx >= 0 ? dashIdx : words.length);
         const other = [...words.slice(0, gsIdx), ...words.slice(endIdx)];
 
-        let outW = "2560", outH = "1440", inW = "", inH = "", scale = "none", sharpness = 5, winMode = "fullscreen", fps = "", hdr = false, grab = false;
+        const extra = [];
+        let outW = "", outH = "", inW = "", inH = "", scale = "none", sharpness = 5, winMode = "fullscreen", fps = "", hdr = false, grab = false;
         let filter = "", scaler = "";
         for (let i = 0; i < gsWords.length; i++) {
             const w = gsWords[i];
@@ -87,12 +103,23 @@ ColumnLayout {
                 hdr = true;
             } else if (w === "--force-grab-cursor") {
                 grab = true;
+            } else {
+                // One this card doesn't know: kept, with its value
+                extra.push(w);
+                if (w.startsWith("-") && !w.includes("=") && next && !next.startsWith("-")) {
+                    extra.push(next);
+                    i++;
+                }
             }
         }
         if (filter === "fsr" || filter === "nis")
             scale = filter;
-        else if (scaler === "integer" || scaler === "pixel")
+        else if (filter)
+            extra.push("-F", filter);
+        if (scale === "none" && (scaler === "integer" || scaler === "pixel"))
             scale = scaler;
+        else if (scaler)
+            extra.push("-S", scaler);
 
         return {
             enabled: true,
@@ -106,6 +133,7 @@ ColumnLayout {
             fps,
             hdr,
             grab,
+            extra,
             other
         };
     }
@@ -113,7 +141,9 @@ ColumnLayout {
     function buildTokens(cfg: var): var {
         if (!cfg.enabled)
             return [];
-        const t = ["gamescope", "-W", cfg.outW || "2560", "-H", cfg.outH || "1440"];
+        const t = ["gamescope"];
+        if (cfg.outW && cfg.outH)
+            t.push("-W", cfg.outW, "-H", cfg.outH);
         if (cfg.inW && cfg.inH) {
             t.push("-w", cfg.inW, "-h", cfg.inH);
         }
@@ -132,8 +162,8 @@ ColumnLayout {
             t.push("--hdr-enabled");
         if (cfg.grab)
             t.push("--force-grab-cursor");
-        t.push("--");
-        return t;
+        t.push(...(cfg.extra ?? []), "--");
+        return t.map(shellQuote);
     }
 
     function applyConfig(patch: var): void {
@@ -141,7 +171,7 @@ ColumnLayout {
             return;
         const cfg = Object.assign({}, root.parsed, patch);
         const gsTokens = buildTokens(cfg);
-        const other = cfg.other ?? [];
+        const other = (cfg.other ?? []).map(shellQuote);
         let wrappers;
         if (root.effLauncher === "heroic") {
             wrappers = [];
@@ -158,11 +188,6 @@ ColumnLayout {
         }, Tr.tr("Change %1's settings").arg(root.game.title));
     }
 
-    readonly property var outResList: [["2560", "1440", "2560×1440"], ["1920", "1080", "1920×1080"], ["3840", "2160", "3840×2160"]]
-    readonly property var inResList: [["", "", Tr.tr("Match output")], ["1920", "1080", "1920×1080"], ["1600", "900", "1600×900"], ["1280", "720", "1280×720"]]
-    readonly property var scaleList: [["none", Tr.tr("None")], ["fsr", "FSR"], ["nis", "NIS"], ["integer", Tr.tr("Integer")], ["pixel", Tr.tr("Pixel")]]
-    readonly property var winList: [["fullscreen", Tr.tr("Fullscreen")], ["borderless", Tr.tr("Borderless")]]
-    readonly property var fpsList: [["", Tr.tr("Unlimited")], ["60", "60"], ["120", "120"], ["144", "144"], ["165", "165"], ["240", "240"]]
 
     Layout.fillWidth: true
     visible: !!root.game && root.effLauncher !== "lutris"
@@ -189,22 +214,23 @@ ColumnLayout {
         enabled: root.canChange
         label: Tr.tr("Output resolution")
         subtext: Tr.tr("Display resolution presented by Gamescope")
-        menuItems: [
+        menuItems: outSizes.instances
+        active: outSizes.instances.find(i => i.value === `${root.parsed.outW}x${root.parsed.outH}`) ?? null
+        fallbackText: root.parsed.outW && root.parsed.outH ? `${root.parsed.outW}×${root.parsed.outH}` : Tr.tr("Gamescope's own")
+
+        Variants {
+            id: outSizes
+
+            model: [...new Set([`${root.ownW}x${root.ownH}`, "2560x1440", "1920x1080", "3840x2160"])]
+
             MenuItem {
-                text: "2560×1440"
-                value: "2560x1440"
-            },
-            MenuItem {
-                text: "1920×1080"
-                value: "1920x1080"
-            },
-            MenuItem {
-                text: "3840×2160"
-                value: "3840x2160"
+                required property string modelData
+
+                text: modelData.replace("x", "×") + (modelData === `${root.ownW}x${root.ownH}` ? " · " + Tr.tr("this screen") : "")
+                value: modelData
             }
-        ]
-        active: menuItems.find(i => i.value === `${root.parsed.outW}x${root.parsed.outH}`) ?? null
-        fallbackText: `${root.parsed.outW}×${root.parsed.outH}`
+        }
+
         onSelected: item => {
             const p = item.value.split("x");
             root.applyConfig({

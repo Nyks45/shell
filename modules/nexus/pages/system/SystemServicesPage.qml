@@ -118,7 +118,7 @@ PageBase {
 
         Timer {
             // Keeps the states current quietly while the page is open (no flicker or churn)
-            running: root.visible
+            running: root.seen
             interval: 15000
             repeat: true
             onTriggered: if (!listProc.running)

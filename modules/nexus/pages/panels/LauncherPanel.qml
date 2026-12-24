@@ -129,14 +129,14 @@ PageBase {
             visible: root.showAdvanced
             label: Tr.tr("Action prefix")
             subtext: Tr.tr("Symbol typed first to run actions in the launcher")
-            errorText: Tr.tr("Prefix must be a symbol (not a letter or number)")
+            errorText: Tr.tr("A symbol, and not the other prefix's")
             value: GlobalConfig.launcher.actionPrefix === ">" ? "" : GlobalConfig.launcher.actionPrefix
             placeholderText: ">"
             maximumLength: 1
             smallField: true
-            validate: /^[^a-zA-Z0-9\s]$/
+            validate: t => !t || (/^[^a-zA-Z0-9\s]$/.test(t) && t !== GlobalConfig.launcher.specialPrefix)
             onEditingFinished: value => {
-                if (!field.valid)
+                if (!field.valid || (value || ">") === GlobalConfig.launcher.specialPrefix)
                     return;
                 GlobalConfig.launcher.actionPrefix = value || ">";
                 if (GlobalConfig.launcher.actionPrefix === ">")
@@ -148,14 +148,14 @@ PageBase {
             visible: root.showAdvanced
             label: Tr.tr("Special prefix")
             subtext: Tr.tr("Symbol typed first for wallpaper and colour searches")
-            errorText: Tr.tr("Prefix must be a symbol (not a letter or number)")
+            errorText: Tr.tr("A symbol, and not the other prefix's")
             value: GlobalConfig.launcher.specialPrefix
             placeholderText: "@"
             maximumLength: 1
             smallField: true
-            validate: /^[^a-zA-Z0-9\s]$/
+            validate: t => !t || (/^[^a-zA-Z0-9\s]$/.test(t) && t !== GlobalConfig.launcher.actionPrefix)
             onEditingFinished: value => {
-                if (field.valid && value)
+                if (field.valid && value && value !== GlobalConfig.launcher.actionPrefix)
                     GlobalConfig.launcher.specialPrefix = value;
             }
         }

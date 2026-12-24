@@ -208,8 +208,10 @@ PageBase {
             subtext: root.firewallPending ? Tr.tr("Applying…") : root.firewall === "active" ? Tr.tr("Blocks incoming connections the PC didn't ask for") : Tr.tr("Off: anything on the network can reach open ports")
             checked: root.firewall === "active"
             onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => root.firewall === "active");
                 root.firewallPending = true;
-                Admin.run("firewall", [checked ? "on" : "off"], checked ? Tr.tr("Turn the firewall on") : Tr.tr("Turn the firewall off"), () => {
+                Admin.run("firewall", [want ? "on" : "off"], want ? Tr.tr("Turn the firewall on") : Tr.tr("Turn the firewall off"), () => {
                     if (root)
                         root.refresh();
                 });

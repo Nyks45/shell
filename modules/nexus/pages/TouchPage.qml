@@ -285,7 +285,9 @@ PageBase {
         }
 
         Repeater {
-            model: root.appList
+            model: ScriptModel {
+                values: root.appList
+            }
 
             AppTouchRow {}
         }

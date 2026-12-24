@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -21,7 +22,7 @@ ColumnLayout {
 
     // Keep ethernet state fresh while the page is visible.
     Timer {
-        running: root.visible
+        running: root.visible && root.Exposure.exposed && ShellState.desktopSeen
         repeat: true
         triggeredOnStart: true
         interval: 5000

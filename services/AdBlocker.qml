@@ -488,7 +488,15 @@ Singleton {
             if (exitCode === 0 && outText.trim().length > 0) {
                 try {
                     const data = JSON.parse(outText);
-                    root.queryLog = data.items ?? [];
+                    // A name per lookup, so rows stay the same ones when new lookups come on top
+                    const seen = {};
+                    root.queryLog = (data.items ?? []).map(i => {
+                        const id = `${i.time}|${i.domain}|${i.type}|${i.blocked}`;
+                        seen[id] = (seen[id] ?? 0) + 1;
+                        return Object.assign({
+                            key: `${id}|${seen[id]}`
+                        }, i);
+                    });
                 } catch (e) {}
             }
         }

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
@@ -67,7 +68,7 @@ ColumnLayout {
     spacing: Tokens.spacing.medium
 
     ServiceRef {
-        service: root.visible ? Gpu : null
+        service: root.visible && root.Exposure.exposed && ShellState.desktopSeen ? Gpu : null
     }
 
     // Header: Game Hub title + history controls

@@ -110,7 +110,12 @@ PageBase {
                 implicitWidth: connectBtnContent.implicitWidth + Tokens.padding.extraLarge * 2
                 implicitHeight: connectBtnContent.implicitHeight + Tokens.padding.medium * 2
 
-                onClicked: root.device.connected = !root.connected
+                onClicked: {
+                    if (root.connected)
+                        root.device.disconnect();
+                    else
+                        BluetoothAgent.connectTo(root.device);
+                }
 
                 AnimLoader {
                     id: connectBtnContent

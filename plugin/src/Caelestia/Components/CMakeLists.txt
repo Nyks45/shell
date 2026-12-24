@@ -10,6 +10,7 @@ qml_module(caelestia-components
         sparklineitem.cpp
         visualiserbars.cpp
         roundedmask.cpp
+        exposure.cpp
     LIBRARIES
         Qt::Gui
         Qt::Quick

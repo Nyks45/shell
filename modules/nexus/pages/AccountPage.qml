@@ -314,7 +314,7 @@ PageBase {
                     onClicked: {
                         realNameSaveProc.pendingValue = fullNameField.text;
                         realNameSaveProc.errText = "";
-                        realNameSaveProc.command = ["busctl", "call", "org.freedesktop.Accounts", `/org/freedesktop/Accounts/User${root.uid}`, "org.freedesktop.Accounts.User", "SetRealName", "s", fullNameField.text];
+                        realNameSaveProc.command = ["busctl", "--timeout=120", "call", "org.freedesktop.Accounts", `/org/freedesktop/Accounts/User${root.uid}`, "org.freedesktop.Accounts.User", "SetRealName", "s", fullNameField.text];
                         realNameSaveProc.running = true;
                     }
                 }
@@ -486,7 +486,7 @@ PageBase {
                     StyledText {
                         Layout.fillWidth: true
                         Layout.topMargin: Tokens.spacing.medium
-                        text: Tr.tr("Apps then don't ask for the keyring password when your face unlocked the computer first. It's usually your sign-in password. It is kept encrypted by this computer's security chip, and your apps can't read it.")
+                        text: Tr.tr("Apps then don't ask for the keyring password when your face unlocked the computer first. It's usually your sign-in password. It is kept encrypted by this computer's security chip and used once per sign-in. A harmful program running in your session at that moment could still get hold of it.")
                         color: Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.body.small
                         wrapMode: Text.WordWrap
@@ -764,14 +764,6 @@ PageBase {
             id: removeFaceDialog
 
             hostFlickable: root.flickable
-        }
-
-        // Read back what took (a cancelled password prompt changes nothing)
-        Timer {
-            id: reloadInfo
-
-            interval: 8000
-            onTriggered: infoProc.running = true
         }
     }
 }

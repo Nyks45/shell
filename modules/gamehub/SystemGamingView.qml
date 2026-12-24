@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
@@ -82,11 +83,11 @@ VerticalFadeFlickable {
         refreshSystem()
 
     ServiceRef {
-        service: root.visible ? Gpu : null
+        service: root.visible && root.Exposure.exposed && ShellState.desktopSeen ? Gpu : null
     }
 
     ServiceRef {
-        service: root.visible ? SystemStats : null
+        service: root.visible && root.Exposure.exposed && ShellState.desktopSeen ? SystemStats : null
     }
 
     Timer {

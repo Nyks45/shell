@@ -218,6 +218,13 @@ Singleton {
         });
     }
 
+    // The speed animations had before they were turned off (Accessibility)
+    function setAnimationSpeed(scale: real): void {
+        update({
+            animationSpeed: scale
+        });
+    }
+
     // Fullscreen apps (games, videos) keep the screen awake
     function setFullscreenInhibit(on: bool): void {
         update({
@@ -730,7 +737,8 @@ function S.apply()
 
     for _, b in ipairs(${luaValue((s.customBinds ?? []).filter(b => b.key && b.command), "    ")}) do
         if unbind then pcall(unbind, b.key) end
-        bind(b.key, hl.dsp.exec_cmd(b.command))
+        -- (a key name Hyprland doesn't know must not stop the rest of this file)
+        pcall(bind, b.key, hl.dsp.exec_cmd(b.command))
     end
 
     -- The screenshot key (Print) goes through the shell like the area picker:

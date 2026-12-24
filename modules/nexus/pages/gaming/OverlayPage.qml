@@ -53,7 +53,10 @@ PageBase {
     }
 
     function save(change: var): void {
-        const o = Object.assign({}, opts ?? {});
+        // (not read yet: saving now would throw away what is in the file)
+        if (!opts)
+            return;
+        const o = Object.assign({}, opts);
         change(o);
         opts = o;
         Admin.exec([helper, "mangohud-set"], Tr.tr("Change the overlay"), null, JSON.stringify(o));
@@ -371,7 +374,11 @@ PageBase {
             text: Tr.tr("In every Vulkan game")
             subtext: Tr.tr("Without adding it per game; other Vulkan apps show it too (after logging in again). Per game: open a game in Library and turn on Overlay")
             checked: root.envValues.MANGOHUD === "1"
-            onToggled: Admin.exec([root.helper, "env-set", "MANGOHUD", checked ? "1" : "--unset"], Tr.tr("Change a game option"), () => envProc.running = true)
+            onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => root.envValues.MANGOHUD === "1");
+                Admin.exec([root.helper, "env-set", "MANGOHUD", want ? "1" : "--unset"], Tr.tr("Change a game option"), () => envProc.running = true);
+            }
         }
 
         Process {

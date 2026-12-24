@@ -12,6 +12,7 @@ const PROPS: &[&str] = &[
     "LoadState",
     "ActiveState",
     "SubState",
+    "Triggers",
     "UnitFileState",
     "UnitFilePreset",
     "FragmentPath",

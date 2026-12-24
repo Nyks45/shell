@@ -116,8 +116,10 @@ PageBase {
         Timer {
             interval: 5000
             repeat: true
-            running: root.visible && queryLogTab.open && root.autoRefreshLog && AdBlocker.configured
-            onTriggered: root.reloadQueryLog()
+            running: root.seen && queryLogTab.open && root.autoRefreshLog && AdBlocker.configured
+            // (not under a finger, nor while older ones are being read)
+            onTriggered: if (!logHeld.active && !root.flickable.moving && logTop.mapToItem(root.flickable, 0, 0).y > -logTop.height * 2)
+                root.reloadQueryLog()
         }
 
         // ---- Setup / install requirements -----------------------------------
@@ -201,7 +203,11 @@ PageBase {
                     StyledSwitch {
                         checked: AdBlocker.active
                         disabled: AdBlocker.busy
-                        onToggled: AdBlocker.setEnabled(checked)
+                        onToggled: {
+                            const want = checked;
+                            checked = Qt.binding(() => AdBlocker.active);
+                            AdBlocker.setEnabled(want);
+                        }
                     }
                 }
 
@@ -668,6 +674,19 @@ PageBase {
                     }
                 }
 
+                Item {
+                    id: logTop
+
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+
+                    PointHandler {
+                        id: logHeld
+
+                        parent: logTop.parent
+                    }
+                }
+
                 InfoRow {
                     visible: AdBlocker.queryLog.length === 0
                     icon: AdBlocker.loadingLog ? "hourglass_empty" : "search_off"
@@ -676,7 +695,10 @@ PageBase {
                 }
 
                 Repeater {
-                    model: AdBlocker.queryLog
+                    model: ScriptModel {
+                        values: AdBlocker.queryLog
+                        objectProp: "key"
+                    }
 
                     ConnectedRect {
                         required property var modelData
@@ -1114,7 +1136,11 @@ PageBase {
                     subtext: Tr.tr("Block known malicious, phishing, and scam domains via AdGuard Safe Browsing")
                     checked: AdBlocker.safeBrowsing
                     disabled: AdBlocker.busy
-                    onToggled: AdBlocker.setSafety("safebrowsing", checked)
+                    onToggled: {
+                        const want = checked;
+                        checked = Qt.binding(() => AdBlocker.safeBrowsing);
+                        AdBlocker.setSafety("safebrowsing", want);
+                    }
                 }
 
                 ToggleRow {
@@ -1122,7 +1148,11 @@ PageBase {
                     subtext: Tr.tr("Leaves adult results out of Google, Bing, DuckDuckGo and other searches")
                     checked: AdBlocker.safeSearch
                     disabled: AdBlocker.busy
-                    onToggled: AdBlocker.setSafety("safesearch", checked)
+                    onToggled: {
+                        const want = checked;
+                        checked = Qt.binding(() => AdBlocker.safeSearch);
+                        AdBlocker.setSafety("safesearch", want);
+                    }
                 }
 
                 ToggleRow {
@@ -1131,7 +1161,11 @@ PageBase {
                     subtext: Tr.tr("Hides mature videos, and all comments")
                     checked: AdBlocker.safeSearchYoutube
                     disabled: AdBlocker.busy
-                    onToggled: AdBlocker.setSafety("safesearch-youtube", checked)
+                    onToggled: {
+                        const want = checked;
+                        checked = Qt.binding(() => AdBlocker.safeSearchYoutube);
+                        AdBlocker.setSafety("safesearch-youtube", want);
+                    }
                 }
 
                 ToggleRow {
@@ -1139,7 +1173,11 @@ PageBase {
                     subtext: Tr.tr("Block adult domains across all apps")
                     checked: AdBlocker.parental
                     disabled: AdBlocker.busy
-                    onToggled: AdBlocker.setSafety("parental", checked)
+                    onToggled: {
+                        const want = checked;
+                        checked = Qt.binding(() => AdBlocker.parental);
+                        AdBlocker.setSafety("parental", want);
+                    }
                 }
 
                 SectionHeader {
@@ -1342,7 +1380,11 @@ PageBase {
                     subtext: Tr.tr("Verify cryptographic signatures on supported domains")
                     checked: AdBlocker.dnssecEnabled
                     disabled: AdBlocker.busy
-                    onToggled: AdBlocker.setDns(AdBlocker.upstreamDns, checked, AdBlocker.blockingMode)
+                    onToggled: {
+                        const want = checked;
+                        checked = Qt.binding(() => AdBlocker.dnssecEnabled);
+                        AdBlocker.setDns(AdBlocker.upstreamDns, want, AdBlocker.blockingMode);
+                    }
                 }
 
                 SelectRow {

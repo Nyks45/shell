@@ -22,6 +22,9 @@ ConnectedRect {
     property bool segmentedAllowed: true
     readonly property bool segmented: segmentedAllowed && menuItems.length >= 2 && menuItems.length <= 3 && Array.from(menuItems).every(i => (i.text ?? "").length <= 16)
 
+    // For rows whose page doesn't keep the choice itself (see Menu)
+    property bool picksItself: false
+
     signal selected(item: MenuItem)
 
     Layout.fillWidth: true
@@ -117,6 +120,7 @@ ConnectedRect {
             visible: !root.segmented
             type: SplitButton.Tonal
             stateLayer.onClicked: splitButton.expanded = !splitButton.expanded
+            menu.picksItself: root.picksItself
             menu.onItemSelected: item => root.selected(item)
         }
     }

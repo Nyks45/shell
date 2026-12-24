@@ -44,7 +44,7 @@ PageBase {
             busy = b;
         }
         prev = d;
-        gpu = d;
+        gpu = Object.assign({}, gpu, d);
     }
 
     function reasonLabel(r: string): string {
@@ -262,16 +262,17 @@ PageBase {
 
         // Live readings while shown
         Timer {
-            running: root.visible
+            running: root.seen
             repeat: true
-            interval: 1500
+            interval: 2500
             onTriggered: root.load()
         }
 
         Process {
             id: proc
 
-            command: [`${Paths.libdir}/caelestia-gaming`, "gpu"]
+            // The name and the packages once; then only the readings
+            command: [`${Paths.libdir}/caelestia-gaming`, "gpu", ...(root.gpu?.intel ? ["live"] : [])]
             stdout: StdioCollector {
                 onStreamFinished: {
                     try {

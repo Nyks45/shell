@@ -1173,7 +1173,7 @@ Singleton {
         }
 
         const dnsList = (config.dns ?? "").split(",").map(d => d.trim()).filter(d => d.length > 0).join(" ");
-        if ((config.method === "auto-dns" || config.method === "manual") && dnsList.length === 0) {
+        if ((config.method === "auto-dns" || config.method === "manual") && dnsList.length === 0 && !config.restoring) {
             if (callback)
                 callback({
                     success: false,
@@ -1207,7 +1207,8 @@ Singleton {
             cmd.push("ipv4.ignore-auto-dns", "no");
         }
 
-        executeCommand(cmd, result => {
+        // What it had: put back when the new one doesn't connect, else it would fail at every start
+        getIpv4Config(connectionName, before => executeCommand(cmd, result => {
             if (!result.success) {
                 if (callback)
                     callback(result);
@@ -1222,12 +1223,17 @@ Singleton {
                 }
                 executeCommand([root.nmcliCommandConnection, "up", connectionName], upResult => {
                     Qt.callLater(() => refreshOnConnectionChange());
-                    if (!upResult.success)
-                        Toaster.toast(Tr.tr("Saved, but the connection didn't come back"), upResult.error.trim(), "signal_disconnected", Toast.Warning);
-                    callback?.(result);
+                    if (!upResult.success && before && !config.restoring) {
+                        Toaster.toast(Tr.tr("No connection with these settings"), Tr.tr("The ones from before are back. %1").arg(upResult.error.trim()), "signal_disconnected", Toast.Warning);
+                        setIpv4Config(connectionName, Object.assign({
+                            restoring: true
+                        }, before), () => callback?.(upResult));
+                        return;
+                    }
+                    callback?.(upResult.success ? result : upResult);
                 });
             });
-        });
+        }));
     }
 
     // Reads cumulative since-boot byte counters from sysfs for an interface and

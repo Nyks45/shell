@@ -85,9 +85,9 @@ PageBase {
 
         // A launcher installing or adding a game shows it here (checked while shown)
         Timer {
-            running: root.visible
+            running: root.seen
             repeat: true
-            interval: 3000
+            interval: 10000
             onTriggered: Games.check()
         }
 

@@ -24,12 +24,17 @@ PageBase {
     readonly property string powerKey: HyprSettings.saved.powerKey === "menu" && logindPowerKey === "ignore" ? "menu" : logindPowerKey
 
     function setPowerKey(value: string): void {
-        HyprSettings.setPowerKey(value === "menu" ? "menu" : "");
+        // Hyprland's half only with logind's: one alone means no answer to the button, or two
+        const ours = () => HyprSettings.setPowerKey(value === "menu" ? "menu" : "");
         const want = value === "menu" ? "ignore" : value;
-        if (want === logindPowerKey)
+        if (want === logindPowerKey) {
+            ours();
             return;
+        }
         powerKeyPending = true;
-        Admin.run("power-key", [want], Tr.tr("Set what the power button does"), () => {
+        Admin.run("power-key", [want], Tr.tr("Set what the power button does"), ok => {
+            if (ok)
+                ours();
             powerKeyPending = false;
             powerKeyProc.running = true;
         });
@@ -303,7 +308,11 @@ PageBase {
             subtext: root.hibernationPending ? Tr.tr("Applying…") : Tr.tr("Keeps everything open on the disk with the power off: after a long sleep on battery, and before the battery runs out. Takes as much disk space as there is memory")
             checked: root.hibernation
             disabled: root.hibernationPending
-            onToggled: root.setHibernation(checked)
+            onToggled: {
+                const want = checked;
+                checked = Qt.binding(() => root.hibernation);
+                root.setHibernation(want);
+            }
         }
 
         ToggleRow {
@@ -682,7 +691,7 @@ PageBase {
 
         Timer {
             interval: 5000
-            running: root.visible
+            running: root.seen
             repeat: true
             onTriggered: {
                 inhibitProc.running = false;

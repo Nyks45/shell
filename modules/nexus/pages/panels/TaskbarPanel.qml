@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -167,12 +168,16 @@ PageBase {
         }
 
         Repeater {
-            model: root.pillEntries
+            // By name: a change leaves the rows (a switch slides on, a moved row stays under the finger)
+            model: ScriptModel {
+                values: root.pillEntries.map(e => e.id)
+            }
 
             ConnectedRect {
                 id: entryRow
 
-                required property var modelData
+                required property string modelData
+                readonly property bool shown: root.pillEntries.find(e => e.id === modelData)?.enabled ?? false
                 required property int index
 
                 Layout.fillWidth: true
@@ -194,14 +199,14 @@ PageBase {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: root.entryTitle(entryRow.modelData.id)
+                            text: root.entryTitle(entryRow.modelData)
                             font: Tokens.font.body.small
                             elide: Text.ElideRight
                         }
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: root.entrySubtext(entryRow.modelData.id)
+                            text: root.entrySubtext(entryRow.modelData)
                             color: Colours.palette.m3outline
                             font: Tokens.font.label.small
                             wrapMode: Text.WordWrap
@@ -212,20 +217,20 @@ PageBase {
                         icon: "arrow_upward"
                         type: IconButton.Text
                         disabled: entryRow.index === 0
-                        onClicked: root.movePillEntry(entryRow.modelData.id, -1)
+                        onClicked: root.movePillEntry(entryRow.modelData, -1)
                     }
 
                     IconButton {
                         icon: "arrow_downward"
                         type: IconButton.Text
                         disabled: entryRow.index >= root.pillEntries.length - 1
-                        onClicked: root.movePillEntry(entryRow.modelData.id, 1)
+                        onClicked: root.movePillEntry(entryRow.modelData, 1)
                     }
 
                     StyledSwitch {
                         cLayer: 2
-                        checked: entryRow.modelData.enabled
-                        onToggled: root.setPillEnabled(entryRow.modelData.id, checked)
+                        checked: entryRow.shown
+                        onToggled: root.setPillEnabled(entryRow.modelData, checked)
                     }
                 }
             }

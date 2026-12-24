@@ -167,7 +167,13 @@ PageBase {
                     visible: phone.modelData.paired
                     icon: "link_off"
                     text: Tr.tr("Unlink %1").arg(phone.modelData.name)
-                    onClicked: PhoneLink.unpair(phone.modelData.id)
+                    onClicked: confirmDialog.ask({
+                        header: Tr.tr("Unlink %1?").arg(phone.modelData.name),
+                        body: Tr.tr("To link it again, both sides have to accept."),
+                        confirmLabel: Tr.tr("Unlink"),
+                        icon: "link_off",
+                        onConfirm: () => PhoneLink.unpair(phone.modelData.id)
+                    })
                 }
             }
         }
@@ -186,6 +192,12 @@ PageBase {
             running: true
             command: ["sh", "-c", "systemctl is-active -q ufw && [ ! -e /etc/ufw/applications.d/caelestia-phone-link ]"]
             onExited: code => root.blocked = code === 0
+        }
+
+        ConfirmDialog {
+            id: confirmDialog
+
+            hostFlickable: root.flickable
         }
     }
 }

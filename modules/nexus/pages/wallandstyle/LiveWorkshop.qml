@@ -125,7 +125,7 @@ PageBase {
 
         // Subscribed in Steam meanwhile: check for new ones now and then
         Timer {
-            running: root.visible
+            running: root.seen
             repeat: true
             interval: 30000
             onTriggered: {

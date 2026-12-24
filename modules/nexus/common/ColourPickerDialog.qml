@@ -173,6 +173,8 @@ DialogRowButton {
                     }
 
                     anchors.fill: parent
+                    // (the page would take over a finger going up or down)
+                    preventStealing: true
                     cursorShape: Qt.CrossCursor
                     onPressed: m => pick(m)
                     onPositionChanged: m => {
@@ -187,11 +189,11 @@ DialogRowButton {
                 id: hueBar
 
                 Layout.fillWidth: true
-                implicitHeight: 22
+                implicitHeight: 22 + Math.round(10 * ShellState.touch)
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 11
+                    radius: height / 2
 
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -208,7 +210,7 @@ DialogRowButton {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 11
+                    radius: height / 2
                     color: "transparent"
                     border.width: 1
                     border.color: Colours.palette.m3outlineVariant
@@ -216,9 +218,9 @@ DialogRowButton {
 
                 Rectangle {
                     z: 2
-                    width: 22
-                    height: 22
-                    radius: 11
+                    width: hueBar.height
+                    height: hueBar.height
+                    radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
                     x: root.hue * Math.max(0, hueBar.width - width)
                     color: Qt.hsva(root.hue, 1, 1, 1)
@@ -238,10 +240,12 @@ DialogRowButton {
                 MouseArea {
                     function pick(m: var): void {
                         forceActiveFocus();
-                        root.hue = Math.max(0, Math.min(0.9999, (m.x - 11) / Math.max(1, width - 22)));
+                        root.hue = Math.max(0, Math.min(0.9999, (m.x - height / 2) / Math.max(1, width - height)));
                     }
 
                     anchors.fill: parent
+                    // (the page would take over a finger going up or down)
+                    preventStealing: true
                     cursorShape: Qt.PointingHandCursor
                     onPressed: m => pick(m)
                     onPositionChanged: m => {

@@ -85,6 +85,7 @@ PY
         locked: root.startLocked
 
         onLockedChanged: {
+            ShellState.locked = locked;
             if (!locked && root.bootLockActive) {
                 root.bootLockActive = false;
                 root.runBootAutostart();

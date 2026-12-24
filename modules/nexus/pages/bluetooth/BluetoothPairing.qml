@@ -34,9 +34,9 @@ PageBase {
     title: Tr.tr("Pair new device")
     isSubPage: true
 
-    Component.onCompleted: setScan(true)
+    // (not behind the lock or on a hidden workspace: the radio would go on searching)
     Component.onDestruction: setScan(false)
-    onVisibleChanged: setScan(visible)
+    onSeenChanged: setScan(seen)
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

@@ -31,7 +31,7 @@ PageBase {
         AudioPeakMonitor {
             id: peakMonitor
 
-            active: root.visible
+            active: root.seen
             targets: [...Audio.streams, ...Audio.recordingStreams].map(n => ({
                         serial: Audio.nodeKey(n),
                         captureSink: false
@@ -188,6 +188,8 @@ PageBase {
 
         SelectRow {
             id: deviceSelect
+
+            picksItself: true
 
             visible: streamCard.routeChoices.length > 0
             label: streamCard.isRecording ? Tr.tr("Input device") : Tr.tr("Output device")

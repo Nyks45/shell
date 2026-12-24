@@ -52,6 +52,11 @@ PageBase {
     function load(): void {
         loading = true;
         limit = 80;
+        // (one is being read for the choice before: asked again when it has ended)
+        if (logProc.running) {
+            logProc.again = true;
+            return;
+        }
         logProc.command = [helper, "logs", "--boot", boot, "--lines", "400", ...(priority ? ["--priority", priority] : []), ...(unit ? ["--unit", unit] : []), ...(search ? ["--grep", search] : [])];
         logProc.running = true;
     }
@@ -89,8 +94,18 @@ PageBase {
         Process {
             id: logProc
 
+            property bool again
+
+            onExited: {
+                if (!again)
+                    return;
+                again = false;
+                Qt.callLater(root.load);
+            }
             stdout: StdioCollector {
                 onStreamFinished: {
+                    if (logProc.again)
+                        return;
                     try {
                         root.entries = JSON.parse(text);
                     } catch (e) {

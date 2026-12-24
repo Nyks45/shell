@@ -135,7 +135,7 @@ PageBase {
             status: root.layouts.length > 1 ? root.layoutName(root.layouts[1]) : Tr.tr("None")
             allowNone: true
             currentCode: root.layouts.length > 1 ? root.layouts[1] : ""
-            onPicked: code => root.setLayouts(code ? [root.layouts[0] ?? "us", code] : [root.layouts[0] ?? "us"])
+            onPicked: code => root.setLayouts(code ? [root.layouts[0] ?? "us", code, ...root.layouts.slice(2).filter(c => c !== code)] : [root.layouts[0] ?? "us"])
         }
 
         SelectRow {

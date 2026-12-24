@@ -157,7 +157,7 @@ PageBase {
         Timer {
             interval: 4000
             repeat: true
-            running: root.visible && VPN.splitMode !== "all"
+            running: root.seen && VPN.splitMode !== "all"
             onTriggered: VPN.refreshSplit()
         }
 

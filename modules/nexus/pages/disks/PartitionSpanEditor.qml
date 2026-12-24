@@ -363,10 +363,8 @@ ColumnLayout {
                     regularExpression: /^\d*([.,]\d{0,2})?$/
                 }
                 onTextEdited: root.commitBefore(text)
-                onEditingFinished: {
-                    root.commitBefore(text);
-                    root.syncFields(true);
-                }
+                // (typing has set it already; the rounded number shown must not)
+                onEditingFinished: root.syncFields(true)
             }
         }
 
@@ -394,10 +392,8 @@ ColumnLayout {
                     regularExpression: /^\d*([.,]\d{0,2})?$/
                 }
                 onTextEdited: root.commitSize(text)
-                onEditingFinished: {
-                    root.commitSize(text);
-                    root.syncFields(true);
-                }
+                // (typing has set it already; the rounded number shown must not)
+                onEditingFinished: root.syncFields(true)
             }
         }
 
@@ -425,10 +421,8 @@ ColumnLayout {
                     regularExpression: /^\d*([.,]\d{0,2})?$/
                 }
                 onTextEdited: root.commitAfter(text)
-                onEditingFinished: {
-                    root.commitAfter(text);
-                    root.syncFields(true);
-                }
+                // (typing has set it already; the rounded number shown must not)
+                onEditingFinished: root.syncFields(true)
             }
         }
 

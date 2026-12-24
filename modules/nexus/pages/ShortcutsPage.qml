@@ -4,6 +4,8 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -990,9 +992,23 @@ PageBase {
         property var liveMods: ({})
         readonly property string keys: {
             const k = keyField.text.trim().toUpperCase().replace(/\s+/g, "_");
+            if (!k || problem)
+                return "";
+            const name = /^(CODE|MOUSE)[:_]/.test(k) ? k.toLowerCase() : CUtils.keyName(k).toUpperCase();
+            return [...mods.filter(m => held[m]), name].join(" + ");
+        }
+        // Why what is typed can't be a shortcut
+        readonly property string problem: {
+            const k = keyField.text.trim().toUpperCase().replace(/\s+/g, "_");
             if (!k)
                 return "";
-            return [...mods.filter(m => held[m]), k].join(" + ");
+            const special = /^(CODE:\d+|MOUSE:\d+|MOUSE_(UP|DOWN|LEFT|RIGHT))$/.test(k);
+            if (!special && !CUtils.keyName(k))
+                return Tr.tr("There is no key called %1").arg(k);
+            // Alone (or with Shift) it would be gone from typing in every app
+            if (!held.SUPER && !held.CTRL && !held.ALT && !/^(F\d+|PRINT|PAUSE|SCROLL_LOCK|MENU|XF86\w+|CODE:\d+)$/.test(k))
+                return Tr.tr("Add Super, Ctrl or Alt: alone, this key would no longer work in your apps");
+            return "";
         }
 
         signal accepted(keys: string)
@@ -1093,6 +1109,12 @@ PageBase {
         }
 
         spacing: Tokens.spacing.small
+
+        // Keys in use already come here too instead of running their shortcut
+        ShortcutInhibitor {
+            window: editor.QsWindow.window
+            enabled: editor.recording
+        }
 
         Item {
             id: recorder
@@ -1248,10 +1270,10 @@ PageBase {
 
             StyledText {
                 Layout.fillWidth: true
-                text: editor.keys ? root.prettyKeys(editor.keys) : ""
-                color: Colours.palette.m3outline
+                text: editor.problem || (editor.keys ? root.prettyKeys(editor.keys) : "")
+                color: editor.problem ? Colours.palette.m3error : Colours.palette.m3outline
                 font: Tokens.font.label.small
-                elide: Text.ElideRight
+                wrapMode: Text.WordWrap
             }
 
             TextButton {

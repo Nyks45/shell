@@ -19,6 +19,7 @@ Singleton {
     // Per launcher: { installed, running, choices: [[value, label]], default, perf }
     property var launchers: ({})
     property string stamp
+    property string _gamesText
     property bool loaded
     // The games' options set for all of them (caelestia-gaming env)
     property var globalEnv: ({})
@@ -167,6 +168,11 @@ Singleton {
 
     // Keys whose waiting changes were just made (shown as "Saved")
     property var savedKeys: []
+    function noteSaved(keys: var): void {
+        savedKeys = [...savedKeys, ...keys];
+        savedTimer.restart();
+    }
+
     // Launchers closed by "Save now" to start again once their waiting changes are made
     property var restartAfter: []
 
@@ -190,7 +196,6 @@ Singleton {
 
     function flushPending(): void {
         let changed = false;
-        const saved = [];
         const p = Object.assign({}, pending);
         for (const key of Object.keys(p)) {
             const g = find(key);
@@ -210,8 +215,11 @@ Singleton {
             const change = p[key];
             delete p[key];
             changed = true;
-            saved.push(key);
-            Admin.exec([helper, "game-set"], Tr.tr("Change %1's settings").arg(g.title), () => root.load(), JSON.stringify(Object.assign({
+            Admin.exec([helper, "game-set"], Tr.tr("Change %1's settings").arg(g.title), ok => {
+                if (ok)
+                    root.noteSaved([key]);
+                root.load();
+            }, JSON.stringify(Object.assign({
                 key: effKey
             }, change)));
         }
@@ -228,8 +236,6 @@ Singleton {
             pending = p;
             queued = waiting;
             savePending();
-            savedKeys = [...savedKeys, ...saved];
-            savedTimer.restart();
         }
         // Closed by "Save now": started again when nothing waits for it any more
         for (const l of restartAfter) {
@@ -611,7 +617,12 @@ Singleton {
             onStreamFinished: {
                 try {
                     const d = JSON.parse(text);
-                    root.games = d.games ?? [];
+                    // (the same games again: the rows stay, a finger on one too)
+                    const games = JSON.stringify(d.games ?? []);
+                    if (games !== root._gamesText) {
+                        root._gamesText = games;
+                        root.games = d.games ?? [];
+                    }
                     root.launchers = d.launchers ?? {};
                     root.stamp = d.stamp ?? "";
                     root.loaded = true;

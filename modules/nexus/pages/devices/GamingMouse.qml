@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -57,7 +58,7 @@ ColumnLayout {
     // HID++ battery coming online) every few seconds while the page is open,
     // then the full read; so the section appears when the mouse is plugged in.
     Timer {
-        running: !root.mouse && !proc.running && (QsWindow.window?.visible ?? true)
+        running: !root.mouse && !proc.running && root.visible && root.Exposure.exposed && ShellState.desktopSeen
         interval: 4000
         repeat: true
         onTriggered: if (!presence.running)
@@ -67,15 +68,23 @@ ColumnLayout {
     Process {
         id: presence
 
-        command: ["sh", "-c", "grep -lqx 046d /sys/bus/usb/devices/*/idVendor 2>/dev/null || ls /sys/class/power_supply/ | grep -q '^hidpp_battery_'"]
-        onExited: code => {
-            if (code === 0)
-                root.load();
+        // (the full read once per change: a Logitech keyboard or webcam is no mouse, however often it's asked)
+        property string looked
+
+        command: ["sh", "-c", "grep -lx 046d /sys/bus/usb/devices/*/idVendor 2>/dev/null; ls /sys/class/power_supply/ | grep '^hidpp_battery_'"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text === presence.looked)
+                    return;
+                presence.looked = text;
+                if (text)
+                    root.load();
+            }
         }
     }
 
     Timer {
-        running: root.visible && !!root.mouse && !root.mouse.awake
+        running: root.visible && root.Exposure.exposed && ShellState.desktopSeen && !!root.mouse && !root.mouse.awake
         interval: 2500
         repeat: true
         onTriggered: root.load()
