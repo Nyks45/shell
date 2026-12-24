@@ -792,6 +792,11 @@ Singleton {
         id: pactlSubProc
 
         running: root.cardsUsers > 0
+        // (the sound service restarted)
+        onExited: {
+            if (root.cardsUsers > 0)
+                subscribeAgain.start();
+        }
         command: ["pactl", "subscribe"]
         environment: ({
                 LC_ALL: "C.UTF-8"
@@ -801,6 +806,16 @@ Singleton {
                 if (/^Event '(?:new|remove|change)' on (?:card|sink|source) #/.test(line))
                     cardsRefreshTimer.restart();
             }
+        }
+    }
+
+    Timer {
+        id: subscribeAgain
+
+        interval: 2000
+        onTriggered: {
+            pactlSubProc.running = Qt.binding(() => root.cardsUsers > 0);
+            cardsRefreshTimer.restart();
         }
     }
 

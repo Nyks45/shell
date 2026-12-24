@@ -118,7 +118,20 @@ Singleton {
                     stdinEnabled = false;
                 }
             }
-            onExited: code => root.finished(proc, code)
+            property bool ended
+
+            onExited: code => {
+                ended = true;
+                root.finished(proc, code);
+            }
+            // It couldn't even be started: no exit is told then
+            onRunningChanged: {
+                if (running || ended)
+                    return;
+                ended = true;
+                output += Tr.tr("%1 can't be started").arg(String(command[0] ?? "")) + "\n";
+                root.finished(proc, 1);
+            }
         }
     }
 }

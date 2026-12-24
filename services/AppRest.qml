@@ -177,6 +177,17 @@ Singleton {
             root.sent = "";
             root.update([]);
         }
-        onExited: root.resting = []
+        onExited: {
+            root.resting = [];
+            if (root.active)
+                startAgain.start();
+        }
+    }
+
+    Timer {
+        id: startAgain
+
+        interval: 10000
+        onTriggered: helper.running = Qt.binding(() => root.active)
     }
 }

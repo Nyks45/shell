@@ -66,6 +66,14 @@ PageBase {
     title: Tr.tr("Ad blocker")
     isSubPage: true
 
+    // (the time left of a pause counts down while it shows)
+    readonly property bool countsPause: visible
+    onCountsPauseChanged: AdBlocker.watchers += countsPause ? 1 : -1
+    Component.onDestruction: {
+        if (countsPause)
+            AdBlocker.watchers--;
+    }
+
     Component.onCompleted: {
         AdBlocker.refresh();
         customDnsSelected = _matchingDnsPreset() === "custom";

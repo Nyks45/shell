@@ -158,6 +158,7 @@ Singleton {
         dnsRouted = !!data.dnsRouted;
         protectionEnabled = !!data.protectionEnabled;
         const remMs = Number(data.pauseRemainingMs || 0);
+        pauseEndsAt = Date.now() + remMs;
         pauseRemainingSec = (!protectionEnabled && remMs > 0) ? Math.max(1, Math.ceil(remMs / 1000)) : 0;
         version = String(data.version || "");
         warpActive = !!data.warpActive;
@@ -403,13 +404,25 @@ Singleton {
 
     Component.onCompleted: refresh()
 
+    // Pages that show the time left
+    property int watchers: 0
+    property double pauseEndsAt: 0
+
+    onWatchersChanged: countLeft()
+
+    function countLeft(): void {
+        if (pauseRemainingSec > 0)
+            pauseRemainingSec = Math.max(1, Math.ceil((pauseEndsAt - Date.now()) / 1000));
+    }
+
+    // Every second while somebody looks, else once at the end (looked at again after sleep)
     Timer {
-        interval: 1000
+        interval: root.watchers > 0 ? 1000 : Math.max(1000, Math.min(600000, root.pauseEndsAt - Date.now()))
         repeat: true
         running: root.pauseRemainingSec > 0
         onTriggered: {
-            if (root.pauseRemainingSec > 1) {
-                root.pauseRemainingSec--;
+            if (root.pauseEndsAt - Date.now() > 500) {
+                root.countLeft();
             } else {
                 root.pauseRemainingSec = 0;
                 root.refresh();

@@ -51,13 +51,20 @@ ColumnLayout {
     Repeater {
         id: driveList
 
-        model: Disks.drives
+        // By place, not by the list: a new reading changes the cards instead of making them anew
+        model: Disks.drives.length
 
         ConnectedRect {
             id: card
 
-            required property var modelData
             required property int index
+            readonly property var kept: ({})
+            readonly property var modelData: {
+                const d = Disks.drives[index];
+                if (d)
+                    kept.drive = d;
+                return kept.drive; // (its last state while the card of an unplugged one goes)
+            }
             readonly property var preview: Disks.previewDrive(modelData)
             readonly property int pendingCount: Disks.pendingForDrive(modelData.id).length
             readonly property var h: modelData.health

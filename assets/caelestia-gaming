@@ -883,6 +883,11 @@ def faugus_running():
     return bool(sh("pgrep", "-x", "faugus-launcher").strip())
 
 
+def c_launchers(args):
+    """launchers: which of them run now ({"steam": true, ...})"""
+    print(json.dumps({"steam": running("steam"), "lutris": running("lutris"), "faugus": faugus_running()}))
+
+
 def file_mtime(p):
     try:
         return os.stat(p).st_mtime
@@ -2778,7 +2783,7 @@ def c_repo_saves(args):
 COMMANDS = {"game-log": c_game_log, "game-logs-collect": c_game_logs_collect, "gpu": c_gpu, "env": c_env, "env-set": c_env_set, "tools": c_tools, "releases": c_releases,
             "install": c_install, "remove": c_remove, "set-default": c_set_default, "mangohud": c_mangohud,
             "mangohud-set": c_mangohud_set, "scx": c_scx, "library": c_library,
-            "library-stamp": c_library_stamp, "game-set": c_game_set, "game-add": c_game_add, "game-remove": c_game_remove,
+            "launchers": c_launchers, "library-stamp": c_library_stamp, "game-set": c_game_set, "game-add": c_game_add, "game-remove": c_game_remove,
             "game-windows": c_game_windows,
             "runtimes": c_runtimes, "runtimes-install": c_runtimes_install,
             "shader-clear": c_shader_clear,

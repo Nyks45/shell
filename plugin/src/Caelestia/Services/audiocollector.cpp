@@ -1,6 +1,7 @@
 #include "audiocollector.hpp"
 
 #include <qloggingcategory.h>
+#include <qtimer.h>
 
 #include <pipewire/pipewire.h>
 
@@ -131,10 +132,10 @@ void PipeWireWorker::streamStateChanged(pw_stream_state state) {
         m_collector->setStreaming(true);
         break;
     case PW_STREAM_STATE_PAUSED:
-    case PW_STREAM_STATE_UNCONNECTED:
         m_collector->setStreaming(false);
         m_collector->clearBuffer();
         break;
+    case PW_STREAM_STATE_UNCONNECTED:
     case PW_STREAM_STATE_ERROR:
         m_collector->setStreaming(false);
         m_collector->clearBuffer();
@@ -260,13 +261,34 @@ void AudioCollector::start() {
     }
 
     clearBuffer();
+    m_wanted = true;
 
     m_thread = std::jthread([this](std::stop_token token) {
+        const auto asked = token;
         const PipeWireWorker worker(std::move(token), this);
+        if (!asked.stop_requested())
+            QMetaObject::invokeMethod(this, &AudioCollector::workerEnded, Qt::QueuedConnection);
+    });
+}
+
+void AudioCollector::workerEnded() {
+    if (!m_wanted)
+        return;
+    if (m_thread.joinable())
+        m_thread.join();
+
+    // Again after 1, 2, 4, 8 and then every 10 s, for as long as somebody uses it
+    const int wait = std::min(10000, 1000 << std::min(m_retries, 4));
+    ++m_retries;
+    QTimer::singleShot(wait, this, [this] {
+        if (m_wanted)
+            start();
     });
 }
 
 void AudioCollector::stop() {
+    m_wanted = false;
+    m_retries = 0;
     if (m_thread.joinable()) {
         m_thread.request_stop();
         {

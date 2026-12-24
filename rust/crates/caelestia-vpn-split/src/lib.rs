@@ -734,6 +734,51 @@ fn cmd_status() -> i32 {
 
 type ApplySig = (String, Option<SystemTime>, String, String, String, String, String);
 
+/// Tells when a network link or route changes, so nothing has to be asked again and again.
+struct NetWatch(libc::c_int);
+
+impl NetWatch {
+    fn open() -> Self {
+        const GROUPS: u32 = 0x1 | 0x40 | 0x400; // links, IPv4 routes, IPv6 routes
+        // SAFETY: plain socket calls on a zeroed, correctly sized address; the descriptor is only used here.
+        unsafe {
+            let fd = libc::socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+                libc::NETLINK_ROUTE,
+            );
+            if fd < 0 {
+                return Self(-1);
+            }
+            let mut addr: libc::sockaddr_nl = std::mem::zeroed();
+            addr.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+            addr.nl_groups = GROUPS;
+            let len = std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t;
+            if libc::bind(fd, (&raw const addr).cast(), len) != 0 {
+                libc::close(fd);
+                return Self(-1);
+            }
+            Self(fd)
+        }
+    }
+
+    /// Waits at most `ms`, less when the network changes (true) or a signal comes.
+    fn wait(&self, ms: i32) -> bool {
+        let mut p = libc::pollfd { fd: self.0, events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid pollfd (a negative descriptor is skipped) and a buffer of the given size.
+        unsafe {
+            if libc::poll(&raw mut p, 1, ms) <= 0 {
+                return false;
+            }
+            // Changes come in bunches
+            libc::poll(std::ptr::null_mut(), 0, 200);
+            let mut buf = [0u8; 8192];
+            while libc::recv(self.0, buf.as_mut_ptr().cast(), buf.len(), 0) > 0 {}
+        }
+        true
+    }
+}
+
 fn cmd_daemon() -> i32 {
     RUNNING.store(true, Ordering::SeqCst);
     // SAFETY: `handle_stop` only stores `false` into `RUNNING` (`AtomicBool`), which is async-signal-safe.
@@ -745,6 +790,10 @@ fn cmd_daemon() -> i32 {
     let mut orig_cgroups = HashMap::new();
     let mut last_sig: Option<ApplySig> = None;
     let _ = fs::create_dir_all(CGROUP_DIR);
+    let net = NetWatch::open();
+    let mut look = true;
+    let mut looked = std::time::Instant::now();
+    let (mut vpn_iface, mut uplink) = (String::new(), <(String, String, String, String)>::default());
 
     while RUNNING.load(Ordering::SeqCst) {
         let (cfg, mtime) = load_config();
@@ -753,16 +802,25 @@ fn cmd_daemon() -> i32 {
             return 0;
         }
 
-        let (matched, _) = scan_matching_pids(&cfg.apps);
-        sync_cgroup(&matched, &mut orig_cgroups);
+        // (once a minute anyway, should a change have been missed)
+        if look || net.0 < 0 || looked.elapsed() > Duration::from_secs(60) {
+            vpn_iface = detect_vpn_iface();
+            uplink = detect_uplink();
+            looked = std::time::Instant::now();
+        }
+        let (v4_iface, v4_gw, v6_iface, v6_gw) = uplink.clone();
 
-        let vpn_iface = detect_vpn_iface();
-        let (v4_iface, v4_gw, v6_iface, v6_gw) = detect_uplink();
+        // Without a VPN every app takes the same way: no need to look for them
+        if !vpn_iface.is_empty() {
+            let (matched, _) = scan_matching_pids(&cfg.apps);
+            sync_cgroup(&matched, &mut orig_cgroups);
+        }
+
         if !vpn_iface.is_empty() && !v4_iface.is_empty() && !v4_gw.is_empty() {
             let sig = (
                 cfg.mode.clone(),
                 mtime,
-                vpn_iface,
+                vpn_iface.clone(),
                 v4_iface.clone(),
                 v4_gw.clone(),
                 v6_iface.clone(),
@@ -778,12 +836,7 @@ fn cmd_daemon() -> i32 {
             last_sig = None;
         }
 
-        for _ in 0..20 {
-            if !RUNNING.load(Ordering::SeqCst) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        look = net.wait(if vpn_iface.is_empty() && net.0 >= 0 { 30_000 } else { 2_000 });
     }
 
     cleanup(&mut orig_cgroups);

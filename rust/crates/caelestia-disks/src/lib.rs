@@ -2124,6 +2124,22 @@ async fn run_action(conn: &zbus::Connection, cmd: &str, args: &[String]) -> Resu
     }
 }
 
+/// Prints the state when it differs from the last one; false when nobody reads any more.
+async fn print_if_new(conn: &zbus::Connection, last: &mut String) -> bool {
+    let Ok(snap) = fetch_snapshot(conn).await else {
+        return true;
+    };
+    let line = serde_json::to_string(&snap).unwrap();
+    if line == *last {
+        return true;
+    }
+    let mut out = std::io::stdout().lock();
+    let ok = writeln!(out, "{line}").is_ok() && out.flush().is_ok();
+    drop(out);
+    *last = line;
+    ok
+}
+
 async fn cmd_watch(conn: &zbus::Connection) -> Result<(), DiskErr> {
     let dbus_proxy = zbus::fdo::DBusProxy::new(conn)
         .await
@@ -2139,12 +2155,9 @@ async fn cmd_watch(conn: &zbus::Connection) -> Result<(), DiskErr> {
         .map_err(|e| DiskErr::Dbus(e.into()))?;
     let mut msg_stream = zbus::MessageStream::from(conn);
 
-    if let Ok(snap) = fetch_snapshot(conn).await {
-        let line = serde_json::to_string(&snap).unwrap();
-        let mut out = std::io::stdout().lock();
-        if writeln!(out, "{line}").is_err() || out.flush().is_err() {
-            return Ok(());
-        }
+    let mut last = String::new();
+    if !print_if_new(conn, &mut last).await {
+        return Ok(());
     }
 
     let mut sigterm = signal(SignalKind::terminate()).map_err(|e| DiskErr::Other(e.to_string()))?;
@@ -2159,29 +2172,23 @@ async fn cmd_watch(conn: &zbus::Connection) -> Result<(), DiskErr> {
     loop {
         tokio::select! {
             maybe_msg = msg_stream.next() => {
-                if maybe_msg.is_none() {
-                    break;
+                let Some(msg) = maybe_msg else { break };
+                // The stream also carries the replies to our own questions: only news counts
+                if !msg.is_ok_and(|m| m.message_type() == zbus::message::Type::Signal) {
+                    continue;
                 }
                 pending = true;
                 debounce.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(250));
             }
             () = &mut debounce, if pending => {
                 pending = false;
-                if let Ok(snap) = fetch_snapshot(conn).await {
-                    let line = serde_json::to_string(&snap).unwrap();
-                    let mut out = std::io::stdout().lock();
-                    if writeln!(out, "{line}").is_err() || out.flush().is_err() {
-                        break;
-                    }
+                if !print_if_new(conn, &mut last).await {
+                    break;
                 }
             }
             _ = tick.tick() => {
-                if let Ok(snap) = fetch_snapshot(conn).await {
-                    let line = serde_json::to_string(&snap).unwrap();
-                    let mut out = std::io::stdout().lock();
-                    if writeln!(out, "{line}").is_err() || out.flush().is_err() {
-                        break;
-                    }
+                if !print_if_new(conn, &mut last).await {
+                    break;
                 }
             }
             _ = sigterm.recv() => break,

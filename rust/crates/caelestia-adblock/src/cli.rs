@@ -761,7 +761,7 @@ pub fn run(args: &[String]) -> i32 {
                     "data": { "name": if name.is_empty() { url } else { name }, "url": url, "enabled": enabled },
                     "whitelist": false,
                 })),
-                10,
+                45, // (a list that isn't on the disk is downloaded first)
             )?;
             collect_live_status()
         })(),

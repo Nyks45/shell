@@ -29,22 +29,24 @@ const PORTAL_TABLES: [&str; 12] = [
     "webcam",
 ];
 
-fn du_bytes(path: &Path) -> u64 {
+/// None: it took too long to measure.
+fn du_bytes(path: &Path) -> Option<u64> {
     if !path.exists() {
-        return 0;
+        return Some(0);
     }
     let p_str = path.display().to_string();
     let Ok((code, stdout)) = sh_timeout("du", &["-sxb", &p_str], 15) else {
-        return 0;
+        return None;
     };
     if code != 0 && code != 1 {
-        return 0;
+        return Some(0);
     }
-    stdout
+    let bytes = stdout
         .split_whitespace()
         .next()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(0)
+        .unwrap_or(0);
+    Some(bytes)
 }
 
 fn extract_vdf_quoted_value(text: &str, key: &str) -> Vec<String> {
@@ -111,9 +113,17 @@ pub fn cmd_storage_overview() -> i32 {
         }
     }
     let home = home_dir();
+    // Kinds with a folder that couldn't be measured in time: their sum is too small
+    let mut unknown: Vec<&str> = Vec::new();
+    let mut size = |kind: &'static str, path: &Path| {
+        du_bytes(path).unwrap_or_else(|| {
+            unknown.push(kind);
+            0
+        })
+    };
     apps = apps
-        .saturating_add(du_bytes(Path::new("/var/lib/flatpak")))
-        .saturating_add(du_bytes(&home.join(".local/share/flatpak")));
+        .saturating_add(size("apps", Path::new("/var/lib/flatpak")))
+        .saturating_add(size("apps", &home.join(".local/share/flatpak")));
 
     let mut games: u64 = 0;
     for lib in steam_libraries() {
@@ -136,12 +146,12 @@ pub fn cmd_storage_overview() -> i32 {
             }
         }
     }
-    games = games.saturating_add(du_bytes(&home.join("Games")));
+    games = games.saturating_add(size("games", &home.join("Games")));
 
     let caches =
-        du_bytes(Path::new("/var/cache/pacman/pkg")).saturating_add(du_bytes(&home.join(".cache")));
-    let logs = du_bytes(Path::new("/var/log/journal"))
-        .saturating_add(du_bytes(Path::new("/var/lib/systemd/coredump")));
+        size("caches", Path::new("/var/cache/pacman/pkg")).saturating_add(size("caches", &home.join(".cache")));
+    let logs = size("logs", Path::new("/var/log/journal"))
+        .saturating_add(size("logs", Path::new("/var/lib/systemd/coredump")));
 
     let mut snap_count: u64 = 0;
     let mut snap_bytes: u64 = 0;
@@ -190,6 +200,7 @@ pub fn cmd_storage_overview() -> i32 {
         "logs": logs,
         "snapshots": snap_bytes,
         "snapshotCount": snap_count,
+        "unknown": unknown,
     }));
     0
 }

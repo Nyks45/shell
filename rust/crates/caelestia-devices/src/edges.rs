@@ -365,13 +365,22 @@ fn run_device(path: &PathBuf) {
 
 /// `caelestia-devices touchpad-edges`: stays running (caelestia-touchpad-edges.service).
 pub(crate) fn cmd_touchpad_edges() -> i32 {
+    let mut seen = false;
+    let mut missing = 0u32;
     loop {
-        match find_touchpad() {
-            Some(p) => run_device(&p),
-            None => return 0, // no touchpad: nothing to do (the service doesn't restart on success)
+        if let Some(p) = find_touchpad() {
+            seen = true;
+            missing = 0;
+            run_device(&p);
+        } else {
+            missing += 1;
+            // None since the start: this computer has no touchpad (the service doesn't restart on success)
+            if !seen && missing > 30 {
+                return 0;
+            }
         }
-        // The device went away (suspend, reload): look for it again
-        thread::sleep(Duration::from_secs(2));
+        // The device went away (suspend, reload), or isn't there yet: look again, after a minute less often
+        thread::sleep(Duration::from_secs(if missing > 30 { 30 } else { 2 }));
     }
 }
 

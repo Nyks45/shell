@@ -132,6 +132,10 @@ Singleton {
     }
 
     function savePending(): void {
+        if (!waiting) {
+            Quickshell.execDetached(["rm", "-f", pendingFile.path]);
+            return;
+        }
         pendingFile.setText(JSON.stringify({
             games: pending,
             jobs: queued
@@ -195,6 +199,7 @@ Singleton {
                 if (loaded) {
                     delete p[key];
                     changed = true;
+                    Toaster.toast(Tr.tr("A game's settings weren't changed"), Tr.tr("The game isn't in its launcher any more (%1)").arg(key), "sports_esports");
                 }
                 continue;
             }
@@ -264,12 +269,34 @@ Singleton {
         }
     }
 
-    // While changes wait, look for their launcher closing (reading the library also reads that)
+    // While changes wait, look for their launcher closing. Only that is read; the library when one has closed
+    readonly property bool waiting: Object.keys(pending).length > 0 || queued.length > 0
+
     Timer {
-        running: Object.keys(root.pending).length > 0 || root.queued.length > 0
+        running: root.waiting && !ShellState.dpmsOff
         repeat: true
         interval: 15000
-        onTriggered: root.load()
+        onTriggered: {
+            if (!root.loaded)
+                root.load();
+            else if (!openProc.running)
+                openProc.running = true;
+        }
+    }
+
+    Process {
+        id: openProc
+
+        command: [root.helper, "launchers"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const open = JSON.parse(text);
+                    if (Object.keys(open).some(l => open[l] !== !!root.launchers[l]?.running && root.launchers[l]))
+                        root.load();
+                } catch (e) {}
+            }
+        }
     }
 
     FileView {
@@ -278,11 +305,11 @@ Singleton {
         path: `${Paths.state}/games-pending.json`
         printErrors: false
         onLoaded: {
-            try {
-                const d = JSON.parse(text()) ?? {};
-                root.pending = d.games ?? {};
-                root.queued = d.jobs ?? [];
-            } catch (e) {}
+            const d = SavedFile.parse(this, {});
+            root.pending = d.games ?? {};
+            root.queued = d.jobs ?? [];
+            if (root.waiting) // (from before a restart)
+                root.load();
         }
     }
 
@@ -587,8 +614,13 @@ Singleton {
                     root.games = d.games ?? [];
                     root.launchers = d.launchers ?? {};
                     root.stamp = d.stamp ?? "";
-                } catch (e) {}
-                root.loaded = true;
+                    root.loaded = true;
+                    // (the launchers may be as they were: what waited from before a restart is looked at too)
+                    if (root.waiting)
+                        root.flushPending();
+                } catch (e) {
+                    console.warn("games: the library can't be read:", e);
+                }
             }
         }
     }

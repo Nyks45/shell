@@ -2,8 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia
 import Caelestia.Config
 import qs.services
+import qs.utils
 import qs.modules.areapicker
 import qs.modules.background
 import qs.modules.bluetooth
@@ -36,6 +38,9 @@ Scope {
             BluetoothAgent;
             if (GlobalConfig.utilities.vpn.enabled)
                 VPN;
+            // Settings that waited for a launcher to close when the shell last ended
+            if (CUtils.fileExists(`${Paths.state}/games-pending.json`))
+                Games;
         }
     }
 

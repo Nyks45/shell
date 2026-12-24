@@ -273,20 +273,40 @@ fn token_request(pairs: &[(&str, &str)]) -> Result<serde_json::Value, SpotifyErr
     serde_json::from_str(&text).map_err(|e| SpotifyErr::Fatal(format!("spotify: {e}")))
 }
 
+/// The stored pass, while it is good for another minute.
+fn cached_token(cache: &std::path::Path) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(cache).ok()?).ok()?;
+    let good = val.get("expires")?.as_f64()? > now_secs() + 60.0;
+    good.then(|| val.get("token")?.as_str().map(str::to_string)).flatten()
+}
+
 fn access_token() -> Result<String, SpotifyErr> {
     let cache = cache_path();
-    if let Ok(raw) = fs::read_to_string(&cache)
-        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-        && val
-            .get("expires")
-            .and_then(|v| v.as_f64())
-            .is_some_and(|exp| exp > now_secs() + 60.0)
-        && let Some(tok) = val.get("token").and_then(|v| v.as_str())
-    {
-        return Ok(tok.to_string());
+    if let Some(tok) = cached_token(&cache) {
+        return Ok(tok);
     }
 
-    let refresh = keyring_get().ok_or_else(|| SpotifyErr::Fatal("not logged in".into()))?;
+    // Each login key is good for one renewal: two helpers renewing at once would lose the login.
+    // The second one waits here and finds the new pass (held until this returns).
+    if let Some(parent) = cache.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let gate = fs::File::create(cache.with_extension("lock")).ok();
+    if let Some(g) = &gate {
+        let _ = g.lock();
+        if let Some(tok) = cached_token(&cache) {
+            return Ok(tok);
+        }
+    }
+
+    // A new key the keyring didn't take (locked) waits in the cache file
+    let kept = fs::read_to_string(&cache)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.get("refresh")?.as_str().map(str::to_string));
+    let refresh = kept
+        .or_else(keyring_get)
+        .ok_or_else(|| SpotifyErr::Fatal("not logged in".into()))?;
     let cid = client_id()?;
     let t = token_request(&[
         ("grant_type", "refresh_token"),
@@ -299,11 +319,8 @@ fn access_token() -> Result<String, SpotifyErr> {
         other => other,
     })?;
 
-    if let Some(new_rt) = t.get("refresh_token").and_then(|v| v.as_str())
-        && !new_rt.is_empty()
-    {
-        keyring_set(new_rt)?;
-    }
+    let new_rt = t.get("refresh_token").and_then(|v| v.as_str()).unwrap_or(&refresh);
+    let stored = new_rt.is_empty() || keyring_set(new_rt).is_ok();
 
     let tok = t
         .get("access_token")
@@ -312,13 +329,13 @@ fn access_token() -> Result<String, SpotifyErr> {
         .to_string();
     let expires_in = t.get("expires_in").and_then(|v| v.as_f64()).unwrap_or(3600.0);
 
-    if let Some(parent) = cache.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "token": tok,
         "expires": now_secs() + expires_in,
     });
+    if !stored {
+        payload["refresh"] = serde_json::Value::String(new_rt.to_string());
+    }
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create(true)

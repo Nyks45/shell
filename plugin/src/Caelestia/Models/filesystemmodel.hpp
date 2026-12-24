@@ -27,7 +27,7 @@ class FileSystemEntry : public QObject {
     Q_PROPERTY(QString suffix READ suffix CONSTANT)
     Q_PROPERTY(qint64 size READ size CONSTANT)
     Q_PROPERTY(bool isDir READ isDir CONSTANT)
-    Q_PROPERTY(bool isImage READ isImage CONSTANT)
+    Q_PROPERTY(bool isImage READ isImage NOTIFY isImageChanged)
     Q_PROPERTY(QString mimeType READ mimeType CONSTANT)
 
 public:
@@ -48,6 +48,7 @@ public:
 
 signals:
     void relativePathChanged();
+    void isImageChanged();
 
 private:
     const QFileInfo m_fileInfo;
@@ -145,6 +146,7 @@ private:
 
     QDir m_dir;
     QFileSystemWatcher m_watcher;
+    QFileSystemWatcher m_parentWatcher; // For a folder that doesn't exist yet
     QList<FileSystemEntry*> m_entries;
     QHash<QString, QFuture<PathDiff>> m_futures;
     QHash<QString, quint64> m_scans; // The scan each folder waits for; an older one's result is dropped

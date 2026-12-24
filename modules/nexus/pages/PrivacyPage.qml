@@ -83,6 +83,14 @@ PageBase {
 
     title: Tr.tr("Privacy & security")
 
+    // (the time left of a pause counts down while it shows)
+    readonly property bool countsPause: visible
+    onCountsPauseChanged: AdBlocker.watchers += countsPause ? 1 : -1
+    Component.onDestruction: {
+        if (countsPause)
+            AdBlocker.watchers--;
+    }
+
     Component.onCompleted: refresh()
 
     ColumnLayout {

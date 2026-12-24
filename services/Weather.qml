@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
@@ -22,6 +23,7 @@ Singleton {
     property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
+    property double fetchedAt: 0
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc ? getWeatherCondition(cc.weatherCode) : Tr.tr("No weather")
@@ -248,6 +250,8 @@ Singleton {
             if (!json.current || !json.daily)
                 return;
 
+            fetchedAt = Date.now();
+
             cc = {
                 weatherCode: json.current.weather_code,
                 tempC: json.current.temperature_2m,
@@ -361,7 +365,43 @@ Singleton {
         interval: 3600000 // 1 hour
         running: !BatterySaver.active
         repeat: true
-        onTriggered: fetchWeatherData()
+        onTriggered: root.again()
+    }
+
+    // The place wasn't found yet (no network at login): that comes first
+    function again(): void {
+        if (loc)
+            fetchWeatherData();
+        else
+            reload();
+    }
+
+    // The network came up, or the computer woke: what is missing or old is asked for
+    Connections {
+        function onNetworkChanged(): void {
+            if (!root.cc)
+                networkTimer.restart();
+        }
+
+        target: Nmcli
+    }
+
+    Connections {
+        function onResumed(): void {
+            networkTimer.restart();
+        }
+
+        target: SessionManager
+    }
+
+    Timer {
+        id: networkTimer
+
+        interval: 5000
+        onTriggered: {
+            if (!root.cc || Date.now() - root.fetchedAt > 1800000)
+                root.again();
+        }
     }
 
     Timer {

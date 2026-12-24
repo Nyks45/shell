@@ -60,7 +60,10 @@ PageBase {
                 count: d.snapshotCount ?? 0
             }
         ];
-        return list.filter(x => x.bytes > 0 || x.count > 0);
+        const unknown = d.unknown ?? []; // (too big to measure in time)
+        return list.map(x => Object.assign(x, {
+                unknown: unknown.includes(x.id)
+            })).filter(x => x.bytes > 0 || x.count > 0 || x.unknown);
     }
     readonly property real categoryTotal: categoryItems.reduce((sum, x) => sum + x.bytes, 0)
 
@@ -270,7 +273,7 @@ PageBase {
                             }
 
                             StyledText {
-                                text: modelData.bytes > 0 ? `${modelData.label}: ${Disks.human(modelData.bytes)}` : Tr.trN("%1 (%n)", "%1 (%n)", modelData.count).arg(modelData.label)
+                                text: modelData.unknown ? `${modelData.label}: ${modelData.bytes > 0 ? `> ${Disks.human(modelData.bytes)}` : "—"}` : modelData.bytes > 0 ? `${modelData.label}: ${Disks.human(modelData.bytes)}` : Tr.trN("%1 (%n)", "%1 (%n)", modelData.count).arg(modelData.label)
                                 color: Colours.palette.m3onSurfaceVariant
                                 font: Tokens.font.label.small
                             }

@@ -100,6 +100,9 @@ private:
     template <typename T> quint32 readLatest(T* out, quint32 count);
 
     void reload();
+    void workerEnded(); // Not asked to: the sound service went away
+    int m_retries = 0;
+    bool m_wanted = false;
     void start() override;
     void stop() override;
 };

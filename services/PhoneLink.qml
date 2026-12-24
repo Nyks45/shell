@@ -90,8 +90,25 @@ Singleton {
 
         running: root.enabled && root.installed && Laptop.loaded
         command: ["setpriv", "--pdeathsig", "TERM", "kdeconnectd"]
-        onRunningChanged: if (running)
-            soon.restart()
+        property double startedAt: 0
+
+        onRunningChanged: {
+            if (running) {
+                startedAt = Date.now();
+                soon.restart();
+            } else if (root.enabled && root.installed) {
+                // It ended by itself: again soon, less and less often when it keeps ending
+                startAgain.interval = Date.now() - startedAt > 60000 ? 3000 : Math.min(600000, startAgain.interval * 4);
+                startAgain.start();
+            }
+        }
+    }
+
+    Timer {
+        id: startAgain
+
+        interval: 3000
+        onTriggered: daemon.running = Qt.binding(() => root.enabled && root.installed && Laptop.loaded)
     }
 
     Process {

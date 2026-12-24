@@ -3,11 +3,15 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import Caelestia.Services
+import qs.services
 
 Singleton {
     id: root
 
-    property alias enabled: minuteClock.enabled
+    property bool enabled: true
+    // Off and on again: the clocks' own timers stand still during sleep
+    property bool setAnew
     property int secondsUsers: 0
     readonly property date date: minuteClock.date
     readonly property date minuteDate: minuteClock.date
@@ -29,6 +33,15 @@ Singleton {
         return Qt.formatDateTime(minuteClock.date, fmt);
     }
 
+    Connections {
+        function onResumed(): void {
+            root.setAnew = true;
+            root.setAnew = false;
+        }
+
+        target: SessionManager
+    }
+
     SystemClock {
         id: clock
 
@@ -39,6 +52,7 @@ Singleton {
     SystemClock {
         id: minuteClock
 
+        enabled: root.enabled && !root.setAnew
         precision: SystemClock.Minutes
     }
 }

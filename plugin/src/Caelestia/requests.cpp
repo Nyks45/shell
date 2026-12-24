@@ -10,6 +10,8 @@
 #include <qqmlengine.h>
 #include <qvariant.h>
 
+#include <chrono>
+
 namespace {
 
 Q_LOGGING_CATEGORY(lcRequests, "caelestia.requests", QtInfoMsg)
@@ -62,6 +64,9 @@ void Requests::get(const QUrl& url, const QJSValue& onSuccess, const QJSValue& o
             request.setRawHeader(it.name().toUtf8(), it.value().toString().toUtf8());
         }
     }
+
+    // A connection that died in sleep would otherwise never answer
+    request.setTransferTimeout(std::chrono::seconds(20));
 
     auto* reply = m_manager->get(request);
 

@@ -58,7 +58,11 @@ bool FileSystemEntry::isImage() const {
     if (!m_isImageInitialised) {
         const QImageReader reader(m_path);
         m_isImage = reader.canRead();
-        m_isImageInitialised = true;
+        // Perhaps still being written: a no doesn't hold yet
+        const auto age = QFileInfo(m_path).lastModified().msecsTo(QDateTime::currentDateTime());
+        m_isImageInitialised = m_isImage || age < 0 || age > 10000;
+        if (!m_isImageInitialised)
+            QTimer::singleShot(4000, this, &FileSystemEntry::isImageChanged);
     }
     return m_isImage;
 }
@@ -88,6 +92,7 @@ FileSystemModel::FileSystemModel(QObject* parent)
     , m_filter(Filter::NoFilter) {
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &FileSystemModel::watchDirIfRecursive);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &FileSystemModel::updateEntriesForDir);
+    connect(&m_parentWatcher, &QFileSystemWatcher::directoryChanged, this, &FileSystemModel::update);
 }
 
 int FileSystemModel::rowCount(const QModelIndex& parent) const {
@@ -273,6 +278,17 @@ void FileSystemModel::updateWatcher() {
     }
 
     if (!m_watchChanges || m_path.isEmpty()) {
+        return;
+    }
+
+    if (!m_parentWatcher.directories().isEmpty())
+        m_parentWatcher.removePaths(m_parentWatcher.directories());
+    if (!QFileInfo::exists(m_path)) {
+        // The nearest folder above it tells when it is made
+        QString above = m_path;
+        while (!above.isEmpty() && above != u"/"_s && !QFileInfo::exists(above))
+            above = QFileInfo(above).path();
+        m_parentWatcher.addPath(above);
         return;
     }
 

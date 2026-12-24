@@ -352,6 +352,10 @@ Singleton {
             return changed;
         if (op.type === "reshape" && (cur.offset !== op.oldOffset || cur.size !== op.oldSize))
             return changed;
+        // (another member of the same filesystem may have been mounted since)
+        const shared = b ? (b.crypto?.inner ?? b.fs)?.sharedMounts ?? [] : [];
+        if (op.type === "reshape" && op.offset !== cur.offset && shared.length > 0)
+            return Tr.tr("It is part of what is mounted at %1").arg(shared[0]);
         if (op.was && ((cur.offset ?? -1) !== op.was.offset || Math.abs(cur.size - op.was.size) > 4 * 1048576))
             return changed;
         return "";
@@ -614,6 +618,6 @@ Singleton {
 
         interval: 2000
         onTriggered: if (root.users > 0)
-            watch.running = true
+            watch.running = Qt.binding(() => root.users > 0)
     }
 }

@@ -1371,6 +1371,11 @@ def act_move_partition(args):
         raise Refused(f"{part} is mounted; unmount it first")
     if real in open("/proc/swaps").read():
         raise Refused(f"{part} is in use as swap")
+    # Whatever else holds it (a Btrfs over several disks is listed under one of them only)
+    try:
+        os.close(os.open(part, os.O_RDONLY | os.O_EXCL | os.O_CLOEXEC))
+    except OSError as e:
+        raise Refused(f"{part} is in use ({e.strerror}); unmount what it belongs to first")
     sector = 512
     try:
         sector = int(open(f"/sys/class/block/{os.path.basename(disk)}/queue/logical_block_size").read())

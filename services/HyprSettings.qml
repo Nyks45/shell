@@ -40,7 +40,10 @@ Singleton {
 
     signal displayReverted(name: string)
 
-    onLoadedChanged: resumePendingDisplayUndo()
+    onLoadedChanged: {
+        applyEarly();
+        resumePendingDisplayUndo();
+    }
 
     // Options pages show (read on start and after every reload)
     readonly property list<string> watched: [
@@ -401,7 +404,21 @@ Singleton {
     }
 
 
+    // Changes from before the file was read: on top of it, not in its place
+    property var early: null
+
+    function applyEarly(): void {
+        const changes = early;
+        early = null;
+        if (loaded && changes)
+            Qt.callLater(() => update(changes));
+    }
+
     function update(changes: var): void {
+        if (!loaded) {
+            early = Object.assign(early ?? {}, changes);
+            return;
+        }
         saved = Object.assign({}, saved, changes);
         jsonFile.setText(JSON.stringify(saved, null, 4) + "\n");
         luaFile.setText(toLua(saved));
