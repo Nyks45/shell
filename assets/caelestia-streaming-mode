@@ -3,6 +3,7 @@
 
 import argparse
 import glob
+import http.client
 import json
 import os
 import pwd
@@ -38,6 +39,12 @@ VALID_LIMITS = {0, 60, 70, 80}
 VALID_AUTO_SLEEP = {0, 15, 30, 35, 45, 60}
 NET_ACTIVE_BYTES_30S = 256 * 1024
 
+# The media server this mode keeps online: Arcadia, or HolyArrs (its old name) where Arcadia isn't installed yet.
+MEDIA_SERVERS = (("arcadia.service", "Arcadia", "arcadia"), ("holyarrs.service", "HolyArrs", "holyarrs"))
+ARCADIA_PORT = 6262
+ARCADIA_BUSY_FRESH_S = 120  # (Arcadia touches <state>/downloads-busy every 30 s while it downloads)
+ARCADIA_USED_WITHIN_S = 45
+
 # Explicit "services to keep" allowlist for headless Streaming mode:
 # every other running service is stopped and restored on exit.
 KEEP_SYSTEM_SERVICES = {
@@ -65,9 +72,9 @@ KEEP_SYSTEM_PREFIXES = ("systemd-", "user@")
 KEEP_USER_SERVICES = {
     "dbus-broker.service",
     "dbus.service",
-    "holyarrs.service",
+    *(unit for unit, _, _ in MEDIA_SERVERS),
 }
-KEEP_USER_PREFIXES = ("holyarrs-", "dbus-:")
+KEEP_USER_PREFIXES = ("arcadia-", "holyarrs-", "dbus-:")
 
 # User services that depend on an active Wayland compositor and should be
 # brought back by caelestia-login.service rather than restarted before login.
@@ -90,6 +97,28 @@ def unit_exists(unit):
 def unit_active(unit):
     res = run_cmd("systemctl", "is-active", "--quiet", unit)
     return res.returncode == 0
+
+
+def user_unit_exists(user, unit):
+    if not user:
+        return False
+    res = run_cmd("systemctl", f"--machine={user}@.host", "--user", "list-unit-files", unit)
+    return res.returncode == 0 and unit in res.stdout
+
+
+def media_server(user):
+    """(unit, name, state folder name) of the media server that's installed; Arcadia comes first."""
+    for entry in MEDIA_SERVERS:
+        if user_unit_exists(user, entry[0]):
+            return entry
+    return MEDIA_SERVERS[0]
+
+
+def state_dir_of(user, folder):
+    try:
+        return os.path.join(pwd.getpwnam(user).pw_dir, ".local", "state", folder)
+    except (KeyError, TypeError):
+        return None
 
 
 def user_unit_ctl(user, action, *units):
@@ -247,37 +276,64 @@ def read_net_bytes():
     return total
 
 
-def read_holyarrs_state_mtimes(user):
+def read_server_state_mtimes(user):
     mtimes = {}
-    if not user:
+    base = state_dir_of(user, media_server(user)[2])
+    if not base:
         return mtimes
-    try:
-        home = pwd.getpwnam(user).pw_dir
-    except KeyError:
-        return mtimes
-    base = os.path.join(home, ".local", "state", "holyarrs")
-    for fname in ("watch-history.json", "title-views.json", "stream-prefs.json"):
-        p = os.path.join(base, fname)
+    for fname in ("watch-history.json", "watch-history.db-wal", "title-views.json", "stream-prefs.json"):
         try:
-            mtimes[fname] = os.stat(p).st_mtime_ns
+            mtimes[fname] = os.stat(os.path.join(base, fname)).st_mtime_ns
         except OSError:
             mtimes[fname] = None
     return mtimes
 
 
+def arcadia_in_use(user):
+    """Whether Arcadia is being used right now; asking is no use of it, so it doesn't keep itself awake."""
+    base = state_dir_of(user, "arcadia")
+    if base:
+        try:
+            if time.time() - os.stat(os.path.join(base, "downloads-busy")).st_mtime < ARCADIA_BUSY_FRESH_S:
+                return True
+        except OSError:
+            pass
+    conn = http.client.HTTPConnection("127.0.0.1", ARCADIA_PORT, timeout=2)
+    try:
+        conn.request("GET", "/_host/status")
+        res = conn.getresponse()
+        if res.status != 200:
+            return False
+        status = json.loads(res.read(64 * 1024))
+        state = status.get("state")
+        if state in ("starting", "syncing", "stopping") or int(status.get("active_streams") or 0) > 0:
+            return True
+        timeout = int(status.get("idle_timeout_sec") or 0)
+        if state != "running" or timeout <= 0:
+            return False
+        return timeout - int(status.get("idle_remaining_sec") or 0) < ARCADIA_USED_WITHIN_S
+    except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError):
+        return False
+    finally:
+        conn.close()
+
+
 def is_streaming_active(user, prev_bytes, prev_mtimes):
     cur_bytes = read_net_bytes()
-    cur_mtimes = read_holyarrs_state_mtimes(user)
+    cur_mtimes = read_server_state_mtimes(user)
+    unit, _, _ = media_server(user)
 
-    if run_cmd("pgrep", "-x", "ffmpeg").returncode == 0:
-        return True, cur_bytes, cur_mtimes
-    if user and run_cmd("systemctl", f"--machine={user}@.host", "--user", "is-active", "--quiet", "holyarrs-backup-sync.service").returncode == 0:
-        return True, cur_bytes, cur_mtimes
-    if cur_mtimes != prev_mtimes:
-        return True, cur_bytes, cur_mtimes
-    if prev_bytes is not None and (cur_bytes - prev_bytes) >= NET_ACTIVE_BYTES_30S:
-        return True, cur_bytes, cur_mtimes
-    return False, cur_bytes, cur_mtimes
+    active = (
+        run_cmd("pgrep", "-x", "ffmpeg").returncode == 0
+        or cur_mtimes != prev_mtimes
+        or (prev_bytes is not None and (cur_bytes - prev_bytes) >= NET_ACTIVE_BYTES_30S)
+        or (unit == "arcadia.service" and arcadia_in_use(user))
+        or (
+            unit == "holyarrs.service"
+            and run_cmd("systemctl", f"--machine={user}@.host", "--user", "is-active", "--quiet", "holyarrs-backup-sync.service").returncode == 0
+        )
+    )
+    return active, cur_bytes, cur_mtimes
 
 
 def load_extra_keep():
@@ -462,7 +518,7 @@ def apply_charge_limit(charge_limit):
 def start_streaming_services(user):
     if user:
         run_cmd("loginctl", "enable-linger", user)
-        user_unit_ctl(user, "start", "holyarrs.service")
+        user_unit_ctl(user, "start", media_server(user)[0])
     if unit_exists("tailscaled.service"):
         run_cmd("systemctl", "start", "tailscaled.service")
 
@@ -698,12 +754,13 @@ def get_tailscale_line():
     return f"Tailscale: active ({ip})"
 
 
-def get_holyarrs_line(user):
+def get_server_line(user):
+    unit, name, _ = media_server(user)
     if not user:
-        return "HolyArrs: unknown user"
-    res = run_cmd("systemctl", f"--machine={user}@.host", "--user", "is-active", "holyarrs.service")
+        return f"{name}: unknown user"
+    res = run_cmd("systemctl", f"--machine={user}@.host", "--user", "is-active", unit)
     state = res.stdout.strip() or ("active" if res.returncode == 0 else "inactive")
-    return f"HolyArrs: {state}"
+    return f"{name}: {state}"
 
 
 def render_vt_status(tty_fd, user, auto_sleep_min=0, idle_s=0.0):
@@ -719,7 +776,7 @@ def render_vt_status(tty_fd, user, auto_sleep_min=0, idle_s=0.0):
         "============================================================\r\n",
         "         CAELESTIA HEADLESS STREAMING MODE ACTIVE\r\n",
         "============================================================\r\n\r\n",
-        f"  {get_holyarrs_line(user)}\r\n",
+        f"  {get_server_line(user)}\r\n",
         f"  {get_tailscale_line()}\r\n",
         f"  {read_battery_line()}\r\n",
     ]
@@ -892,7 +949,7 @@ def cmd_headless_run():
         screen_on = False
         last_active = time.monotonic()
         prev_bytes = read_net_bytes()
-        prev_mtimes = read_holyarrs_state_mtimes(user)
+        prev_mtimes = read_server_state_mtimes(user)
 
         def do_suspend_and_resume():
             nonlocal screen_on, last_active, prev_bytes, prev_mtimes
@@ -930,7 +987,7 @@ def cmd_headless_run():
             start_streaming_services(user)
             last_active = time.monotonic()
             prev_bytes = read_net_bytes()
-            prev_mtimes = read_holyarrs_state_mtimes(user)
+            prev_mtimes = read_server_state_mtimes(user)
 
         while not stop_flag:
             watch_fds = [wake_r] + ([tty_fd] if tty_fd is not None else []) + ([sleep_srv.fileno()] if sleep_srv is not None else [])

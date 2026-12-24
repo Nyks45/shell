@@ -283,8 +283,8 @@ PageBase {
             enabled: !StreamingMode.busy
             text: Tr.tr("Streaming mode")
             subtext: StreamingMode.busy ? Tr.tr("Applying…") : GlobalConfig.general.streamingMode.stopDesktop
-                ? Tr.tr("Stops Hyprland and all non-essential services, turns off the screen, never sleeps (even on battery), enables Power Saver, and keeps HolyArrs + Tailscale online")
-                : Tr.tr("Enables Power Saver, never sleeps or suspends on lid close (even on battery), and keeps HolyArrs + Tailscale online while keeping your desktop open")
+                ? Tr.tr("Stops Hyprland and all non-essential services, turns off the screen, stays awake while Arcadia is in use (even on battery), enables Power Saver, and keeps Arcadia + Tailscale online")
+                : Tr.tr("Enables Power Saver, never sleeps or suspends on lid close (even on battery), and keeps Arcadia + Tailscale online while keeping your desktop open")
             checked: StreamingMode.active
             onToggled: {
                 if (!checked)
@@ -292,7 +292,7 @@ PageBase {
                 else if (GlobalConfig.general.streamingMode.stopDesktop)
                     confirmDialog.ask({
                         header: Tr.tr("Enter headless streaming mode?"),
-                        body: Tr.tr("Hyprland, open desktop apps, and non-essential services will stop to minimize power draw. HolyArrs, networking, and Tailscale stay running with the screen off (never sleeps, even on battery)."),
+                        body: Tr.tr("Hyprland, open desktop apps, and non-essential services will stop to minimize power draw. Arcadia, networking, and Tailscale stay running with the screen off (awake while Arcadia is in use, even on battery)."),
                         warning: Tr.tr("Save any open work first. Press any key to see restore instructions, then Enter (or reboot) to return to the desktop."),
                         confirmLabel: Tr.tr("Enter streaming mode"),
                         icon: "cast",
@@ -305,7 +305,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("Stop Hyprland & desktop (lowest power)")
-            subtext: Tr.tr("Closes Hyprland and stops every service not on the keep allowlist (keeps HolyArrs, Tailscale, networking, and power daemons)")
+            subtext: Tr.tr("Closes Hyprland and stops every service not on the keep allowlist (keeps Arcadia, Tailscale, networking, and power daemons)")
             checked: GlobalConfig.general.streamingMode.stopDesktop
             onToggled: GlobalConfig.general.streamingMode.stopDesktop = checked
         }
@@ -313,7 +313,7 @@ PageBase {
         SelectRow {
             visible: GlobalConfig.general.streamingMode.stopDesktop
             label: Tr.tr("Auto-sleep when idle")
-            subtext: Tr.tr("Sleeps the laptop (with Wake-on-WLAN) after HolyArrs is unused for this long, waking back into Streaming mode")
+            subtext: Tr.tr("Sleeps the laptop (with Wake-on-WLAN) after Arcadia is unused for this long, waking back into Streaming mode")
             menuItems: [
                 MenuItem {
                     text: Tr.tr("Off (stay awake)")

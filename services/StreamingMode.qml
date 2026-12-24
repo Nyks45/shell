@@ -42,7 +42,7 @@ Singleton {
                 if (_wasWallpaperPlaying)
                     PersistentState.wallpaperPlaying = false;
                 RuntimeState.streamingMode = true;
-                Toaster.toast(Tr.tr("Streaming mode enabled"), Tr.tr("Power Saver active, lid sleep inhibited, HolyArrs ready"), "cast");
+                Toaster.toast(Tr.tr("Streaming mode enabled"), Tr.tr("Power Saver active, lid sleep inhibited, Arcadia ready"), "cast");
             } else {
                 _wasWallpaperPlaying = false;
             }
