@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia
 import Caelestia.I18n
+import Caelestia.Services
 import qs.utils
 
 // The laptop itself (written for the ASUS Zenbook S 14 UX5406SA, reading
@@ -262,8 +263,7 @@ Singleton {
     }
 
     function refresh(): void {
-        if (!liveProc.running)
-            liveProc.running = true;
+        LaptopSensors.read();
     }
 
     Component.onCompleted: root.refresh()
@@ -276,128 +276,31 @@ Singleton {
         onTriggered: root.refresh()
     }
 
-    // One process for every reading: key=value lines
-    Process {
-        id: liveProc
-
-        command: ["sh", "-c", `
-k=/sys/class/leds/asus::kbd_backlight
-[ -r $k/brightness ] && echo kbd=$(cat $k/brightness) && echo kbdmax=$(cat $k/max_brightness)
-for h in /sys/class/hwmon/hwmon*; do
-  n=$(cat $h/name 2>/dev/null)
-  if [ "$n" = asus ]; then
-    for f in $h/fan*_input; do [ -r "$f" ] || continue; l=\${f%_input}_label; echo "fan=$(cat $l 2>/dev/null || basename \${f%_input}):$(cat $f)"; done
-  elif [ "$n" = coretemp ]; then echo cputemp=$(cat $h/temp1_input)
-  elif [ "$n" = lnl_pmt ]; then echo gputemp=$(cat $h/temp1_input); echo nputemp=$(cat $h/temp3_input)
-  fi
-done
-for b in /sys/class/power_supply/BAT*; do
-  [ -d "$b" ] || continue
-  echo efull=$(cat $b/energy_full 2>/dev/null); echo edesign=$(cat $b/energy_full_design 2>/dev/null)
-  echo enow=$(cat $b/energy_now 2>/dev/null); echo pnow=$(cat $b/power_now 2>/dev/null)
-  echo bstatus=$(cat $b/status 2>/dev/null); echo cycles=$(cat $b/cycle_count 2>/dev/null)
-  echo limit=$(cat $b/charge_control_end_threshold 2>/dev/null)
-  break
-done
-for a in /sys/class/power_supply/AC*; do [ -r $a/online ] && echo ac=$(cat $a/online); done
-w=0
-for u in /sys/class/power_supply/ucsi-source-psy-*; do
-  [ "$(cat $u/online 2>/dev/null)" = 1 ] || continue
-  v=$(cat $u/voltage_now 2>/dev/null); c=$(cat $u/current_now 2>/dev/null); [ -n "$c" ] || c=$(cat $u/current_max 2>/dev/null)
-  [ -n "$v" ] && [ -n "$c" ] && w=$(( v / 1000 * (c / 1000) / 1000 ))
-done
-echo charger=$w
-for d in /sys/bus/usb/devices/*; do
-  [ "$(cat $d/idVendor 2>/dev/null):$(cat $d/idProduct 2>/dev/null)" = 3277:0059 ] || continue
-  a=0; [ "$(cat $d/authorized)" = 1 ] && for i in $d:1.*; do [ "$(cat $i/bInterfaceClass)" = 0e ] && [ "$(cat $i/authorized)" = 1 ] && a=1; done
-  echo camera=$a
-done
-for i in /sys/bus/iio/devices/iio:device*; do
-  [ "$(cat $i/name 2>/dev/null)" = als ] || continue
-  r=$(cat $i/in_illuminance_raw 2>/dev/null || cat $i/in_intensity_both_raw 2>/dev/null); s=$(cat $i/in_illuminance_scale 2>/dev/null || echo 1)
-  echo "als=$r $s"
-done
-`]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const fans = [];
-                let camera = null, als = null;
-                for (const line of text.split("\n")) {
-                    const eq = line.indexOf("=");
-                    if (eq < 0)
-                        continue;
-                    const k = line.slice(0, eq), v = line.slice(eq + 1).trim();
-                    const n = Number(v);
-                    switch (k) {
-                    case "kbd":
-                        root.kbdLevel = n;
-                        break;
-                    case "kbdmax":
-                        root.kbdMax = n;
-                        break;
-                    case "fan":
-                        {
-                            const c = v.lastIndexOf(":");
-                            fans.push({
-                                label: v.slice(0, c),
-                                rpm: Number(v.slice(c + 1))
-                            });
-                            break;
-                        }
-                    case "cputemp":
-                        root.cpuTemp = n / 1000;
-                        break;
-                    case "gputemp":
-                        root.gpuTemp = n / 1000;
-                        break;
-                    case "nputemp":
-                        root.npuTemp = n / 1000;
-                        break;
-                    case "efull":
-                        root.energyFull = n / 1e6;
-                        break;
-                    case "edesign":
-                        root.energyDesign = n / 1e6;
-                        break;
-                    case "enow":
-                        root.energyNow = n / 1e6;
-                        break;
-                    case "pnow":
-                        root.powerNow = n / 1e6;
-                        break;
-                    case "bstatus":
-                        root.batteryStatus = v;
-                        break;
-                    case "cycles":
-                        root.cycles = v === "" ? -1 : n;
-                        break;
-                    case "limit":
-                        root.chargeLimit = v === "" ? 0 : n;
-                        break;
-                    case "ac":
-                        root.acOnline = v === "1";
-                        break;
-                    case "charger":
-                        root.chargerWatts = n;
-                        break;
-                    case "camera":
-                        camera = v === "1";
-                        break;
-                    case "als":
-                        {
-                            const [raw, scale] = v.split(" ").map(Number);
-                            als = Number.isFinite(raw) ? raw * (Number.isFinite(scale) ? scale : 1) : -1;
-                            break;
-                        }
-                    }
-                }
-                root.fans = fans;
-                root.cameraPresent = camera !== null;
-                root.cameraEnabled = camera === true;
-                root.hasAls = als !== null;
-                root.lux = als ?? -1;
-            }
+    Connections {
+        // (what this laptop hasn't got is missing: the value stays as it is)
+        function onReadings(v: var): void {
+            root.kbdLevel = v.kbd ?? root.kbdLevel;
+            root.kbdMax = v.kbdMax ?? root.kbdMax;
+            root.fans = v.fans;
+            root.cpuTemp = (v.cpuTemp ?? root.cpuTemp * 1000) / 1000;
+            root.gpuTemp = (v.gpuTemp ?? root.gpuTemp * 1000) / 1000;
+            root.npuTemp = (v.npuTemp ?? root.npuTemp * 1000) / 1000;
+            root.energyFull = (v.energyFull ?? 0) / 1e6;
+            root.energyDesign = (v.energyDesign ?? 0) / 1e6;
+            root.energyNow = (v.energyNow ?? 0) / 1e6;
+            root.powerNow = (v.powerNow ?? 0) / 1e6;
+            root.batteryStatus = v.batteryStatus ?? "";
+            root.cycles = v.cycles ?? -1;
+            root.chargeLimit = v.chargeLimit ?? 0;
+            root.acOnline = v.ac ?? root.acOnline;
+            root.chargerWatts = v.chargerWatts;
+            root.cameraPresent = v.camera !== undefined;
+            root.cameraEnabled = v.camera === true;
+            root.hasAls = v.lux !== undefined;
+            root.lux = v.lux ?? -1;
         }
+
+        target: LaptopSensors
     }
 
     Process {

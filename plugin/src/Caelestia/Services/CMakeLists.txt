@@ -10,6 +10,7 @@ qml_module(caelestia-services
         cavaprovider.cpp
         tickingservice.cpp
         sensorslib.cpp
+        laptopsensors.cpp
         cpu.cpp
         gpu.cpp
         memory.cpp
