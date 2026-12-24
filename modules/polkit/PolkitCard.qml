@@ -19,6 +19,7 @@ Item {
     // Submitted, waiting for polkit's answer
     property bool checking
     property bool wrongPassword
+    property bool shown // (the eye)
 
     function submit(): void {
         if (!flow?.isResponseRequired || checking)
@@ -27,6 +28,7 @@ Item {
         wrongPassword = false;
         Polkit.submit(field.text);
         field.text = "";
+        shown = false;
     }
 
     function focusField(): void {
@@ -37,6 +39,7 @@ Item {
     implicitHeight: layout.implicitHeight + Tokens.padding.extraLarge + Tokens.padding.largeIncreased
 
     Keys.onEscapePressed: Polkit.cancel()
+    Component.onCompleted: Hypr.extras.refreshDevices() // (Caps Lock)
 
     Connections {
         function onIsResponseRequiredChanged(): void {
@@ -128,7 +131,10 @@ Item {
             Layout.fillWidth: true
             Layout.topMargin: Tokens.spacing.small
             focus: true
-            echoMode: (root.flow?.responseVisible ?? false) ? TextInput.Normal : TextInput.Password
+            echoMode: root.shown || (root.flow?.responseVisible ?? false) ? TextInput.Normal : TextInput.Password
+            trailingIcon: text !== "" && !(root.flow?.responseVisible ?? false) ? (root.shown ? "visibility_off" : "visibility") : ""
+            trailingIconClickable: true
+            onTrailingIconClicked: root.shown = !root.shown
             placeholderText: {
                 const p = (root.flow?.inputPrompt ?? "").replace(/:\s*$/, "").trim();
                 return !p || /^password$/i.test(p) ? Tr.tr("Password") : p;
@@ -137,7 +143,7 @@ Item {
             enabled: !root.checking
             isError: root.wrongPassword || (root.flow?.supplementaryIsError ?? false)
             errorText: root.flow?.supplementaryIsError && root.flow.supplementaryMessage ? root.flow.supplementaryMessage : Tr.tr("That password didn't work. Try again.")
-            supportingText: !root.flow?.supplementaryIsError ? (root.flow?.supplementaryMessage ?? "") : ""
+            supportingText: (!root.flow?.supplementaryIsError && root.flow?.supplementaryMessage) || (Hypr.capsLock ? Tr.tr("Caps Lock is on") : "")
             onAccepted: root.submit()
             Keys.onEscapePressed: Polkit.cancel()
         }

@@ -194,6 +194,7 @@ Scope {
         function onSecureChanged(): void {
             if (root.lock.secure) {
                 Laptop.refresh();
+                Hypr.extras.refreshDevices(); // (Caps Lock)
                 fprint.checkAvailable();
                 howdy.checkAvailable();
                 fprint.reset();

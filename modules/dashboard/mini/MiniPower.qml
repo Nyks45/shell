@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -121,12 +122,14 @@ Item {
             Action {
                 icon: Config.session.icons.logout
                 text: Tr.tr("Log out")
+                hold: true
                 onRun: Quickshell.execDetached(Config.session.commands.logout)
             }
 
             Action {
                 icon: Config.session.icons.reboot
                 text: Tr.tr("Restart")
+                hold: true
                 onRun: Quickshell.execDetached(Config.session.commands.reboot)
             }
 
@@ -134,6 +137,7 @@ Item {
                 icon: Config.session.icons.shutdown
                 text: Tr.tr("Shut down")
                 danger: true
+                hold: true
                 onRun: Quickshell.execDetached(Config.session.commands.shutdown)
             }
         }
@@ -146,8 +150,37 @@ Item {
         property string icon
         property string text
         property bool danger
+        // It ends everything open: held for a moment (it fills), not one stray tap
+        property bool hold
+        property real filled
+        property bool hint
 
         signal run
+
+        Timer {
+            running: act.hint
+            interval: 1600
+            onTriggered: act.hint = false
+        }
+
+        NumberAnimation {
+            id: fill
+
+            target: act
+            property: "filled"
+            to: 1
+            duration: 650
+            onFinished: act.run()
+        }
+
+        NumberAnimation {
+            id: empty
+
+            target: act
+            property: "filled"
+            to: 0
+            duration: 200
+        }
 
         Layout.fillWidth: true
         Layout.preferredWidth: 1
@@ -171,11 +204,41 @@ Item {
                 CAnim {}
             }
 
+            ClippingRectangle {
+                anchors.fill: parent
+                radius: square.radius
+                color: "transparent"
+                visible: act.filled > 0
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: parent.height * act.filled
+                    color: Qt.alpha(actArea.color, 0.35)
+                }
+            }
+
             StateLayer {
                 id: actArea
 
                 color: act.danger ? Colours.palette.m3onError : Colours.palette.m3onPrimary
-                onClicked: act.run()
+                onClicked: {
+                    if (act.hold)
+                        act.hint = act.filled < 1;
+                    else
+                        act.run();
+                }
+                onPressedChanged: {
+                    if (!act.hold || act.filled >= 1)
+                        return;
+                    if (pressed) {
+                        empty.stop();
+                        fill.start();
+                    } else {
+                        fill.stop();
+                        empty.start();
+                    }
+                }
             }
 
             MaterialIcon {
@@ -188,7 +251,7 @@ Item {
 
         StyledText {
             Layout.alignment: Qt.AlignHCenter
-            text: act.text
+            text: act.hint ? Tr.tr("Hold it") : act.text
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.label.medium
         }

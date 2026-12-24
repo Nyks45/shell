@@ -39,7 +39,7 @@ void CUtils::saveItem(QQuickItem* target, const QUrl& path, const QJSValue& onSa
 }
 
 void CUtils::saveItem(
-    QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved, const QJSValue& onFailed) {
+    QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved, const QJSValue& onFailed, const QJSValue& onGrabbed) {
     const auto fail = [&onFailed, &path] {
         if (onFailed.isCallable())
             onFailed.call({ path.toLocalFile() });
@@ -79,7 +79,9 @@ void CUtils::saveItem(
 
     QObject::connect(
         grabResult.data(), &QQuickItemGrabResult::ready, this,
-        [grabResult, scaledRect, path, onSaved, onFailed, this] {
+        [grabResult, scaledRect, path, onSaved, onFailed, onGrabbed, this] {
+            if (onGrabbed.isCallable())
+                onGrabbed.call();
             QtConcurrent::run([image = grabResult->image(), scaledRect, file = path.toLocalFile()] {
                 const auto img = scaledRect.isValid() ? image.copy(scaledRect) : image;
                 const auto parent = QFileInfo(file).absolutePath();

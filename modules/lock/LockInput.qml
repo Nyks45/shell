@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import M3Shapes
 import Caelestia.I18n
+import qs.services
 
 Item {
     id: root
@@ -11,6 +12,8 @@ Item {
     property bool unlocking: false
 
     property real t: 0
+    // The eye: what was typed, until it's sent or taken back
+    property bool shown: false
 
     readonly property int typed: pam.buffer.length
     readonly property bool typing: typed > 0
@@ -37,6 +40,8 @@ Item {
     readonly property string promptText: {
         if (failed && failMessage !== "")
             return failMessage;
+        if (Hypr.capsLock)
+            return Tr.tr("Caps Lock is on");
         if (pam.howdy.active)
             return Tr.tr("Looking for face...");
         if (pam.fprint.active)
@@ -94,7 +99,11 @@ Item {
         }
     }
 
-    onTypedChanged: syncDots()
+    onTypedChanged: {
+        syncDots();
+        if (typed === 0)
+            shown = false;
+    }
     Component.onCompleted: syncDots()
 
     ListModel {
@@ -174,7 +183,7 @@ Item {
 
         anchors.left: lockBox.right
         anchors.leftMargin: 10
-        anchors.right: button.left
+        anchors.right: extras.left
         anchors.rightMargin: 10
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -195,10 +204,25 @@ Item {
             color: root.failed ? LockTheme.colors.errorColor : Qt.alpha(LockTheme.colors.textOnSurface, 0.55)
         }
 
+        // (the end of it: that's where one is typing)
+        Text {
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: 1
+            width: Math.min(implicitWidth, parent.width)
+            visible: root.shown && root.typing && !root.checking
+            text: visible ? root.pam.buffer : ""
+            textFormat: Text.PlainText
+            elide: Text.ElideLeft
+            font.family: LockTheme.font.family
+            font.pixelSize: LockTheme.font.large
+            font.weight: Font.Medium
+            color: LockTheme.colors.textOnSurface
+        }
+
         Row {
             anchors.centerIn: parent
             spacing: 4
-            visible: root.typing || root.checking
+            visible: (root.typing && !root.shown) || root.checking
 
             SequentialAnimation on opacity {
                 loops: Animation.Infinite
@@ -306,6 +330,59 @@ Item {
                         duration: 500
                     }
                 }
+            }
+        }
+    }
+
+    // Caps Lock, the layout if there are several, and the eye
+    Row {
+        id: extras
+
+        anchors.right: button.left
+        anchors.rightMargin: 2
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 4
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Hypr.capsLock && root.typing
+            text: "keyboard_capslock"
+            font.family: LockTheme.font.icons
+            font.pixelSize: 21
+            color: LockTheme.colors.errorColor
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Hypr.severalLayouts
+            text: Hypr.kbLayout.toUpperCase()
+            font.family: LockTheme.font.family
+            font.pixelSize: LockTheme.font.small
+            font.weight: Font.DemiBold
+            color: Qt.alpha(LockTheme.colors.textOnSurface, 0.55)
+        }
+
+        Item {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.typing && !root.checking && !root.unlocking
+            width: 34
+            height: root.height
+
+            Text {
+                anchors.centerIn: parent
+                text: root.shown ? "visibility_off" : "visibility"
+                font.family: LockTheme.font.icons
+                font.pixelSize: 21
+                color: Qt.alpha(LockTheme.colors.textOnSurface, eyeArea.containsMouse ? 0.9 : 0.55)
+            }
+
+            MouseArea {
+                id: eyeArea
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.shown = !root.shown
             }
         }
     }

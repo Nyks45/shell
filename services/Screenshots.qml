@@ -46,6 +46,23 @@ Singleton {
         return editor === "swappy" || editor === "satty" ? [editor, "-f", path] : [editor, path];
     }
 
+    // The picker's area: `grabbed` when the picture is taken, so the picker can go while the file is
+    // written. (Here and not there: it is gone by then)
+    function takeArea(item: Item, area: rect, textOnly: bool, clipboardOnly: bool, grabbed: var): void {
+        const file = `/tmp/caelestia-picker-${Quickshell.processId}-${Date.now()}.png`;
+        CUtils.saveItem(item, Qt.resolvedUrl(file), area, () => {
+            // Copied, saved and announced as set in Settings > Screenshots (no
+            // editor popping up unless asked for)
+            if (textOnly)
+                readText(file);
+            else
+                handle(file, clipboardOnly);
+        }, () => {
+            Toaster.toast(Tr.tr("The screenshot couldn't be saved"), Tr.tr("Is the disk full?"), "error", Toast.Error);
+            grabbed();
+        }, grabbed);
+    }
+
     // A captured image at `tmp`: copy, save, tell. `clipboardOnly` (the picker's
     // clipboard mode) only copies.
     function handle(tmp: string, clipboardOnly: bool): void {

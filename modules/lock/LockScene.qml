@@ -377,8 +377,13 @@ FocusScope {
     function handleKey(event: KeyEvent): void {
         if (event.isAutoRepeat && event.key !== Qt.Key_Backspace)
             return;
-        if (closing)
+        // Enter, Esc or Super: straight to the desktop. (Not letters: the face may have been quicker than
+        // the rest of a password being typed, and that would go to the window there)
+        if (closing) {
+            if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R].includes(event.key))
+                emitUnlocked();
             return;
+        }
 
         const isPrintable = /^[^\x00-\x20\x7F-\x9F]+$/.test(event.text);
 
@@ -855,8 +860,13 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
-        z: -1
+        z: root.closing ? 101 : -1
         onPressed: {
+            // (a click or tap while it opens: the desktop at once)
+            if (root.closing) {
+                root.emitUnlocked();
+                return;
+            }
             root.forceActiveFocus();
             // (awake already: a tap looks for your face again)
             if (root.active && !root.closing && root.pam.buffer.length === 0 && !root.pam.passwd.active)

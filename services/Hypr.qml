@@ -29,8 +29,9 @@ Singleton {
     readonly property bool numLock: keyboard?.numLock ?? false
     readonly property string defaultKbLayout: keyboard?.layout.split(",")[0] ?? "??"
     readonly property string kbLayoutFull: keyboard?.activeKeymap ?? Tr.trCtx("Unknown", "keyboard layout")
+    readonly property bool severalLayouts: keyboard?.layout.includes(",") ?? false
     readonly property string kbLayout: kbMap.get(kbLayoutFull) ?? "??"
-    readonly property var kbMap: new Map()
+    property var kbMap: new Map()
 
     readonly property alias extras: extras
     readonly property alias options: extras.options
@@ -264,8 +265,10 @@ Singleton {
     FileView {
         id: kbLayoutFile
 
-        path: Quickshell.env("CAELESTIA_XKB_RULES_PATH") || "/usr/share/X11/xkb/rules/base.lst"
+        // (needed only to tell several layouts apart)
+        path: root.severalLayouts ? Quickshell.env("CAELESTIA_XKB_RULES_PATH") || "/usr/share/X11/xkb/rules/base.lst" : ""
         onLoaded: {
+            const names = new Map();
             const layoutMatch = text().match(/! layout\n([\s\S]*?)\n\n/);
             if (layoutMatch) {
                 const lines = layoutMatch[1].split("\n");
@@ -275,7 +278,7 @@ Singleton {
 
                     const match = line.match(/^\s*([a-z]{2,})\s+([a-zA-Z() ]+)$/);
                     if (match)
-                        root.kbMap.set(match[2], match[1]);
+                        names.set(match[2], match[1]);
                 }
             }
 
@@ -288,9 +291,10 @@ Singleton {
 
                     const match = line.match(/^\s*([a-zA-Z0-9_-]+)\s+([a-z]{2,}): (.+)$/);
                     if (match)
-                        root.kbMap.set(match[3], match[2]);
+                        names.set(match[3], match[2]);
                 }
             }
+            root.kbMap = names;
         }
     }
 

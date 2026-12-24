@@ -189,22 +189,29 @@ Item {
                     spacing: Tokens.spacing.extraSmall
 
                     StyledText {
-                        text: root.mmss(root.player?.position ?? 0)
+                        // (while dragging: where it would go on)
+                        text: root.mmss(seek.pressed ? (root.player?.length ?? 0) * seek.at : root.player?.position ?? 0)
                         color: nowCard.hasArt ? Qt.rgba(1, 1, 1, 0.72) : Colours.palette.m3onSurfaceVariant
                         font: Tokens.font.label.small
                     }
 
                     StyledRect {
                         Layout.fillWidth: true
-                        implicitHeight: 4
-                        radius: 2
+                        implicitHeight: seek.pressed ? 10 : seek.containsMouse || ShellState.touchMode ? 6 : 4
+                        radius: height / 2
                         color: nowCard.hasArt ? Qt.rgba(1, 1, 1, 0.22) : Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.7)
 
                         StyledRect {
                             width: parent.width * (seek.pressed ? seek.at : Math.max(0, Math.min(1, root.progress)))
                             height: parent.height
-                            radius: 2
+                            radius: height / 2
                             color: nowCard.hasArt ? nowCard.accent : Colours.palette.m3primary
+                        }
+
+                        Behavior on implicitHeight {
+                            Anim {
+                                type: Anim.FastSpatial
+                            }
                         }
 
                         MouseArea {
@@ -217,6 +224,7 @@ Item {
                             anchors.topMargin: ShellState.touchMode ? -16 : -6
                             anchors.bottomMargin: anchors.topMargin
                             enabled: root.player?.canSeek ?? false
+                            hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
                             onReleased: root.player.position = root.player.length * at

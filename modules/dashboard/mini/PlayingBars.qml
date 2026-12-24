@@ -15,9 +15,11 @@ Item {
     property int count: 5
     property color colour: Colours.palette.m3primary
 
-    readonly property var levels: {
-        if (!root.visible || !root.playing)
-            return [];
+    // Looked at 30 times a second, not moved along with every frame: each change draws the whole
+    // island again
+    property var levels: []
+
+    function look(): void {
         const v = Audio.cava.values;
         const out = [];
         for (let j = 0; j < count; j++) {
@@ -30,7 +32,15 @@ Item {
             }
             out.push(n > 0 ? Math.max(0.15, Math.min(1, sum / n)) : 0.15);
         }
-        return out;
+        levels = out;
+    }
+
+    Timer {
+        running: root.visible && root.playing
+        interval: 33
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.look()
     }
 
     implicitWidth: count * 3 + Math.max(0, count - 1) * 2
@@ -59,15 +69,6 @@ Item {
                     height: Math.max(3, parent.height * (root.playing ? (root.levels[parent.index] ?? 0.15) : 0.15))
                     radius: width / 2
                     color: root.colour
-
-                    Behavior on height {
-                        enabled: root.visible && root.playing
-
-                        NumberAnimation {
-                            duration: 85
-                            easing.type: Easing.OutCubic
-                        }
-                    }
                 }
             }
         }

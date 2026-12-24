@@ -300,13 +300,24 @@ Item {
                 // Live while shown, scaled to the width and cropped at the bottom; a minimized
                 // window has nothing to capture: its icon
                 ScreencopyView {
+                    id: view
+
                     anchors.top: parent.top
                     anchors.horizontalCenter: parent.horizontalCenter
                     visible: !card.minimized
                     captureSource: (card.minimized || card.closing || root.closingAll) ? null : (card.modelData?.wayland ?? null)
-                    live: card.capturing
+                    // The one looked at in full; the others 15 pictures a second (each one costs a
+                    // copy of the whole window)
+                    live: card.capturing && card.pointerOn
                     constraintSize.width: card.previewW
                     constraintSize.height: card.previewW / card.aspect
+                }
+
+                Timer {
+                    running: card.capturing && !view.live
+                    interval: 66
+                    repeat: true
+                    onTriggered: view.captureFrame()
                 }
 
                 ThemedIcon {

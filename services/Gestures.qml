@@ -167,12 +167,14 @@ Singleton {
         {
             key: "3left",
             name: Tr.tr("Three fingers left"),
-            usual: Tr.tr("Nothing")
+            usual: Tr.tr("Tiled windows scroll along"),
+            native: 'hl.gesture({ fingers = 3, direction = "left", action = require("utils.gestures").strip })'
         },
         {
             key: "3right",
             name: Tr.tr("Three fingers right"),
-            usual: Tr.tr("Nothing")
+            usual: Tr.tr("Tiled windows scroll along"),
+            native: 'hl.gesture({ fingers = 3, direction = "right", action = require("utils.gestures").strip })'
         },
         {
             key: "3pinch",
@@ -187,8 +189,8 @@ Singleton {
         {
             key: "4up",
             name: Tr.tr("Four fingers up"),
-            usual: Tr.tr("Overview of all windows"),
-            does: "overview"
+            usual: Tr.tr("Overview of all windows (follows your fingers)"),
+            native: 'hl.gesture({ fingers = 4, direction = "up", action = require("utils.gestures").overview })'
         },
         {
             key: "4down",

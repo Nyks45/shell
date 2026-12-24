@@ -110,30 +110,56 @@ MouseArea {
             save();
         } else {
             overlay.visible = border.visible = touchBar.shown = false;
+            adjusting = false;
             screencopy.visible = false;
             screencopy.active = true;
         }
     }
 
     function save(): void {
-        const tmpfile = Qt.resolvedUrl(`/tmp/caelestia-picker-${Quickshell.processId}-${Date.now()}.png`);
         // Where the selection is, not where its frame is on its way there
-        CUtils.saveItem(screencopy, tmpfile, Qt.rect(Math.ceil(Math.min(sx, ex)), Math.ceil(Math.min(sy, ey)), Math.floor(Math.abs(sx - ex)), Math.floor(Math.abs(sy - ey))), path => {
-            // Copied, saved and announced as set in Settings > Screenshots (no
-            // editor popping up unless asked for)
-            const file = String(path).replace(/^file:\/\//, "");
-            if (root.loader.textOnly)
-                Screenshots.readText(file);
-            else
-                Screenshots.handle(file, root.loader.clipboardOnly);
-            closeAnim.start();
-        }, () => {
-            Toaster.toast(Tr.tr("The screenshot couldn't be saved"), Tr.tr("Is the disk full?"), "error", Toast.Error);
-            closeAnim.start();
-        });
+        const area = Qt.rect(Math.ceil(Math.min(sx, ex)), Math.ceil(Math.min(sy, ey)), Math.floor(Math.abs(sx - ex)), Math.floor(Math.abs(sy - ey)));
+        Screenshots.takeArea(screencopy, area, root.loader.textOnly, root.loader.clipboardOnly, () => closeAnim.start());
     }
 
-    onClientsChanged: checkClientRects(mouseX, mouseY)
+    // Drawn with a finger, which can't hit the pixel at the first go: the area waits, its corners and
+    // edges can be pulled and the inside moved, until "Take it" (or a tap in it)
+    property bool adjusting
+    property string grip // "l", "tr", "move"...
+    property var gripFrom
+
+    function gripAt(x: real, y: real): string {
+        const near = 28;
+        if (x < rsx - near || x > rsx + sw + near || y < rsy - near || y > rsy + sh + near)
+            return "";
+        // (a small area: the inside third stays for moving it)
+        const mx = Math.min(near, sw / 3);
+        const my = Math.min(near, sh / 3);
+        const h = x < rsx + mx ? "l" : x > rsx + sw - mx ? "r" : "";
+        const v = y < rsy + my ? "t" : y > rsy + sh - my ? "b" : "";
+        return v + h || "move";
+    }
+
+    function pull(dx: real, dy: real): void {
+        const f = gripFrom;
+        if (grip === "move") {
+            const x = Math.max(0, Math.min(screen.width - f.w, f.x + dx));
+            const y = Math.max(0, Math.min(screen.height - f.h, f.y + dy));
+            sx = x;
+            sy = y;
+            ex = x + f.w;
+            ey = y + f.h;
+            return;
+        }
+        const least = 8;
+        sx = grip.includes("l") ? Math.max(0, Math.min(f.x + f.w - least, f.x + dx)) : f.x;
+        ex = grip.includes("r") ? Math.min(screen.width, Math.max(f.x + least, f.x + f.w + dx)) : f.x + f.w;
+        sy = grip.includes("t") ? Math.max(0, Math.min(f.y + f.h - least, f.y + dy)) : f.y;
+        ey = grip.includes("b") ? Math.min(screen.height, Math.max(f.y + least, f.y + f.h + dy)) : f.y + f.h;
+    }
+
+    onClientsChanged: if (!adjusting && !dragged)
+        checkClientRects(mouseX, mouseY)
 
     anchors.fill: parent
     opacity: 0
@@ -165,16 +191,36 @@ MouseArea {
         ssx = event.x;
         ssy = event.y;
         dragged = false;
+        grip = adjusting ? gripAt(ssx, ssy) : "";
+        if (grip) {
+            gripFrom = {
+                x: rsx,
+                y: rsy,
+                w: sw,
+                h: sh
+            };
+            return;
+        }
+        adjusting = false;
         // A finger doesn't hover: what it touches is marked now (bare desktop: the whole screen)
         if (!checkClientRects(ssx, ssy) && event.source !== Qt.MouseEventNotSynthesized)
             wholeScreen();
     }
 
-    onReleased: {
+    onReleased: event => {
+        if (grip) {
+            if (!dragged && grip === "move")
+                take(); // (a tap in it)
+            grip = "";
+            return;
+        }
         // A line isn't a picture: nothing is taken, and another area can be drawn
         if (dragged && (Math.abs(sx - ex) < 4 || Math.abs(sy - ey) < 4))
             return;
-        take();
+        if (dragged && event.source !== Qt.MouseEventNotSynthesized)
+            adjusting = true;
+        else
+            take();
     }
 
     onPositionChanged: event => {
@@ -185,12 +231,16 @@ MouseArea {
             if (!dragged && Math.hypot(x - ssx, y - ssy) < (event.source === Qt.MouseEventNotSynthesized ? 5 : 14))
                 return;
             dragged = true;
+            if (grip) {
+                pull(x - ssx, y - ssy);
+                return;
+            }
             onClient = false;
             sx = ssx;
             sy = ssy;
             ex = x;
             ey = y;
-        } else {
+        } else if (!adjusting) {
             checkClientRects(x, y);
         }
     }
@@ -317,6 +367,33 @@ MouseArea {
         }
     }
 
+    // Its corners and edges for the finger
+    Repeater {
+        model: ["tl", "t", "tr", "l", "r", "bl", "b", "br"]
+
+        Rectangle {
+            id: knob
+
+            required property string modelData
+
+            visible: root.adjusting && overlay.visible && (modelData.length === 2 || (modelData === "l" || modelData === "r" ? root.sh : root.sw) > 90)
+            x: (modelData.includes("l") ? root.rsx : modelData.includes("r") ? root.rsx + root.sw : root.rsx + root.sw / 2) - width / 2
+            y: (modelData.includes("t") ? root.rsy : modelData.includes("b") ? root.rsy + root.sh : root.rsy + root.sh / 2) - height / 2
+            width: root.grip === modelData ? 22 : 16
+            height: width
+            radius: width / 2
+            color: Colours.palette.m3primary
+            border.width: 2
+            border.color: Colours.palette.m3onPrimary
+
+            Behavior on width {
+                Anim {
+                    type: Anim.FastSpatial
+                }
+            }
+        }
+    }
+
     // With a finger there is no Esc: the whole screen, or out
     Row {
         id: touchBar
@@ -330,6 +407,14 @@ MouseArea {
         visible: shown && ShellState.touchMode && !(root.pressed && root.dragged)
 
         IconTextButton {
+            visible: root.adjusting
+            icon: "photo_camera"
+            text: Tr.tr("Take it")
+            onClicked: root.take()
+        }
+
+        IconTextButton {
+            type: root.adjusting ? ButtonBase.Tonal : ButtonBase.Filled
             icon: "fullscreen"
             text: Tr.tr("Whole screen")
             onClicked: {

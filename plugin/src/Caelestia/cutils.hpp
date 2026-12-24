@@ -24,8 +24,9 @@ public:
 
     Q_INVOKABLE void saveItem(
         QQuickItem* target, const QUrl& path, const QJSValue& onSaved = {}, const QJSValue& onFailed = {});
+    // onGrabbed: the picture is taken (what showed it may go), before it's written
     Q_INVOKABLE void saveItem(QQuickItem* target, const QUrl& path, const QRect& rect, const QJSValue& onSaved = {},
-        const QJSValue& onFailed = {});
+        const QJSValue& onFailed = {}, const QJSValue& onGrabbed = {});
 
     // Writes a picture in the format of its name (away from the GUI thread; the old file stays until the
     // new one is whole). What has no transparency gets a white ground. done(ok)
