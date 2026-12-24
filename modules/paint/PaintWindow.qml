@@ -945,7 +945,7 @@ Window {
     // The smallest size, in the window's units, that covers so many pixels and falls on whole ones
     // (the scale is counted in 120ths)
     function grabSize(pixels: int): int {
-        const ratio = win.devicePixelRatio;
+        const ratio = win.devicePixelRatio || 1;
         for (let n = Math.ceil(pixels / ratio - 0.001); ; n++)
             if (Math.abs(n * ratio - Math.round(n * ratio)) < 0.002 || n * ratio > pixels + 170)
                 return n;
@@ -953,14 +953,14 @@ Window {
 
     function exportDone(result: var): void {
         const done = exportTimer.done;
-        const image = result ? CUtils.cutImage(result.image, Qt.size(exporter.width, exporter.height), exportTimer.wanted) : null;
+        const full = Qt.size(exporter.width, exporter.height), size = exportTimer.wanted;
         exporter.visible = false;
         exportOnly = null;
         exportPixelsOnly = false;
         exportTimer.done = null;
         done({
-            image: image,
-            saveToFile: path => !!image && CUtils.saveImage(image, path)
+            saveToFile: path => !!result && CUtils.saveImage(result.image, full, size, path),
+            write: (path, quality, then) => result ? CUtils.writeImage(result.image, full, size, path, quality, then) : then(false)
         });
         const next = exportQueue.shift();
         if (next)
@@ -986,11 +986,7 @@ Window {
     function writeImage(path: string, done: var): void {
         renderRegion(fullRect(), {}, result => {
             const saved = doc;
-            if (!result.image) {
-                done(false, saved);
-                return;
-            }
-            CUtils.writeImage(result.image, path, saveQuality, ok => done(ok, saved));
+            result.write(path, saveQuality, ok => done(ok, saved));
         });
     }
 

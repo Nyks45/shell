@@ -96,11 +96,21 @@ void CUtils::saveItem(
         Qt::SingleShotConnection);
 }
 
-void CUtils::writeImage(const QImage& image, const QString& path, int quality, const QJSValue& done) {
-    QtConcurrent::run([image, path, quality]() -> bool {
+static QImage cutImage(const QImage& image, const QSize& full, const QSize& size) {
+    auto whole = image;
+    whole.setDevicePixelRatio(1);
+    if (whole.size() != full)
+        whole = whole.scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return whole.copy(QRect(QPoint(0, 0), size));
+}
+
+void CUtils::writeImage(const QImage& grabbed, const QSize& full, const QSize& size, const QString& path, int quality,
+    const QJSValue& done) {
+    QtConcurrent::run([grabbed, full, size, path, quality]() -> bool {
         const auto format = QFileInfo(path).suffix().toLower().toLatin1();
-        if (image.isNull() || !QDir().mkpath(QFileInfo(path).absolutePath()))
+        if (grabbed.isNull() || !QDir().mkpath(QFileInfo(path).absolutePath()))
             return false;
+        const auto image = cutImage(grabbed, full, size);
         auto img = image;
         if ((format == "jpg" || format == "jpeg" || format == "bmp") && img.hasAlphaChannel()) {
             img = QImage(image.size(), QImage::Format_RGB32);
@@ -126,16 +136,8 @@ void CUtils::writeImage(const QImage& image, const QString& path, int quality, c
     });
 }
 
-bool CUtils::saveImage(const QImage& image, const QString& path) {
-    return !image.isNull() && image.save(path);
-}
-
-QImage CUtils::cutImage(const QImage& image, const QSize& full, const QSize& size) {
-    auto whole = image;
-    whole.setDevicePixelRatio(1);
-    if (whole.size() != full)
-        whole = whole.scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    return whole.copy(QRect(QPoint(0, 0), size));
+bool CUtils::saveImage(const QImage& image, const QSize& full, const QSize& size, const QString& path) {
+    return !image.isNull() && cutImage(image, full, size).save(path);
 }
 
 QStringList CUtils::imageFormats() {

@@ -29,10 +29,11 @@ public:
 
     // Writes a picture in the format of its name (away from the GUI thread; the old file stays until the
     // new one is whole). What has no transparency gets a white ground. done(ok)
-    Q_INVOKABLE void writeImage(const QImage& image, const QString& path, int quality, const QJSValue& done);
-    Q_INVOKABLE static bool saveImage(const QImage& image, const QString& path);
-    // The top left `size` of a picture that was meant to be `full` large
-    Q_INVOKABLE static QImage cutImage(const QImage& image, const QSize& full, const QSize& size);
+    // Of a grabbed picture meant to be `full` large only the top left `size` counts
+    Q_INVOKABLE void writeImage(const QImage& image, const QSize& full, const QSize& size, const QString& path,
+        int quality, const QJSValue& done);
+    Q_INVOKABLE static bool saveImage(
+        const QImage& image, const QSize& full, const QSize& size, const QString& path);
     // The endings of the picture files that can be opened here
     Q_INVOKABLE static QStringList imageFormats();
     Q_INVOKABLE static bool copyFile(const QUrl& source, const QUrl& target, bool overwrite = true);
