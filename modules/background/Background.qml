@@ -59,7 +59,7 @@ Variants {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: false
                 cache: false
-                sourceSize.width: win.screen?.width ?? 2560
+                sourceSize.width: (win.screen?.width ?? 2560) * (win.screen?.devicePixelRatio ?? 1)
 
                 Behavior on opacity {
                     enabled: !LiveStartFrame.showing && !LiveStartFrame.wasRunning
