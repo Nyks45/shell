@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 import Quickshell.Widgets
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.effects
@@ -193,6 +194,16 @@ StyledRect {
         Anim {}
     }
 
+    // An app's windows, with its volume and dimming
+    function showPanel(key: string, item: Item): void {
+        const popouts = root.bar.popouts;
+        popouts.currentName = "taskbar";
+        popouts.taskbarWs = root.wsId;
+        popouts.taskbarKey = key;
+        popouts.currentCenter = Qt.binding(() => item.mapToItem(root.bar, 0, item.implicitHeight / 2).y);
+        popouts.hasCurrent = true;
+    }
+
     // Right-click menu, filled for the app it's opened on (and not changed
     // while open).
     Menu {
@@ -200,8 +211,11 @@ StyledRect {
 
         property var app: null
 
-        function openFor(app: var, item: Item): void {
+        property Item from
+
+        function openFor(app: var, item: Item, finger: bool): void {
             menu.app = app;
+            menu.from = item;
             const list = [];
             if (app.entry) {
                 list.push(newWindowItem);
@@ -210,6 +224,9 @@ StyledRect {
             }
             if (app.toplevels.length > 0) {
                 list.push(TaskbarApps.allMinimized(app) ? restoreItem : minimizeItem);
+                // (by finger there is no hovering that opens it)
+                if (finger && root.Config.bar.popouts.taskbar)
+                    list.push(panelItem);
                 list.push(app.toplevels.length > 1 ? closeAllItem : closeItem);
             }
             menu.items = list;
@@ -234,56 +251,66 @@ StyledRect {
     MenuItem {
         id: newWindowItem
 
-        text: qsTr("New window")
+        text: Tr.tr("New window")
         icon: "open_in_new"
         onClicked: TaskbarApps.launch(menu.app)
     }
     MenuItem {
         id: pinItem
 
-        text: qsTr("Pin to taskbar")
+        text: Tr.tr("Pin to taskbar")
         icon: "keep"
         onClicked: TaskbarApps.pin(menu.app.key)
     }
     MenuItem {
         id: addToDesktopItem
 
-        text: qsTr("Add to desktop")
+        text: Tr.tr("Add to desktop")
         icon: "add_to_home_screen"
         onClicked: DesktopFiles.addApp(menu.app.entry)
     }
     MenuItem {
         id: unpinItem
 
-        text: qsTr("Unpin from taskbar")
+        text: Tr.tr("Unpin from taskbar")
         icon: "keep_off"
         onClicked: TaskbarApps.unpin(menu.app.key)
     }
     MenuItem {
         id: minimizeItem
 
-        text: qsTr("Minimize")
+        text: Tr.tr("Minimize")
         icon: "minimize"
         onClicked: menu.app.toplevels.forEach(t => TaskbarApps.hyprflow("minimize", t))
     }
     MenuItem {
         id: restoreItem
 
-        text: qsTr("Restore")
+        text: Tr.tr("Restore")
         icon: "open_in_full"
         onClicked: menu.app.toplevels.forEach(t => TaskbarApps.hyprflow("restore", t))
     }
     MenuItem {
+        id: panelItem
+
+        text: Tr.tr("Volume and dimming")
+        icon: "tune"
+        onClicked: {
+            root.bar.screenState.touchOpened = true;
+            root.showPanel(menu.app.key, menu.from);
+        }
+    }
+    MenuItem {
         id: closeItem
 
-        text: qsTr("Close window")
+        text: Tr.tr("Close window")
         icon: "close"
         onClicked: menu.app.toplevels.forEach(t => TaskbarApps.close(t))
     }
     MenuItem {
         id: closeAllItem
 
-        text: qsTr("Close all windows")
+        text: Tr.tr("Close all windows")
         icon: "close"
         onClicked: menu.app.toplevels.forEach(t => TaskbarApps.close(t))
     }
@@ -372,19 +399,13 @@ StyledRect {
             }
 
             function showPreviews(): void {
-                const popouts = root.bar.popouts;
-                if (root.Config.bar.popouts.taskbar && !Hypr.windowDragging && !menu.expanded) {
-                    popouts.currentName = "taskbar";
-                    popouts.taskbarWs = root.wsId;
-                    popouts.taskbarKey = item.modelData.key;
-                    popouts.currentCenter = Qt.binding(() => item.mapToItem(root.bar, 0, item.implicitHeight / 2).y);
-                    popouts.hasCurrent = true;
-                }
+                if (root.Config.bar.popouts.taskbar && !Hypr.windowDragging && !menu.expanded)
+                    root.showPanel(item.modelData.key, item);
             }
 
             function showMenu(): void {
                 root.bar.popouts.hasCurrent = false;
-                menu.openFor(item.modelData, item);
+                menu.openFor(item.modelData, item, byTouch);
             }
 
             onHeld: showMenu()

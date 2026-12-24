@@ -1,4 +1,5 @@
 import QtQuick
+import Caelestia.I18n
 import qs.widgets.theme
 
 Item {
@@ -146,7 +147,7 @@ Item {
                 Face {
                     anchors.centerIn: parent
                     icon: button.modelData.icon
-                    text: button.progress > 0 ? "Keep holding" : button.modelData.text
+                    text: button.progress > 0 ? Tr.tr("Keep holding") : button.modelData.text
                     reveal: button.reveal
                     progress: button.progress
                     fg: button.modelData.danger ? (button.hot ? Colors.textOnErrorContainer : Colors.errorColor)
@@ -171,7 +172,7 @@ Item {
                         x: (button.width - width) / 2
                         y: (button.height - height) / 2
                         icon: button.modelData.icon
-                        text: "Keep holding"
+                        text: Tr.tr("Keep holding")
                         reveal: button.reveal
                         progress: button.progress
                         fg: Colors.textOnError

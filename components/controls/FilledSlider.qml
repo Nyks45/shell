@@ -121,6 +121,9 @@ Slider {
     }
 
     Behavior on value {
+        // (under a finger it is where the finger is)
+        enabled: !root.pressed
+
         Anim {
             type: Anim.StandardLarge
         }

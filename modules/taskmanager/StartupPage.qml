@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.effects
@@ -26,32 +27,32 @@ Item {
     readonly property var hyprItems: [
         {
             id: "clipboard",
-            title: qsTr("Clipboard history"),
-            description: qsTr("Remembers what you copy, for the clipboard history"),
+            title: Tr.tr("Clipboard history"),
+            description: Tr.tr("Remembers what you copy, for the clipboard history"),
             glyph: "content_paste"
         },
         {
             id: "nightlight",
-            title: qsTr("Night light (Gammastep)"),
-            description: qsTr("Warms the screen's colours in the evening"),
+            title: Tr.tr("Night light (Gammastep)"),
+            description: Tr.tr("Warms the screen's colours in the evening"),
             glyph: "nightlight"
         },
         {
             id: "location",
-            title: qsTr("Location for apps"),
-            description: qsTr("Lets apps such as the night light find where you are"),
+            title: Tr.tr("Location for apps"),
+            description: Tr.tr("Lets apps such as the night light find where you are"),
             glyph: "location_on"
         },
         {
             id: "bluetooth-media",
-            title: qsTr("Bluetooth media buttons"),
-            description: qsTr("Play / pause / skip on Bluetooth headphones control your music"),
+            title: Tr.tr("Bluetooth media buttons"),
+            description: Tr.tr("Play / pause / skip on Bluetooth headphones control your music"),
             glyph: "bluetooth"
         },
         {
             id: "trash",
-            title: qsTr("Empty old trash"),
-            description: qsTr("Deletes files that have been in the trash for 30 days"),
+            title: Tr.tr("Empty old trash"),
+            description: Tr.tr("Deletes files that have been in the trash for 30 days"),
             glyph: "delete"
         }
     ]
@@ -69,28 +70,29 @@ Item {
 
     // Plain words for common system services
     readonly property var knownServices: ({
-            "ananicy-cpp.service": [qsTr("Process priority tuning (Ananicy)"), qsTr("Keeps games and apps responsive by adjusting priorities")],
-            "avahi-daemon.service": [qsTr("Local network discovery"), qsTr("Finds printers and other devices on your network")],
-            "bluetooth.service": [qsTr("Bluetooth"), qsTr("Bluetooth devices such as headphones and controllers")],
-            "bpftune.service": [qsTr("Automatic network tuning"), qsTr("Tunes system settings as you use the computer")],
-            "cups.service": [qsTr("Printing"), qsTr("Lets you print")],
-            "sshd.service": [qsTr("Remote login (SSH)"), qsTr("Lets other computers log in to this one")],
-            "docker.service": [qsTr("Docker"), qsTr("Runs containers")],
-            "libvirtd.service": [qsTr("Virtual machines"), qsTr("Runs virtual machines")],
-            "tailscaled.service": [qsTr("Tailscale"), qsTr("Private network between your devices")],
-            "cronie.service": [qsTr("Scheduled tasks (cron)"), qsTr("Runs tasks at set times")],
-            "ollama.service": [qsTr("Ollama"), qsTr("Runs AI models on this computer")],
-            "smb.service": [qsTr("Windows file sharing (Samba)"), qsTr("Shares folders with other computers")],
-            "nmb.service": [qsTr("Windows network names (Samba)"), qsTr("Makes this computer visible to Windows computers")],
-            "syncthing.service": [qsTr("Syncthing"), qsTr("Keeps folders in sync between devices")],
-            "openrgb.service": [qsTr("RGB lighting (OpenRGB)"), qsTr("Controls your devices' lights")],
-            "caelestia-openrgb.service": [qsTr("RGB lighting (OpenRGB)"), qsTr("Controls your devices' lights")],
-            "ModemManager.service": [qsTr("Mobile broadband"), qsTr("For 4G/5G modems")],
-            "gamemoded.service": [qsTr("GameMode"), qsTr("Speeds up the computer while you play")]
+            "ananicy-cpp.service": [Tr.tr("Process priority tuning (Ananicy)"), Tr.tr("Keeps games and apps responsive by adjusting priorities")],
+            "avahi-daemon.service": [Tr.tr("Local network discovery"), Tr.tr("Finds printers and other devices on your network")],
+            "bluetooth.service": [Tr.tr("Bluetooth"), Tr.tr("Bluetooth devices such as headphones and controllers")],
+            "bpftune.service": [Tr.tr("Automatic network tuning"), Tr.tr("Tunes system settings as you use the computer")],
+            "cups.service": [Tr.tr("Printing"), Tr.tr("Lets you print")],
+            "sshd.service": [Tr.tr("Remote login (SSH)"), Tr.tr("Lets other computers log in to this one")],
+            "docker.service": [Tr.tr("Docker"), Tr.tr("Runs containers")],
+            "libvirtd.service": [Tr.tr("Virtual machines"), Tr.tr("Runs virtual machines")],
+            "tailscaled.service": [Tr.tr("Tailscale"), Tr.tr("Private network between your devices")],
+            "cronie.service": [Tr.tr("Scheduled tasks (cron)"), Tr.tr("Runs tasks at set times")],
+            "ollama.service": [Tr.tr("Ollama"), Tr.tr("Runs AI models on this computer")],
+            "smb.service": [Tr.tr("Windows file sharing (Samba)"), Tr.tr("Shares folders with other computers")],
+            "nmb.service": [Tr.tr("Windows network names (Samba)"), Tr.tr("Makes this computer visible to Windows computers")],
+            "syncthing.service": [Tr.tr("Syncthing"), Tr.tr("Keeps folders in sync between devices")],
+            "openrgb.service": [Tr.tr("RGB lighting (OpenRGB)"), Tr.tr("Controls your devices' lights")],
+            "caelestia-openrgb.service": [Tr.tr("RGB lighting (OpenRGB)"), Tr.tr("Controls your devices' lights")],
+            "ModemManager.service": [Tr.tr("Mobile broadband"), Tr.tr("For 4G/5G modems")],
+            "gamemoded.service": [Tr.tr("GameMode"), Tr.tr("Speeds up the computer while you play")]
         })
 
     property var userServices: []
     property var systemServices: []
+    property var switchedOff: []
     property var descriptions: ({}) // unit -> {description, active}
 
     // Essentials: not offered (switching them off breaks sound, network, login, the shell...)
@@ -113,8 +115,12 @@ Item {
     }
 
     function setService(system: bool, unit: string, on: bool): void {
-        actor.command = system ? ["systemctl", on ? "enable" : "disable", unit] : ["systemctl", "--user", on ? "enable" : "disable", unit];
-        actor.running = true;
+        // (stays in the list, to be switched on again)
+        if (system && !on && !switchedOff.includes(unit)) {
+            switchedOff = [...switchedOff, unit];
+            offFile.setText(JSON.stringify(switchedOff));
+        }
+        Admin.exec(["systemctl", ...(system ? [] : ["--user"]), on ? "enable" : "disable", unit], (on ? Tr.tr("Start %1 at boot") : Tr.tr("Don't start %1 at boot")).arg(serviceTitle(unit)), () => reload());
     }
 
     // The readable parts of a service: its description, else its name without ".service"
@@ -126,7 +132,7 @@ Item {
     }
 
     function serviceSubtitle(unit: string): string {
-        return [knownServices[unit]?.[1] ?? "", unit, descriptions[unit]?.active === "active" ? qsTr("running now") : ""].filter(x => x).join(" · ");
+        return [knownServices[unit]?.[1] ?? "", unit, descriptions[unit]?.active === "active" ? Tr.tr("running now") : ""].filter(x => x).join(" · ");
     }
 
     Component.onCompleted: reload()
@@ -136,6 +142,19 @@ Item {
 
         path: `${Quickshell.env("HOME")}/.config/caelestia/startup-disabled`
         onLoaded: root.hyprOff = text().split("\n").map(l => l.trim()).filter(l => l)
+    }
+
+    FileView {
+        id: offFile
+
+        path: `${Paths.state}/startup-switched-off.json`
+        printErrors: false
+        blockLoading: true
+        onLoaded: {
+            try {
+                root.switchedOff = JSON.parse(text());
+            } catch (e) {}
+        }
     }
 
     Process {
@@ -185,8 +204,8 @@ print(json.dumps(out))
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    // (the ones enabled now, or switched off though they'd normally be on)
-                    root.systemServices = JSON.parse(text).filter(u => !u.unit_file.includes("@") && !root.essentialSystem.test(u.unit_file) && (u.state === "enabled" || u.preset === "enabled"));
+                    // (the ones enabled now, switched off here, or off though they'd normally be on; and the ones with a plain name)
+                    root.systemServices = JSON.parse(text).filter(u => !u.unit_file.includes("@") && !root.essentialSystem.test(u.unit_file) && (u.state === "enabled" || u.preset === "enabled" || !!root.knownServices[u.unit_file] || root.switchedOff.includes(u.unit_file)));
                 } catch (e) {}
             }
         }
@@ -248,8 +267,8 @@ print(json.dumps(out))
 
             Title {
                 icon: "apps"
-                text: qsTr("Apps")
-                hint: qsTr("Apps that start when you log in")
+                text: Tr.tr("Apps")
+                hint: Tr.tr("Apps that start when you log in")
                 count: root.apps.filter(a => a.enabled).length
             }
 
@@ -270,14 +289,14 @@ print(json.dumps(out))
 
             Empty {
                 visible: root.apps.length === 0
-                text: qsTr("No apps start when you log in")
+                text: Tr.tr("No apps start when you log in")
             }
 
             Title {
                 Layout.topMargin: Tokens.spacing.large
                 icon: "desktop_windows"
-                text: qsTr("Hyprland")
-                hint: qsTr("Started with your desktop · takes effect next login")
+                text: Tr.tr("Hyprland")
+                hint: Tr.tr("Started with your desktop · takes effect next login")
                 count: root.hyprItems.filter(i => !root.hyprOff.includes(i.id)).length
             }
 
@@ -298,8 +317,8 @@ print(json.dumps(out))
             Title {
                 Layout.topMargin: Tokens.spacing.large
                 icon: "person"
-                text: qsTr("User")
-                hint: qsTr("Your background services · start when you log in")
+                text: Tr.tr("User")
+                hint: Tr.tr("Your background services · start when you log in")
                 count: root.userServices.filter(s => s.state === "enabled").length
             }
 
@@ -319,14 +338,14 @@ print(json.dumps(out))
 
             Empty {
                 visible: root.userServices.length === 0
-                text: qsTr("None of your own services start with your session")
+                text: Tr.tr("None of your own services start with your session")
             }
 
             Title {
                 Layout.topMargin: Tokens.spacing.large
                 icon: "dns"
-                text: qsTr("System")
-                hint: qsTr("Start when the computer boots · asks for your password")
+                text: Tr.tr("System")
+                hint: Tr.tr("Start when the computer boots · asks for your password")
                 count: root.systemServices.filter(s => s.state === "enabled").length
             }
 
@@ -370,7 +389,7 @@ print(json.dumps(out))
         }
 
         StyledText {
-            text: qsTr("%1 on").arg(parent.count)
+            text: Tr.tr("%1 on").arg(parent.count)
             font: Tokens.font.label.medium
             color: Colours.palette.m3onSurfaceVariant
         }

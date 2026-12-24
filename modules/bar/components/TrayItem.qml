@@ -12,7 +12,10 @@ MouseArea {
 
     required property SystemTrayItem modelData
 
-    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    // Its menu is wanted (by finger there is no hovering that opens it)
+    signal menuWanted(finger: bool)
+
+    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
     // (smaller than the apps' icons, and single-coloured)
     implicitWidth: Tokens.font.body.small.pointSize * 1.7
     implicitHeight: Tokens.font.body.small.pointSize * 1.7
@@ -21,7 +24,7 @@ MouseArea {
     pressAndHoldInterval: 450
     onPressAndHold: event => {
         if (event.source !== Qt.MouseEventNotSynthesized)
-            modelData.secondaryActivate();
+            menuWanted(true);
         else
             event.accepted = false;
     }
@@ -36,10 +39,13 @@ MouseArea {
     }
 
     onClicked: event => {
-        if (event.button === Qt.LeftButton)
-            modelData.activate();
-        else
+        const finger = event.source !== Qt.MouseEventNotSynthesized;
+        if (event.button === Qt.MiddleButton)
             modelData.secondaryActivate();
+        else if (event.button === Qt.RightButton || (modelData.onlyMenu && modelData.hasMenu))
+            menuWanted(finger);
+        else
+            modelData.activate();
     }
 
     ColouredIcon {

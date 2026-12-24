@@ -20,6 +20,8 @@ LazyLoader {
         id: win
 
         screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
+        // (where it opened: it doesn't follow the focus to another screen)
+        Component.onCompleted: screen = screen
         name: "polkit"
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay

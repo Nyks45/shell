@@ -101,10 +101,33 @@ Item {
                 target: null
                 acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 onWheel: event => {
-                    const d = event.angleDelta.x || event.angleDelta.y;
-                    grid.contentX = Math.max(grid.originX, Math.min(grid.originX + grid.contentWidth - grid.width, grid.contentX - d));
+                    const d = Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y;
+                    const to = x => Math.max(grid.originX, Math.min(grid.originX + grid.contentWidth - grid.width, x));
+                    // A wheel's notch glides, a touchpad moves it directly
+                    if (Math.abs(d) >= 120) {
+                        const target = to((glide.running ? glide.to : grid.contentX) - d);
+                        glide.stop();
+                        glide.from = grid.contentX;
+                        glide.to = target;
+                        glide.start();
+                    } else {
+                        glide.stop();
+                        grid.contentX = to(grid.contentX - d);
+                    }
                 }
             }
+
+            NumberAnimation {
+                id: glide
+
+                target: grid
+                property: "contentX"
+                duration: 220
+                easing.type: Easing.OutCubic
+            }
+
+            onDraggingChanged: if (dragging)
+                glide.stop()
 
             delegate: Item {
                 id: cell

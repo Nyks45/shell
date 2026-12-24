@@ -18,6 +18,8 @@ StyledRect {
     readonly property int spacing: Config.bar.tray.background ? Tokens.spacing.medium : Tokens.spacing.extraSmall
     readonly property bool showWallpaper: LiveWallpaper.setting("showTrayIcon", false)
 
+    signal menuWanted(index: int, finger: bool)
+
     property bool expanded
     // A short rule above the tray's icons (small and single-coloured, status icons rather than
     // apps), setting them apart from the open apps over it
@@ -91,7 +93,11 @@ StyledRect {
                 values: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
             }
 
-            TrayItem {}
+            TrayItem {
+                required property int index
+
+                onMenuWanted: finger => root.menuWanted(index, finger)
+            }
         }
 
         Loader {

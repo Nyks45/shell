@@ -73,6 +73,8 @@ Singleton {
     }
 
     function fetch() {
+        // (first: an answer still on its way is for the song before)
+        const id = ++request;
         lines = [];
         plain = "";
         if (!Media.active || !wanted) {
@@ -85,7 +87,6 @@ Singleton {
             return;
         }
         status = "loading";
-        const id = ++request;
         const params = "artist_name=" + encodeURIComponent(Media.artist)
             + "&track_name=" + encodeURIComponent(Media.title)
             + (Media.length > 0 ? "&duration=" + Math.round(Media.length) : "");

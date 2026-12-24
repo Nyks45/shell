@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Widgets
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Models
 import qs.components
 import qs.components.controls
@@ -244,7 +245,7 @@ Item {
     MenuItem {
         id: openItem
 
-        text: qsTr("Open")
+        text: Tr.tr("Open")
         icon: "open_in_new"
         onClicked: DesktopFiles.open(menu.target.path, menu.target.isDir)
     }
@@ -252,7 +253,7 @@ Item {
     MenuItem {
         id: trashItem
 
-        text: qsTr("Move to Trash")
+        text: Tr.tr("Move to Trash")
         icon: "delete"
         onClicked: DesktopFiles.trash(menu.target.path)
     }
@@ -260,7 +261,7 @@ Item {
     MenuItem {
         id: emptyTrashItem
 
-        text: qsTr("Empty Trash…")
+        text: Tr.tr("Empty Trash…")
         icon: "delete_forever"
         onClicked: Qt.callLater(() => root.openMenu([confirmEmptyItem, cancelItem], menuAnchor.x, menuAnchor.y))
     }
@@ -268,7 +269,7 @@ Item {
     MenuItem {
         id: confirmEmptyItem
 
-        text: qsTr("Delete everything in the Trash for good")
+        text: Tr.tr("Delete everything in the Trash for good")
         icon: "delete_forever"
         onClicked: DesktopFiles.emptyTrash()
     }
@@ -276,14 +277,14 @@ Item {
     MenuItem {
         id: cancelItem
 
-        text: qsTr("Cancel")
+        text: Tr.tr("Cancel")
         icon: "close"
     }
 
     MenuItem {
         id: openFolderItem
 
-        text: qsTr("Open the Desktop folder")
+        text: Tr.tr("Open the Desktop folder")
         icon: "folder_open"
         onClicked: Quickshell.execDetached([...GlobalConfig.general.apps.explorer, DesktopFiles.dir])
     }
@@ -292,7 +293,7 @@ Item {
     MenuItem {
         id: editWidgetsItem
 
-        text: qsTr("Edit widgets")
+        text: Tr.tr("Edit widgets")
         icon: "edit"
         onClicked: Quickshell.execDetached(["caelestia", "shell", "desktopWidgets", "edit"])
     }
@@ -300,7 +301,7 @@ Item {
     MenuItem {
         id: addWidgetItem
 
-        text: qsTr("Add a widget")
+        text: Tr.tr("Add a widget")
         icon: "add_circle"
         onClicked: WindowFactory.createAt("wallpaper", [9])
     }
@@ -308,7 +309,7 @@ Item {
     MenuItem {
         id: settingsItem
 
-        text: qsTr("Settings")
+        text: Tr.tr("Settings")
         icon: "settings"
         onClicked: WindowFactory.create()
     }
@@ -416,7 +417,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width - 6
             horizontalAlignment: Text.AlignHCenter
-            text: icon.isTrash ? qsTr("Trash") : icon.isApp ? (icon.appName || icon.modelData.baseName) : icon.modelData.name
+            text: icon.isTrash ? Tr.tr("Trash") : icon.isApp ? (icon.appName || icon.modelData.baseName) : icon.modelData.name
             color: "white"
             font: Tokens.font.body.small
             wrapMode: Text.Wrap

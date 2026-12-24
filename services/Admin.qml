@@ -11,7 +11,7 @@ import qs.utils
 // polkit themselves (systemctl, udisks...). Either way the shell's own
 // password prompt asks (Polkit), saying what the change is.
 //
-//   Admin.run("power-key", ["suspend"], qsTr("Set the power button"), (ok, out) => ...)
+//   Admin.run("power-key", ["suspend"], Tr.tr("Set the power button"), (ok, out) => ...)
 //   Admin.exec(["systemctl", "enable", "--now", "cups.socket"], what, done)
 //
 // done(ok, output, cancelled): cancelled = the password prompt was closed.
@@ -74,8 +74,8 @@ Singleton {
         const ok = code === 0;
         const output = job.output.trim();
         if (!ok && !cancelled) {
-            const msg = code === 127 && pk ? qsTr("Not allowed: the password wasn't accepted.") : output.split("\n").slice(-6).join("\n");
-            Quickshell.execDetached(["notify-send", "-a", "Settings", "-i", "dialog-error", qsTr("Couldn't %1").arg(job.what.charAt(0).toLowerCase() + job.what.slice(1)), msg || qsTr("It stopped with error %1.").arg(code)]);
+            const msg = code === 127 && pk ? Tr.tr("Not allowed: the password wasn't accepted.") : output.split("\n").slice(-6).join("\n");
+            Quickshell.execDetached(["notify-send", "-a", "Settings", "-i", "dialog-error", Tr.tr("Couldn't %1").arg(job.what.charAt(0).toLowerCase() + job.what.slice(1)), msg || Tr.tr("It stopped with error %1.").arg(code)]);
         }
         if (typeof job.done === "function")
             job.done(ok, output, cancelled);

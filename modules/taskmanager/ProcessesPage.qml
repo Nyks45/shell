@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Widgets
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import qs.components
 import qs.components.containers
@@ -30,6 +31,7 @@ Item {
     property var expanded: []
     property string selected // a row's key: "app:<class>" or a pid
     property var appPids: ({}) // app key -> its windows' pids
+    property var appWindows: ({}) // app key -> its windows
 
     readonly property var selectedRow: {
         rowsRevision;
@@ -44,64 +46,64 @@ Item {
     // ~/.local/state/caelestia/taskmanager.json
     readonly property var columnDefs: ({
             status: {
-                label: qsTr("Status"),
+                label: Tr.tr("Status"),
                 width: 100
             },
             pid: {
-                label: qsTr("PID"),
+                label: Tr.tr("PID"),
                 width: 80
             },
             user: {
-                label: qsTr("User"),
+                label: Tr.tr("User"),
                 width: 110
             },
             cpu: {
-                label: qsTr("CPU"),
+                label: Tr.tr("CPU"),
                 width: 90,
                 total: "cpu"
             },
             memory: {
-                label: qsTr("Memory"),
+                label: Tr.tr("Memory"),
                 width: 110,
                 total: "memory"
             },
             resident: {
-                label: qsTr("Memory (all)"),
+                label: Tr.tr("Memory (all)"),
                 width: 120
             },
             disk: {
-                label: qsTr("Disk"),
+                label: Tr.tr("Disk"),
                 width: 110,
                 total: "disk"
             },
             gpu: {
-                label: qsTr("GPU"),
+                label: Tr.tr("GPU"),
                 width: 80,
                 total: "gpu"
             },
             gpumem: {
-                label: qsTr("GPU memory"),
+                label: Tr.tr("GPU memory"),
                 width: 135,
                 total: "gpumem"
             },
             threads: {
-                label: qsTr("Threads"),
+                label: Tr.tr("Threads"),
                 width: 80
             },
             nice: {
-                label: qsTr("Priority"),
+                label: Tr.tr("Priority"),
                 width: 90
             },
             started: {
-                label: qsTr("Running for"),
+                label: Tr.tr("Running for"),
                 width: 110
             },
             unit: {
-                label: qsTr("Service"),
+                label: Tr.tr("Service"),
                 width: 190
             },
             command: {
-                label: qsTr("Command line"),
+                label: Tr.tr("Command line"),
                 width: 260
             }
         })
@@ -132,7 +134,7 @@ Item {
     }
 
     function niceLabel(n: int): string {
-        return n >= 19 ? qsTr("Low") : n >= 10 ? qsTr("Lower") : n === 0 ? qsTr("Normal") : n <= -10 ? qsTr("High") : n < 0 ? qsTr("Higher") : String(n);
+        return n >= 19 ? Tr.tr("Low") : n >= 10 ? Tr.tr("Lower") : n === 0 ? Tr.tr("Normal") : n <= -10 ? Tr.tr("High") : n < 0 ? Tr.tr("Higher") : String(n);
     }
 
     function cellText(r: var, key: string): string {
@@ -220,8 +222,8 @@ Item {
             };
         if (r.pid === 2 || r.name === "Kernel threads")
             return {
-                title: qsTr("Kernel threads"),
-                subtitle: qsTr("The kernel's own workers"),
+                title: Tr.tr("Kernel threads"),
+                subtitle: Tr.tr("The kernel's own workers"),
                 icon: "",
                 glyph: "memory"
             };
@@ -252,12 +254,12 @@ Item {
         if (r.kind === "section")
             return "";
         if (r.procState === "T" || r.procState === "t")
-            return qsTr("Paused");
+            return Tr.tr("Paused");
         if (r.procState === "Z")
-            return qsTr("Zombie");
+            return Tr.tr("Zombie");
         if (r.procState === "D")
-            return qsTr("Waiting (disk)");
-        return r.cpu > 0.001 ? qsTr("Running") : qsTr("Idle");
+            return Tr.tr("Waiting (disk)");
+        return r.cpu > 0.001 ? Tr.tr("Running") : Tr.tr("Idle");
     }
 
     function focusSearch(): void {
@@ -276,21 +278,30 @@ Item {
                 byClass[key] = {
                     key: key,
                     title: o.title ?? "",
-                    pids: []
+                    pids: [],
+                    windows: []
                 };
+            byClass[key].windows.push(t);
+            // The shell's own windows (Settings, Game Hub): its process is not theirs
+            if (o.pid === Quickshell.processId)
+                continue;
             if (!byClass[key].pids.includes(o.pid))
                 byClass[key].pids.push(o.pid);
         }
         const list = [];
         const pids = {};
+        const windows = {};
         for (const app of Object.values(byClass)) {
             const entry = DesktopEntries.heuristicLookup(app.key);
             app.name = entry?.name || app.key;
             app.icon = entry?.icon ? Quickshell.iconPath(entry.icon, "application-x-executable") : Icons.getAppIcon(app.key, "application-x-executable");
             pids[`app:${app.key}`] = app.pids;
+            windows[`app:${app.key}`] = app.windows;
+            delete app.windows;
             list.push(app);
         }
         appPids = pids;
+        appWindows = windows;
         return list;
     }
 
@@ -311,6 +322,7 @@ Item {
     // The right-click menu and the details panel
     property point menuAt
     property bool menuOpen
+    property bool rowHeld
     property int detailsPid: -1
 
     function openMenu(at: point): void {
@@ -325,10 +337,11 @@ Item {
     }
 
     function switchTo(key: string): void {
-        const pid = (appPids[key] ?? [])[0];
-        if (!pid)
+        const t = (appWindows[key] ?? [])[0];
+        if (!t)
             return;
-        Hypr.dispatch(Hypr.usingLua ? `hl.dsp.focus({ window = "pid:${pid}" })` : `focuswindow pid:${pid}`);
+        // (a minimized one comes back)
+        TaskbarApps.hyprflow("activate", t);
         root.window.closeRequested();
     }
 
@@ -353,14 +366,25 @@ Item {
         if (!r)
             return;
         const sig = force ? "kill" : "term";
-        if (r.kind === "app")
-            for (const pid of appPids[r.key] ?? [])
-                Processes.signalTree(pid, sig);
-        else if (r.kind === "group")
-            Processes.signalTree(r.pid, sig);
-        else
-            Processes.signal(r.pid, sig);
+        if (r.kind === "app") {
+            const pids = appPids[r.key] ?? [];
+            for (const pid of pids)
+                send(pid, sig, true);
+            if (pids.length === 0)
+                for (const t of appWindows[r.key] ?? [])
+                    TaskbarApps.close(t);
+        } else {
+            send(r.pid, sig, r.kind === "group");
+        }
         refresh();
+    }
+
+    // Someone else's process (the system's): with the password
+    function send(pid: int, sig: string, tree: bool): void {
+        if (tree ? Processes.signalTree(pid, sig) > 0 : Processes.signal(pid, sig))
+            return;
+        if (Processes.info(pid).pid)
+            Admin.exec(["pkexec", "kill", `-${sig.toUpperCase()}`, String(pid)], Tr.tr("Signal %1 (%2)").arg(Processes.info(pid).name).arg(pid), () => refresh());
     }
 
     ListModel {
@@ -399,12 +423,14 @@ Item {
     }
 
     ServiceRef {
-        service: Processes
+        service: ShellState.desktopSeen ? Processes : null
     }
 
     Connections {
         function onUpdated(): void {
-            root.refresh();
+            // (nothing changes places under a finger or an open menu)
+            if (!root.rowHeld && !root.menuOpen)
+                root.refresh();
         }
 
         target: Processes
@@ -424,7 +450,7 @@ Item {
                 id: search
 
                 Layout.preferredWidth: 340
-                placeholderText: qsTr("Search processes")
+                placeholderText: Tr.tr("Search processes")
                 leadingIcon: "search"
                 onTextChanged: {
                     root.filter = text;
@@ -447,7 +473,7 @@ Item {
             StyledText {
                 Layout.maximumWidth: 300
                 elide: Text.ElideRight
-                text: qsTr("%1 processes · %2 threads").arg(Processes.total).arg(Processes.threads)
+                text: Tr.tr("%1 processes · %2 threads").arg(Processes.total).arg(Processes.threads)
                 font: Tokens.font.label.medium
                 color: Colours.palette.m3onSurfaceVariant
             }
@@ -475,7 +501,7 @@ Item {
 
                 HeaderCell {
                     key: "name"
-                    label: qsTr("Name")
+                    label: Tr.tr("Name")
                     width: parent.width - root.fixedWidth
                     alignLeft: true
                 }
@@ -599,14 +625,22 @@ Item {
                         anchors.fill: parent
                         radius: parent.radius
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        // What was pressed, whatever is there when it's let go
+                        property string pressedKey
+
+                        onPressedChanged: {
+                            if (pressed)
+                                pressedKey = rowItem.key;
+                            root.rowHeld = pressed;
+                        }
                         onClicked: mouse => {
-                            root.selected = rowItem.key;
+                            root.selected = pressedKey;
                             root.forceActiveFocus();
                             if (mouse.button === Qt.RightButton)
                                 root.openMenu(mapToItem(root, mouse.x, mouse.y));
                         }
                         onHeld: (x, y) => {
-                            root.selected = rowItem.key;
+                            root.selected = pressedKey;
                             root.forceActiveFocus();
                             root.openMenu(mapToItem(root, x, y));
                         }
@@ -647,6 +681,8 @@ Item {
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.leftMargin: -8 * ShellState.touch
+                                anchors.rightMargin: -8 * ShellState.touch
                                 enabled: rowItem.isGroup
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.toggle(rowItem.key)
@@ -771,9 +807,9 @@ Item {
                     text: {
                         const r = root.selectedRow;
                         if (!r)
-                            return qsTr("Select an app or process");
+                            return Tr.tr("Select an app or process");
                         if (r.kind === "app" || r.kind === "group")
-                            return qsTr("%1 — %2 processes, %3").arg(r.name).arg(r.count).arg(root.window.bytes(r.memory));
+                            return Tr.tr("%1 — %2 processes, %3").arg(r.name).arg(r.count).arg(root.window.bytes(r.memory));
                         const i = Processes.info(r.pid);
                         return i.pid ? `${i.name} (${i.pid}) — ${i.command}` : r.name;
                     }
@@ -781,17 +817,17 @@ Item {
 
                 TabButton {
                     visible: root.selectedRow !== null && root.selectedRow.kind === "proc"
-                    label: root.selectedRow?.state === "T" ? qsTr("Resume") : qsTr("Pause")
+                    label: root.selectedRow?.state === "T" ? Tr.tr("Resume") : Tr.tr("Pause")
                     icon: root.selectedRow?.state === "T" ? "play_arrow" : "pause"
                     onClicked: {
-                        Processes.signal(root.selectedRow.pid, root.selectedRow.state === "T" ? "cont" : "stop");
+                        root.send(root.selectedRow.pid, root.selectedRow.state === "T" ? "cont" : "stop", false);
                         root.refresh();
                     }
                 }
 
                 TabButton {
                     usable: root.selectedRow !== null
-                    label: qsTr("Force stop")
+                    label: Tr.tr("Force stop")
                     icon: "dangerous"
                     danger: true
                     onClicked: root.end(true)
@@ -800,7 +836,7 @@ Item {
                 TabButton {
                     usable: root.selectedRow !== null
                     selected: true
-                    label: root.selectedRow?.kind === "app" ? qsTr("End task") : qsTr("End process")
+                    label: root.selectedRow?.kind === "app" ? Tr.tr("End task") : Tr.tr("End process")
                     icon: "close"
                     onClicked: root.end(false)
                 }
@@ -841,36 +877,47 @@ Item {
             anchors.fill: parent
             anchors.margins: Tokens.padding.small
 
+            StyledText {
+                width: parent.width
+                leftPadding: Tokens.padding.medium
+                topPadding: Tokens.padding.small
+                bottomPadding: Tokens.padding.small
+                text: menu.row ? menu.isApp ? menu.row.name : `${menu.row.name} (${menu.row.pid})` : ""
+                font: Tokens.font.label.medium
+                color: Colours.palette.m3onSurfaceVariant
+                elide: Text.ElideRight
+            }
+
             MenuEntry {
                 visible: menu.isApp
                 icon: "open_in_new"
-                label: qsTr("Switch to")
+                label: Tr.tr("Switch to")
                 onClicked: root.switchTo(menu.row.key)
             }
 
             MenuEntry {
                 visible: menu.isApp || menu.isGroup
                 icon: menu.row?.expanded ? "unfold_less" : "unfold_more"
-                label: menu.row?.expanded ? qsTr("Collapse") : qsTr("Expand")
+                label: menu.row?.expanded ? Tr.tr("Collapse") : Tr.tr("Expand")
                 onClicked: root.toggle(menu.row.key)
             }
 
             MenuEntry {
                 icon: "close"
-                label: menu.isApp ? qsTr("End task") : menu.isGroup ? qsTr("End process tree") : qsTr("End process")
+                label: menu.isApp ? Tr.tr("End task") : menu.isGroup ? Tr.tr("End process tree") : Tr.tr("End process")
                 onClicked: root.end(false)
             }
 
             MenuEntry {
                 visible: menu.isProc
                 icon: "account_tree"
-                label: qsTr("End process tree")
-                onClicked: Processes.signalTree(menu.row.pid, "term")
+                label: Tr.tr("End process tree")
+                onClicked: root.send(menu.row.pid, "term", true)
             }
 
             MenuEntry {
                 icon: "dangerous"
-                label: qsTr("Force stop")
+                label: Tr.tr("Force stop")
                 danger: true
                 onClicked: root.end(true)
             }
@@ -878,8 +925,8 @@ Item {
             MenuEntry {
                 visible: menu.isProc
                 icon: menu.row?.state === "T" ? "play_arrow" : "pause"
-                label: menu.row?.state === "T" ? qsTr("Resume") : qsTr("Pause")
-                onClicked: Processes.signal(menu.row.pid, menu.row.state === "T" ? "cont" : "stop")
+                label: menu.row?.state === "T" ? Tr.tr("Resume") : Tr.tr("Pause")
+                onClicked: root.send(menu.row.pid, menu.row.state === "T" ? "cont" : "stop", false)
             }
 
             // Priority, like Windows' "Set priority"
@@ -897,7 +944,7 @@ Item {
                     spacing: Tokens.spacing.extraSmall
 
                     StyledText {
-                        text: qsTr("Priority")
+                        text: Tr.tr("Priority")
                         font: Tokens.font.label.medium
                         color: Colours.palette.m3onSurfaceVariant
                     }
@@ -907,7 +954,7 @@ Item {
                         spacing: 4
 
                         Repeater {
-                            model: [[qsTr("Low"), 19], [qsTr("Lower"), 10], [qsTr("Normal"), 0], [qsTr("Higher"), -5], [qsTr("High"), -10]]
+                            model: [[Tr.tr("Low"), 19], [Tr.tr("Lower"), 10], [Tr.tr("Normal"), 0], [Tr.tr("Higher"), -5], [Tr.tr("High"), -10]]
 
                             StyledRect {
                                 required property var modelData
@@ -944,21 +991,21 @@ Item {
             MenuEntry {
                 visible: !menu.isApp && (menu.info.exe ?? "") !== ""
                 icon: "folder_open"
-                label: qsTr("Open file location")
+                label: Tr.tr("Open file location")
                 onClicked: Quickshell.execDetached(["xdg-open", menu.info.exe.substring(0, menu.info.exe.lastIndexOf("/")) || "/"])
             }
 
             MenuEntry {
                 visible: !menu.isApp
                 icon: "content_copy"
-                label: qsTr("Copy command line")
+                label: Tr.tr("Copy command line")
                 onClicked: Quickshell.clipboardText = menu.info.command ?? ""
             }
 
             MenuEntry {
                 visible: !menu.isApp
                 icon: "info"
-                label: qsTr("Properties")
+                label: Tr.tr("Properties")
                 onClicked: root.detailsPid = menu.row.pid
             }
         }
@@ -1006,7 +1053,7 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: details.info.pid ? `${details.info.name}` : qsTr("This process has ended")
+                    text: details.info.pid ? `${details.info.name}` : Tr.tr("This process has ended")
                     font: Tokens.font.title.large
                     color: Colours.palette.m3onSurface
                 }
@@ -1032,14 +1079,14 @@ Item {
                         const age = Math.max(0, (i.uptime ?? 0) - (i.started ?? 0));
                         const h = Math.floor(age / 3600), m = Math.floor(age % 3600 / 60);
                         const states = {
-                            R: qsTr("Running"),
-                            S: qsTr("Sleeping"),
-                            D: qsTr("Waiting for disk"),
-                            T: qsTr("Paused"),
-                            Z: qsTr("Zombie"),
-                            I: qsTr("Idle")
+                            R: Tr.tr("Running"),
+                            S: Tr.tr("Sleeping"),
+                            D: Tr.tr("Waiting for disk"),
+                            T: Tr.tr("Paused"),
+                            Z: Tr.tr("Zombie"),
+                            I: Tr.tr("Idle")
                         };
-                        return [[qsTr("Process ID"), `${i.pid} (parent ${i.ppid})`], [qsTr("User"), i.user], [qsTr("State"), states[i.state] ?? i.state], [qsTr("Running for"), h > 0 ? `${h} h ${m} min` : `${m} min`], [qsTr("CPU"), root.window.percent(i.cpu)], [qsTr("Memory (private)"), root.window.bytes(i.memory)], [qsTr("Memory (all resident)"), root.window.bytes(i.resident)], [qsTr("Disk"), `${root.window.rate(i.diskRead)} read, ${root.window.rate(i.diskWrite)} written`], [qsTr("Threads"), i.threads], [qsTr("Priority (nice)"), i.nice], [qsTr("Service"), i.unit || "—"], [qsTr("Program"), i.exe || "—"], [qsTr("Working folder"), i.cwd || "—"], [qsTr("Command line"), i.command || "—"]];
+                        return [[Tr.tr("Process ID"), `${i.pid} (parent ${i.ppid})`], [Tr.tr("User"), i.user], [Tr.tr("State"), states[i.state] ?? i.state], [Tr.tr("Running for"), h > 0 ? `${h} h ${m} min` : `${m} min`], [Tr.tr("CPU"), root.window.percent(i.cpu)], [Tr.tr("Memory (private)"), root.window.bytes(i.memory)], [Tr.tr("Memory (all resident)"), root.window.bytes(i.resident)], [Tr.tr("Disk"), `${root.window.rate(i.diskRead)} read, ${root.window.rate(i.diskWrite)} written`], [Tr.tr("Threads"), i.threads], [Tr.tr("Priority (nice)"), i.nice], [Tr.tr("Service"), i.unit || "—"], [Tr.tr("Program"), i.exe || "—"], [Tr.tr("Working folder"), i.cwd || "—"], [Tr.tr("Command line"), i.command || "—"]];
                     }
 
                     Item {
@@ -1097,8 +1144,9 @@ Item {
             anchors.fill: parent
             radius: parent.radius
             onClicked: {
-                root.menuOpen = false;
+                // (first: what the menu is about is gone once it is closed)
                 entry.clicked();
+                root.menuOpen = false;
             }
         }
 
@@ -1156,7 +1204,7 @@ Item {
             StyledText {
                 leftPadding: Tokens.padding.medium
                 bottomPadding: Tokens.padding.small
-                text: qsTr("Columns")
+                text: Tr.tr("Columns")
                 font: Tokens.font.title.small
                 color: Colours.palette.m3onSurface
             }
@@ -1225,7 +1273,7 @@ Item {
 
             MenuEntry {
                 icon: "restart_alt"
-                label: qsTr("Reset columns")
+                label: Tr.tr("Reset columns")
                 onClicked: root.setColumns(root.defaultColumns)
             }
         }

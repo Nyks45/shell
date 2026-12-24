@@ -1,5 +1,6 @@
 import QtQuick
 import M3Shapes
+import Caelestia.I18n
 import qs.widgets.components
 import qs.widgets.services
 import qs.widgets.theme
@@ -124,7 +125,7 @@ Item {
             width: root.size * 0.6
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: Weather.enabled ? "No weather right now" : "No city yet"
+            text: Weather.enabled ? Tr.tr("No weather right now") : Tr.tr("No city yet")
             font.family: Theme.font.family
             font.pixelSize: root.size * 0.065
             font.weight: Font.DemiBold

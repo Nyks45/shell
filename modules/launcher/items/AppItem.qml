@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Widgets
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.effects
@@ -56,7 +57,7 @@ Item {
     MenuItem {
         id: addToDesktopItem
 
-        text: qsTr("Add to desktop")
+        text: Tr.tr("Add to desktop")
         icon: "add_to_home_screen"
         onClicked: DesktopFiles.addApp(root.modelData)
     }
@@ -64,7 +65,7 @@ Item {
     MenuItem {
         id: pinItem
 
-        text: qsTr("Pin to taskbar")
+        text: Tr.tr("Pin to taskbar")
         icon: "keep"
         onClicked: TaskbarApps.pin(root.modelData.id)
     }
@@ -72,7 +73,7 @@ Item {
     MenuItem {
         id: unpinItem
 
-        text: qsTr("Unpin from taskbar")
+        text: Tr.tr("Unpin from taskbar")
         icon: "keep_off"
         onClicked: TaskbarApps.unpin(root.modelData.id)
     }

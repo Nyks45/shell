@@ -26,6 +26,23 @@ Item {
         return s.length === 6 && /^\d{6}$/.test(s) ? `${s.slice(0, 3)} ${s.slice(3)}` : s;
     }
 
+    // The field where something is typed, else the card itself (for Return and Escape)
+    function focusField(): void {
+        if (isInput)
+            field.forceActiveFocus();
+        else
+            forceActiveFocus();
+    }
+
+    function accept(): void {
+        if (isDisplay)
+            BluetoothAgent.dismiss();
+        else if (isInput)
+            submitInput();
+        else
+            BluetoothAgent.confirm();
+    }
+
     function submitInput(): void {
         if (!isInput)
             return;
@@ -41,6 +58,9 @@ Item {
     implicitHeight: layout.implicitHeight + Tokens.padding.extraLarge + Tokens.padding.largeIncreased
 
     Keys.onEscapePressed: BluetoothAgent.dismiss()
+    Keys.onReturnPressed: accept()
+    Keys.onEnterPressed: accept()
+    onIsInputChanged: focusField()
 
     Elevation {
         anchors.fill: parent
@@ -160,10 +180,6 @@ Item {
             inputMethodHints: root.kind === "passkey" ? Qt.ImhDigitsOnly : Qt.ImhNoPredictiveText
             onAccepted: root.submitInput()
             Keys.onEscapePressed: BluetoothAgent.dismiss()
-            onVisibleChanged: if (visible)
-                forceActiveFocus()
-            Component.onCompleted: if (visible)
-                forceActiveFocus()
         }
 
         RowLayout {
@@ -194,14 +210,7 @@ Item {
                         return Tr.trCtx("Allow", "button");
                     return Tr.tr("Pair");
                 }
-                onClicked: {
-                    if (root.isDisplay)
-                        BluetoothAgent.dismiss();
-                    else if (root.isInput)
-                        root.submitInput();
-                    else
-                        BluetoothAgent.confirm();
-                }
+                onClicked: root.accept()
             }
         }
     }

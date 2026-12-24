@@ -554,7 +554,12 @@ fn cmd_status() -> Result<(), SpotifyErr> {
             println!("{}", serde_json::json!({ "loggedIn": false }));
             return Ok(());
         }
-        r => r?,
+        // No network: the login is there all the same
+        Err(_) => {
+            println!("{}", serde_json::json!({ "loggedIn": true, "offline": true }));
+            return Ok(());
+        }
+        Ok(v) => v,
     };
     let user = me
         .get("display_name")

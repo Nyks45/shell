@@ -28,6 +28,8 @@ MouseArea {
     property real ssy
     // Past a small slip: an area is being drawn. Below that the press is a click or tap on a window
     property bool dragged
+    // One picture each time: a double click would take two while the first is being written
+    property bool taken
 
     property real sx: 0
     property real sy: 0
@@ -49,7 +51,8 @@ MouseArea {
         if (wsId === undefined)
             return [];
 
-        return Hypr.toplevelsForWs(wsId).sort((a, b) => {
+        // (a minimized one is still on the workspace, but there is nothing to see of it)
+        return Hypr.toplevelsForWs(wsId).filter(t => !t.lastIpcObject?.hidden).sort((a, b) => {
             // Pinned first, then fullscreen, then floating, then any other
             const ac = a?.lastIpcObject;
             const bc = b?.lastIpcObject;
@@ -57,6 +60,15 @@ MouseArea {
                 return !ac - !bc; // Missing IPC last
             return (bc.pinned - ac.pinned) || ((bc.fullscreen !== 0) - (ac.fullscreen !== 0)) || (bc.floating - ac.floating);
         });
+    }
+
+    // The part of a window that is on this screen
+    function mark(x: real, y: real, w: real, h: real): void {
+        onClient = true;
+        sx = Math.max(0, x);
+        sy = Math.max(0, y);
+        ex = Math.min(screen.width, x + w);
+        ey = Math.min(screen.height, y + h);
     }
 
     // Marks the window at that spot; false if there is none
@@ -76,11 +88,7 @@ MouseArea {
             cx -= screen.x;
             cy -= screen.y;
             if (cx <= x && cy <= y && cx + cw >= x && cy + ch >= y) {
-                onClient = true;
-                sx = cx;
-                sy = cy;
-                ex = cx + cw;
-                ey = cy + ch;
+                mark(cx, cy, cw, ch);
                 return true;
             }
         }
@@ -95,8 +103,9 @@ MouseArea {
     }
 
     function take(): void {
-        if (closeAnim.running)
+        if (taken || closeAnim.running)
             return;
+        taken = true;
         if (root.loader.freeze) {
             save();
         } else {
@@ -117,6 +126,9 @@ MouseArea {
                 Screenshots.readText(file);
             else
                 Screenshots.handle(file, root.loader.clipboardOnly);
+            closeAnim.start();
+        }, () => {
+            Toaster.toast(Tr.tr("The screenshot couldn't be saved"), Tr.tr("Is the disk full?"), "error", Toast.Error);
             closeAnim.start();
         });
     }
@@ -140,13 +152,7 @@ MouseArea {
 
         const ipc = clients[0]?.lastIpcObject;
         if (ipc?.at && ipc?.size) {
-            const cx = ipc.at[0] - screen.x;
-            const cy = ipc.at[1] - screen.y;
-            onClient = true;
-            sx = cx;
-            sy = cy;
-            ex = cx + ipc.size[0];
-            ey = cy + ipc.size[1];
+            mark(ipc.at[0] - screen.x, ipc.at[1] - screen.y, ipc.size[0], ipc.size[1]);
         } else {
             sx = screen.width / 2 - 100;
             sy = screen.height / 2 - 100;

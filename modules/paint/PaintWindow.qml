@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Window
 import Quickshell
 import Quickshell.Io
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
@@ -107,6 +108,10 @@ Window {
     property real cropRatio: 0
     property var draft: null
     property var draftPoints: []
+    // A long stroke, while it is drawn: its finished pieces (drawn once), only the end is made anew
+    property var draftPieces: []
+    // What was selected when the eyedropper was taken up: the colour is for that
+    property var pickFor: []
     property var editing: null
     property var band: null
     property string drag
@@ -119,7 +124,6 @@ Window {
     property var exportOnly: null
     property bool exportPixelsOnly
     property var exportQueue: []
-    property var savingDoc: null // the picture as it was when its save started
     property string toast
     readonly property Item dialogsRef: dialogs
     readonly property Item canvasRef: canvasInput
@@ -512,6 +516,8 @@ Window {
 
     function setTool(t: string): void {
         finishText();
+        if (t === "eyedropper" && tool !== "eyedropper")
+            pickFor = tool === "select" ? selected : [];
         if (t !== "select")
             selected = [];
         if (t !== "area")
@@ -920,8 +926,10 @@ Window {
         const f = [opts.flipH ? -1 : 1, 0, opts.flipH ? w : 0, 0, opts.flipV ? -1 : 1, opts.flipV ? h : 0];
         const R = [[1, 0, 0, 0, 1, 0], [0, -1, h, 1, 0, 0], [-1, 0, w, 0, -1, h], [0, 1, 0, -1, 0, w]][rot];
         const m = [R[0] * f[0] + R[1] * f[3], R[0] * f[1] + R[1] * f[4], R[0] * f[2] + R[1] * f[5] + R[2], R[3] * f[0] + R[4] * f[3], R[3] * f[1] + R[4] * f[4], R[3] * f[2] + R[4] * f[5] + R[5]];
-        exporter.width = ew;
-        exporter.height = eh;
+        // (what is grabbed is counted in the screen's pixels: a size that comes out whole, the rest cut off)
+        const grab = Qt.size(grabSize(ew), grabSize(eh));
+        exporter.width = Math.round(grab.width * win.devicePixelRatio);
+        exporter.height = Math.round(grab.height * win.devicePixelRatio);
         exportSrc.width = w;
         exportSrc.height = h;
         exportSrc.sourceRect = Qt.rect(r.x, r.y, w, h);
@@ -929,18 +937,30 @@ Window {
         exportMatrix.matrix = Qt.matrix4x4(m[0], m[1], 0, m[2], m[3], m[4], 0, m[5], 0, 0, 1, 0, 0, 0, 0, 1);
         exporter.visible = true;
         exportTimer.done = done;
-        exportTimer.size = Qt.size(ew, eh);
+        exportTimer.size = grab;
+        exportTimer.wanted = Qt.size(ew, eh);
         exportTimer.restart();
+    }
+
+    // The smallest size, in the window's units, that covers so many pixels and falls on whole ones
+    // (the scale is counted in 120ths)
+    function grabSize(pixels: int): int {
+        const ratio = win.devicePixelRatio;
+        for (let n = Math.ceil(pixels / ratio - 0.001); ; n++)
+            if (Math.abs(n * ratio - Math.round(n * ratio)) < 0.002 || n * ratio > pixels + 170)
+                return n;
     }
 
     function exportDone(result: var): void {
         const done = exportTimer.done;
+        const image = result ? CUtils.cutImage(result.image, Qt.size(exporter.width, exporter.height), exportTimer.wanted) : null;
         exporter.visible = false;
         exportOnly = null;
         exportPixelsOnly = false;
         exportTimer.done = null;
-        done(result ?? {
-            saveToFile: () => false
+        done({
+            image: image,
+            saveToFile: path => !!image && CUtils.saveImage(image, path)
         });
         const next = exportQueue.shift();
         if (next)
@@ -961,39 +981,23 @@ Window {
         };
     }
 
-    // Writes the whole picture to `path` (png/jpg/webp); calls done(ok)
+    // Writes the whole picture to `path` (png/jpg/webp); calls done(ok, the picture as
+    // it was then)
     function writeImage(path: string, done: var): void {
-        const ext = path.split(".").pop().toLowerCase();
         renderRegion(fullRect(), {}, result => {
-            savingDoc = doc;
-            const tmp = `${sessionDir}/out-${Date.now()}.png`;
-            if (!result.saveToFile(tmp)) {
-                done(false);
+            const saved = doc;
+            if (!result.image) {
+                done(false, saved);
                 return;
             }
-            const p = writeProc.createObject(win, {
-                result: result,
-                target: path,
-                done: done,
-                command: ["sh", "-c", `mkdir -p "$(dirname "$2")" || exit 1
-t=$(readlink -f "$2") || exit 1
-n="$(dirname "$t")/.paint-$$.$3"
-trap 'rm -f "$n"' EXIT
-case "$3" in
-  png) cp "$1" "$n" ;;
-  jpg|jpeg) command -v magick >/dev/null || exit 3; magick "$1" -background white -alpha remove -alpha off -quality "$4" "$n" ;;
-  webp) command -v magick >/dev/null || exit 3; magick "$1" -quality "$4" "$n" ;;
-  *) command -v magick >/dev/null || exit 3; magick "$1" "$n" ;;
-esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && rm -f "$1"`, "sh", tmp, path, ext, String(saveQuality)]
-            });
-            p.running = true;
+            CUtils.writeImage(result.image, path, saveQuality, ok => done(ok, saved));
         });
     }
 
     function save(): void {
         finishText();
         if (savePath) {
-            writeImage(savePath, ok => afterSave(ok, savePath));
+            writeImage(savePath, (ok, saved) => afterSave(ok, saved, savePath));
             return;
         }
         // first save: next to the picture ("name-edited.png"), or Pictures/Paint for a new one
@@ -1005,18 +1009,17 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
     }
 
     function saveTo(path: string): void {
-        writeImage(path, ok => afterSave(ok, path));
+        writeImage(path, (ok, saved) => afterSave(ok, saved, path));
     }
 
-    function afterSave(ok: bool, path: string): void {
+    function afterSave(ok: bool, saved: var, path: string): void {
         if (!ok) {
             showToast(Tr.tr("Couldn't save the picture"));
             closeAfterSave = false;
             return;
         }
         savePath = path;
-        dirty = doc !== savingDoc; // (drawn on while it was saving)
-        savingDoc = null;
+        dirty = doc !== saved; // (drawn on while it was saving)
         writeSession();
         showToast(Tr.tr("Saved to %1").arg(Paths.shortenHome(path)));
         if (closeAfterSave && dirty) {
@@ -1185,7 +1188,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
     // ================= open, paste, drop =================
 
     function isImagePath(p: string): bool {
-        return /\.(png|jpe?g|webp|bmp|gif|tiff?|svg|avif|heic|ico)$/i.test(p);
+        return CUtils.imageFormats().includes(p.split(".").pop().toLowerCase());
     }
 
     function openBase(path: string): void {
@@ -1520,6 +1523,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 const hl = tool === "highlighter";
                 drag = "draw";
                 draftPoints = [p];
+                draftPieces = [];
                 draft = {
                     kind: tool,
                     colour: (useSecond ? second : colour).toString(),
@@ -1551,6 +1555,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
         } else if (drag && drag !== "pan" && drag !== "lifting") {
             draft = null;
             draftPoints = [];
+            draftPieces = [];
             band = null;
             area = before.area;
             cropRect = before.cropRect;
@@ -1578,8 +1583,15 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                 if (Math.hypot(p.x - last.x, p.y - last.y) * zoom < 1.2)
                     return;
                 draftPoints.push(p);
+                // (dashes would start anew with each piece)
+                const tail = Math.max(0, draftPieces.length * 48 - 2);
+                if (draftPoints.length - tail > 52 && (draft.dash ?? "solid") === "solid")
+                    draftPieces = [...draftPieces, Object.assign({}, draft, {
+                        points: draftPoints.slice(tail, (draftPieces.length + 1) * 48),
+                        opacity: 1
+                    })];
                 draft = Object.assign({}, draft, {
-                    points: draftPoints.slice()
+                    points: draftPoints.slice(Math.max(0, draftPieces.length * 48 - 2))
                 });
                 return;
             }
@@ -1709,6 +1721,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                     points: pts
                 });
                 draft = null;
+                draftPieces = [];
                 draftPoints = [];
                 addItem(it, false);
                 return;
@@ -2028,9 +2041,15 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
 
         property var done
         property size size
+        property size wanted
 
         interval: 50
         onTriggered: {
+            // (not without its picture)
+            if (baseImage.status === Image.Loading) {
+                restart();
+                return;
+            }
             exportSrc.scheduleUpdate();
             if (!exporter.grabToImage(result => win.exportDone(result), exportTimer.size))
                 win.exportDone(null);
@@ -2054,6 +2073,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
 
         visible: false
         asynchronous: true
+        autoTransform: true
         cache: false
         onStatusChanged: {
             if (status === Image.Ready && path) {
@@ -2097,6 +2117,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
 
             visible: false
             asynchronous: true
+            autoTransform: true
             cache: false
             onStatusChanged: {
                 if (status === Image.Ready) {
@@ -2106,24 +2127,6 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                     win.showToast(Tr.tr("Couldn't read that picture"));
                     destroy();
                 }
-            }
-        }
-    }
-
-    Component {
-        id: writeProc
-
-        Process {
-            property var result
-            property string target
-            property var done
-
-            onExited: code => {
-                if (code === 3)
-                    done(result.saveToFile(target));
-                else
-                    done(code === 0);
-                destroy();
             }
         }
     }
@@ -2176,9 +2179,11 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
             const c = Qt.rgba(px[0] / 255, px[1] / 255, px[2] / 255, 1);
             unloadImage(file);
             Quickshell.execDetached(["rm", "-f", file.replace("file://", "")]);
+            win.setTool(win.prevTool === "eyedropper" ? "pen" : win.prevTool);
+            if (win.tool === "select")
+                win.selected = win.pickFor.filter(id => !!win.itemMap[id]);
             win.setProp(toSecond ? "second" : "colour", c);
             win.rememberColour(c);
-            win.setTool(win.prevTool === "eyedropper" ? "pen" : win.prevTool);
         }
     }
 
@@ -2187,7 +2192,7 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
 
         title: Tr.tr("Open a picture")
         filterLabel: Tr.tr("Image files")
-        filters: ["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "svg", "avif", "heic"]
+        filters: CUtils.imageFormats()
         onAccepted: path => win.openFile(path)
     }
 
@@ -2283,6 +2288,12 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                             }
 
                             Image {
+                                id: baseImage
+
+                                // (the old one stays until the new one is there; a phone's photo upright)
+                                asynchronous: true
+                                retainWhileLoading: true
+                                autoTransform: true
                                 visible: !!win.doc.base && !win.exportOnly
                                 x: win.doc.base?.x ?? 0
                                 y: win.doc.base?.y ?? 0
@@ -2388,14 +2399,38 @@ esac && { [ ! -e "$t" ] || chmod --reference="$t" "$n"; } && mv -f "$n" "$t" && 
                                 }
                             }
 
-                            // what's being drawn
-                            PaintItem {
-                                d: win.draft
-                                pixels: pixelLayer
-                                safePixels: win.hasRedaction ? safeLayer : pixelLayer
-                                docWidth: win.doc.W
-                                docHeight: win.doc.H
+                            // what's being drawn (in one layer when see-through, or the pieces' joints show)
+                            Item {
+                                id: draftLayer
+
+                                readonly property bool flat: win.draftPieces.length > 0 && (win.draft?.opacity ?? 1) < 1
+
+                                anchors.fill: parent
                                 visible: !!win.draft
+                                opacity: flat ? win.draft.opacity : 1
+                                layer.enabled: flat
+
+                                Repeater {
+                                    model: win.draftPieces.length
+
+                                    PaintItem {
+                                        required property int index
+
+                                        Component.onCompleted: d = win.draftPieces[index]
+                                        docWidth: win.doc.W
+                                        docHeight: win.doc.H
+                                    }
+                                }
+
+                                PaintItem {
+                                    d: draftLayer.flat ? Object.assign({}, win.draft, {
+                                        opacity: 1
+                                    }) : win.draft
+                                    pixels: pixelLayer
+                                    safePixels: win.hasRedaction ? safeLayer : pixelLayer
+                                    docWidth: win.doc.W
+                                    docHeight: win.doc.H
+                                }
                             }
 
                             // typing: in place, at the text's real size

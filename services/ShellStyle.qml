@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Caelestia
+import Caelestia.I18n
 import Quickshell
 import Quickshell.Io
 import qs.services
@@ -28,7 +29,7 @@ Singleton {
         error = "";
         log = "";
         if (!CUtils.fileExists(helper)) {
-            error = qsTr("the shell's style helper isn't installed (%1)").arg(helper);
+            error = Tr.tr("the shell's style helper isn't installed (%1)").arg(helper);
             return;
         }
         step = "building";
@@ -52,14 +53,14 @@ Singleton {
             const file = buildOut.text.trim().split("\n").pop();
             if (code !== 0 || !file) {
                 root.step = "";
-                root.error = root.log.split("\n").pop() || qsTr("The build failed");
+                root.error = root.log.split("\n").pop() || Tr.tr("The build failed");
                 return;
             }
             root.step = "installing";
-            Admin.run("install-shell", [file], qsTr("Install the shell's other style"), (ok, out, cancelled) => {
+            Admin.run("install-shell", [file], Tr.tr("Install the shell's other style"), (ok, out, cancelled) => {
                 root.step = "";
                 if (!ok) {
-                    root.error = cancelled ? "" : (out.trim().split("\n").pop() || qsTr("Installing failed"));
+                    root.error = cancelled ? "" : (out.trim().split("\n").pop() || Tr.tr("Installing failed"));
                     return;
                 }
                 // The new build takes over: this shell goes, the installed one starts

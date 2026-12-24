@@ -19,6 +19,8 @@ Singleton {
     readonly property MprisPlayer spotify: Players.list.find(p => (p.identity ?? "").toLowerCase().includes("spotify")) ?? null
 
     property bool loggedIn
+    property bool offline // (a login is kept, but Spotify can't be asked)
+    property real recentAt
     property string user
     property bool loading
     property string error
@@ -115,6 +117,7 @@ Singleton {
         loggedIn = false;
         playlists = [];
         recent = [];
+        recentAt = 0;
         openList = null;
     }
 
@@ -122,7 +125,38 @@ Singleton {
         if (!loggedIn)
             return;
         listsProc.running = true;
+        loadRecent();
+    }
+
+    // Played lately: asked again when it is looked at, at most every 3 minutes
+    function loadRecent(): void {
+        if (!loggedIn || Date.now() - recentAt < 180000)
+            return;
+        recentAt = Date.now();
         recentProc.running = true;
+    }
+
+    // Its page was opened: what couldn't be had before
+    function opened(): void {
+        if (offline || (loggedIn && playlists.length === 0))
+            refresh();
+    }
+
+    // The network came up
+    Connections {
+        function onNetworkChanged(): void {
+            if (root.offline)
+                onlineAgain.restart();
+        }
+
+        target: Nmcli
+    }
+
+    Timer {
+        id: onlineAgain
+
+        interval: 3000
+        onTriggered: root.refresh()
     }
 
     // Searched as it's typed (a short pause first; the newest search wins)
@@ -293,7 +327,8 @@ Singleton {
                     const s = JSON.parse(text);
                     root.loggedIn = s.loggedIn;
                     root.user = s.user ?? "";
-                    if (root.loggedIn && root.playlists.length === 0)
+                    root.offline = !!s.offline;
+                    if (root.loggedIn && !root.offline && root.playlists.length === 0)
                         root.loadLibrary();
                 } catch (e) {}
             }

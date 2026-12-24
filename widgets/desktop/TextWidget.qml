@@ -1,5 +1,6 @@
 import QtQuick
 import M3Shapes
+import Caelestia.I18n
 import qs.widgets.components
 import qs.widgets.services
 import qs.widgets.theme
@@ -47,7 +48,7 @@ Item {
         elide: Text.ElideRight
         fontSizeMode: Text.Fit
         minimumPixelSize: 8
-        text: root.content === "" ? "Edit me" : root.content
+        text: root.content === "" ? Tr.tr("Edit me") : root.content
         opacity: root.content === "" ? 0.5 : 1
         font.family: Theme.font.family
         font.pixelSize: root.size * 0.16 * root.textScale

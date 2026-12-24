@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import M3Shapes
+import Caelestia.I18n
 import qs.widgets.components
 import qs.widgets.services
 import qs.widgets.theme
@@ -35,7 +36,7 @@ PanelWindow {
 
     readonly property bool open: Widgets.deskOpen && Widgets.deskScreen === modelData.name
     readonly property real gap: Theme.spacing.md
-    readonly property var titles: ({ add: "Add widget", layouts: "Layouts" })
+    readonly property var titles: ({ add: Tr.tr("Add widget"), layouts: Tr.tr("Layouts") })
     property string page: "main"
     property string renaming: ""
 
@@ -178,7 +179,7 @@ PanelWindow {
 
                 MenuRow {
                     icon: Widgets.editing ? "check" : "edit"
-                    text: Widgets.editing ? "Done editing" : "Edit widgets"
+                    text: Widgets.editing ? Tr.tr("Done editing") : Tr.tr("Edit widgets")
                     accent: true
                     onClicked: window.toggleEdit()
                 }
@@ -197,13 +198,13 @@ PanelWindow {
 
                 MenuRow {
                     icon: "wallpaper"
-                    text: "Change wallpaper"
+                    text: Tr.tr("Change wallpaper")
                     onClicked: window.settings("appearance")
                 }
 
                 MenuRow {
                     icon: "settings"
-                    text: "Settings"
+                    text: Tr.tr("Settings")
                     onClicked: window.settings("desktop")
                 }
             }
@@ -304,7 +305,7 @@ PanelWindow {
                             TextField {
                                 Layout.fillWidth: true
                                 text: layout.modelData.name
-                                placeholder: "Layout name"
+                                placeholder: Tr.tr("Layout name")
                                 onEdited: name => window.rename(name)
                             }
 
@@ -335,7 +336,7 @@ PanelWindow {
                     visible: Widgets.presets.length === 0
                     Layout.fillWidth: true
                     Layout.margins: Theme.spacing.sm
-                    text: "No layouts yet"
+                    text: Tr.tr("No layouts yet")
                     font.family: Theme.font.family
                     font.pixelSize: Theme.font.normal
                     color: Colors.textOnSurfaceVariant
@@ -355,7 +356,7 @@ PanelWindow {
 
                 MenuRow {
                     icon: "save"
-                    text: "Save current as new"
+                    text: Tr.tr("Save current as new")
                     onClicked: window.saveNew()
                 }
 

@@ -65,6 +65,7 @@ Item {
             if (accum < step)
                 return;
             root.spin = (root.spin + root.speed * accum) % 360;
+            wave.advance(accum);
             accum = 0;
         }
     }
@@ -261,6 +262,9 @@ Item {
         }
 
         WavyProgress {
+            id: wave
+
+            ownClock: root.speed <= 0
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: Theme.nowPlaying.progressWidth
             implicitHeight: Theme.spacing.lg

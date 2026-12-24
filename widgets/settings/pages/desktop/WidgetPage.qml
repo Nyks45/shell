@@ -26,7 +26,7 @@ ColumnLayout {
     function center() {
         const screen = Widgets.screenNamed(cfg.screen ?? "");
         const size = cfg.size ?? type.size;
-        set({ x: Math.round((screen.width - size) / 2), y: Math.round((screen.height - size) / 2) });
+        set({ x: Math.round((screen.width - size) / 2), y: Math.round((screen.height - size * Widgets.aspectOf(cfg)) / 2) });
     }
 
     spacing: Theme.spacing.xl

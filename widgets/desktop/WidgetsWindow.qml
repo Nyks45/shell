@@ -382,7 +382,7 @@ Variants {
             id: nowPlayingWidget
 
             NowPlaying {
-                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
+                live: ShellState.desktopSeen && !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "secondary"
                 baseSize: parent?.cfg?.size ?? Theme.nowPlaying.cookieSize
@@ -407,7 +407,7 @@ Variants {
             id: lyricsWidget
 
             LyricsWidget {
-                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
+                live: ShellState.desktopSeen && !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie4Sided"
                 colorRole: parent?.cfg?.color ?? "primary"
                 baseSize: parent?.cfg?.size ?? 520
@@ -431,7 +431,7 @@ Variants {
             id: batteryWidget
 
             BatteryWidget {
-                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
+                live: ShellState.desktopSeen && !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "secondary"
                 baseSize: parent?.cfg?.size ?? 200
@@ -464,7 +464,7 @@ Variants {
             id: terminalWidget
 
             TerminalWidget {
-                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
+                live: ShellState.desktopSeen && !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Square"
                 colorRole: parent?.cfg?.color ?? "surface"
                 baseSize: parent?.cfg?.size ?? 520
@@ -479,7 +479,7 @@ Variants {
             id: clockWidget
 
             ClockWidget {
-                live: !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
+                live: ShellState.desktopSeen && !window.covered && !(parent && window.rectCovered(parent.x, parent.y, parent.width, parent.height))
                 shapeName: parent?.cfg?.shape ?? "Cookie12Sided"
                 colorRole: parent?.cfg?.color ?? "primary"
                 baseSize: parent?.cfg?.size ?? 220

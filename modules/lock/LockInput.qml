@@ -77,8 +77,13 @@ Item {
             dotModel.clear();
             return;
         }
-        while (dotModel.count > Math.min(root.typed, cap))
+        // Taken back: from the end; the ones before that had moved out come in again
+        while (dotModel.count > 0 && (dotModel.count > cap || dotModel.get(dotModel.count - 1).glyphIdx >= root.typed))
             dotModel.remove(dotModel.count - 1);
+        while (dotModel.count > 0 && dotModel.count < cap && dotModel.get(0).glyphIdx > 0)
+            dotModel.insert(0, {
+                glyphIdx: dotModel.get(0).glyphIdx - 1
+            });
         const startIdx = Math.max(dotModel.count > 0 ? dotModel.get(dotModel.count - 1).glyphIdx + 1 : 0, root.typed - cap);
         for (let idx = startIdx; idx < root.typed; idx++) {
             if (dotModel.count >= cap)

@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import Quickshell.Io
 import Quickshell.Services.UPower
 import M3Shapes
+import Caelestia.I18n
 import qs.widgets.components
 import qs.widgets.services
 import qs.widgets.theme
@@ -26,7 +27,7 @@ Item {
     readonly property real bTimeToFull: Battery.available ? Battery.timeToFull : 0
     readonly property string deviceName: {
         const m = device?.name ?? "";
-        return m === "" ? "Device" : m.length > 18 ? m.slice(0, 17) + "…" : m;
+        return m === "" ? Tr.tr("Device") : m.length > 18 ? m.slice(0, 17) + "…" : m;
     }
 
     property bool live: true
@@ -143,13 +144,13 @@ Item {
     }
 
     readonly property string status: {
-        if (!root.bAvailable) return "No battery";
+        if (!root.bAvailable) return Tr.tr("No battery");
         if (root.peripheral) return root.bCharging ? root.deviceName + " · charging" : root.asleep ? root.deviceName + " · asleep" : root.deviceName;
-        if (root.bFull) return "Full";
+        if (root.bFull) return Tr.tr("Full");
         const time = duration(root.bCharging ? root.bTimeToFull : root.bTimeToEmpty);
-        if (root.bCharging) return time !== "" ? time + " to full" : "Charging";
-        if (root.bPluggedIn) return "Plugged in";
-        return time !== "" ? time + " left" : "On battery";
+        if (root.bCharging) return time !== "" ? Tr.tr("%1 to full").arg(time) : Tr.tr("Charging");
+        if (root.bPluggedIn) return Tr.tr("Plugged in");
+        return time !== "" ? Tr.tr("%1 left").arg(time) : Tr.tr("On battery");
     }
 
     implicitWidth: size

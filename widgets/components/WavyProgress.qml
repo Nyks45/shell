@@ -103,11 +103,26 @@ Item {
         visible: width > root.thickness
     }
 
-    NumberAnimation on shift {
-        from: 0
-        to: root.wavelength
-        duration: 1500
-        loops: Animation.Infinite
-        running: root.animated && root.visible && Theme.anim.scale > 0
+    // 30 steps a second, as slow as it moves; or moved along by whoever turns something beside it, so
+    // that both move in the same frame
+    property bool ownClock: true
+
+    function advance(dt: real): void {
+        if (animated && visible && Theme.anim.scale > 0)
+            shift = (shift + wavelength * dt / 1.5) % wavelength;
+    }
+
+    FrameAnimation {
+        property real accum: 0
+
+        running: root.ownClock && root.animated && root.visible && Theme.anim.scale > 0
+        onRunningChanged: accum = 0
+        onTriggered: {
+            accum += frameTime;
+            if (accum < 1 / 30 - 0.002)
+                return;
+            root.advance(accum);
+            accum = 0;
+        }
     }
 }

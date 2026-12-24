@@ -19,6 +19,8 @@ LazyLoader {
         id: win
 
         screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
+        // (where it opened: it doesn't follow the focus to another screen)
+        Component.onCompleted: screen = screen
         name: "bluetooth-agent"
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
@@ -55,7 +57,7 @@ LazyLoader {
             Component.onCompleted: {
                 scale = 1;
                 opacity = 1;
-                forceActiveFocus();
+                focusField();
             }
 
             Behavior on scale {

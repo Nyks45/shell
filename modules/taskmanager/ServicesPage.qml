@@ -3,7 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Io
+import Quickshell
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.containers
 import qs.components.controls
@@ -28,6 +30,12 @@ Item {
         const f = filter.toLowerCase();
         return units.filter(u => !f || u.unit.toLowerCase().includes(f) || (u.description ?? "").toLowerCase().includes(f));
     }
+    readonly property var byName: {
+        const map = {};
+        for (const u of units)
+            map[u.unit] = u;
+        return map;
+    }
     readonly property var selectedUnit: units.find(u => u.unit === selected) ?? null
 
     function refresh(): void {
@@ -38,21 +46,35 @@ Item {
     function act(verb: string): void {
         if (!selected)
             return;
-        actor.command = ["systemctl", ...(user ? ["--user"] : []), verb, selected];
-        actor.running = true;
+        const what = ({
+                start: Tr.tr("Start %1"),
+                stop: Tr.tr("Stop %1"),
+                restart: Tr.tr("Restart %1"),
+                enable: Tr.tr("Start %1 at boot"),
+                disable: Tr.tr("Don't start %1 at boot")
+            })[verb];
+        // (says so when it fails)
+        Admin.exec(["systemctl", ...(user ? ["--user"] : []), verb, selected], what.arg(selected), () => {
+            refresh();
+            fileLister.running = true;
+        });
     }
 
     function showLog(unit: string): void {
         logUnit = unit;
-        logText = qsTr("Loading…");
+        logText = Tr.tr("Loading…");
         logger.command = ["journalctl", ...(user ? ["--user-unit", unit] : ["-u", unit]), "-n", "300", "--no-pager", "-o", "short-iso"];
+        logger.running = false;
         logger.running = true;
     }
 
     onUserChanged: {
         units = [];
         selected = "";
-        refresh();
+        // (one still running reads the other side's)
+        lister.running = false;
+        lister.running = true;
+        fileLister.running = false;
         fileLister.running = true;
     }
 
@@ -77,7 +99,8 @@ Item {
         id: logger
 
         stdout: StdioCollector {
-            onStreamFinished: root.logText = text.trim() || qsTr("No log entries")
+            onStreamFinished: if (logger.command.includes(root.logUnit))
+                root.logText = text.trim() || Tr.tr("No log entries")
         }
     }
 
@@ -97,17 +120,8 @@ Item {
         }
     }
 
-    Process {
-        id: actor
-
-        onExited: {
-            root.refresh();
-            fileLister.running = true;
-        }
-    }
-
     Timer {
-        running: true
+        running: ShellState.desktopSeen
         repeat: true
         interval: 5000
         onTriggered: root.refresh()
@@ -123,19 +137,19 @@ Item {
 
             StyledTextField {
                 Layout.preferredWidth: 340
-                placeholderText: qsTr("Search services")
+                placeholderText: Tr.tr("Search services")
                 leadingIcon: "search"
                 onTextChanged: root.filter = text
             }
 
             TabButton {
-                label: qsTr("System")
+                label: Tr.tr("System")
                 selected: !root.user
                 onClicked: root.user = false
             }
 
             TabButton {
-                label: qsTr("User")
+                label: Tr.tr("User")
                 selected: root.user
                 onClicked: root.user = true
             }
@@ -147,7 +161,7 @@ Item {
             StyledText {
                 Layout.maximumWidth: 260
                 elide: Text.ElideRight
-                text: qsTr("%1 running · %2 in all").arg(root.units.filter(u => u.sub === "running").length).arg(root.units.length)
+                text: Tr.tr("%1 running · %2 in all").arg(root.units.filter(u => u.sub === "running").length).arg(root.units.length)
                 font: Tokens.font.label.medium
                 color: Colours.palette.m3onSurfaceVariant
             }
@@ -164,7 +178,10 @@ Item {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: root.shown
+            // By name: the list keeps its place when a service changes
+            model: ScriptModel {
+                values: root.shown.map(u => u.unit)
+            }
 
             StyledScrollBar.vertical: StyledScrollBar {
                 flickable: list
@@ -173,7 +190,8 @@ Item {
             delegate: Item {
                 id: row
 
-                required property var modelData
+                required property string modelData
+                readonly property var unit: root.byName[modelData] ?? ({})
 
                 width: list.width
                 implicitHeight: 36
@@ -181,12 +199,12 @@ Item {
                 StyledRect {
                     anchors.fill: parent
                     radius: Tokens.rounding.small
-                    color: root.selected === row.modelData.unit ? Colours.palette.m3secondaryContainer : "transparent"
+                    color: root.selected === row.modelData ? Colours.palette.m3secondaryContainer : "transparent"
 
                     StateLayer {
                         anchors.fill: parent
                         radius: parent.radius
-                        onClicked: root.selected = row.modelData.unit
+                        onClicked: root.selected = row.modelData
                     }
                 }
 
@@ -200,13 +218,13 @@ Item {
                         implicitWidth: 8
                         implicitHeight: 8
                         radius: 4
-                        color: row.modelData.sub === "running" ? Colours.palette.m3primary : row.modelData.active === "failed" ? Colours.palette.m3error : Colours.palette.m3outlineVariant
+                        color: row.unit.sub === "running" ? Colours.palette.m3primary : row.unit.active === "failed" ? Colours.palette.m3error : Colours.palette.m3outlineVariant
                     }
 
                     StyledText {
                         Layout.preferredWidth: 300
                         elide: Text.ElideRight
-                        text: row.modelData.unit
+                        text: row.modelData
                         font: Tokens.font.body.small
                         color: Colours.palette.m3onSurface
                     }
@@ -214,7 +232,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: row.modelData.description ?? ""
+                        text: row.unit.description ?? ""
                         font: Tokens.font.body.small
                         color: Colours.palette.m3onSurfaceVariant
                     }
@@ -223,8 +241,8 @@ Item {
                         Layout.preferredWidth: 110
                         horizontalAlignment: Text.AlignRight
                         text: {
-                            const b = root.bootStates[row.modelData.unit] ?? "";
-                            return b === "enabled" ? qsTr("At boot") : b === "disabled" ? qsTr("Manual") : b === "static" ? qsTr("Static") : b;
+                            const b = root.bootStates[row.modelData] ?? "";
+                            return b === "enabled" ? Tr.tr("At boot") : b === "disabled" ? Tr.tr("Manual") : b === "static" ? Tr.tr("Static") : b;
                         }
                         font: Tokens.font.label.medium
                         color: Colours.palette.m3onSurfaceVariant
@@ -233,9 +251,9 @@ Item {
                     StyledText {
                         Layout.preferredWidth: 140
                         horizontalAlignment: Text.AlignRight
-                        text: `${row.modelData.active} (${row.modelData.sub})`
+                        text: `${row.unit.active} (${row.unit.sub})`
                         font: Tokens.font.label.medium
-                        color: row.modelData.active === "failed" ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
+                        color: row.unit.active === "failed" ? Colours.palette.m3error : Colours.palette.m3onSurfaceVariant
                     }
                 }
             }
@@ -260,12 +278,12 @@ Item {
                     elide: Text.ElideRight
                     font: Tokens.font.body.small
                     color: Colours.palette.m3onSurfaceVariant
-                    text: root.selectedUnit ? `${root.selectedUnit.unit} — ${root.selectedUnit.description ?? ""}` : qsTr("Select a service")
+                    text: root.selectedUnit ? `${root.selectedUnit.unit} — ${root.selectedUnit.description ?? ""}` : Tr.tr("Select a service")
                 }
 
                 TabButton {
                     usable: root.selectedUnit !== null
-                    label: qsTr("Logs")
+                    label: Tr.tr("Logs")
                     icon: "receipt_long"
                     onClicked: root.showLog(root.selected)
                 }
@@ -274,28 +292,28 @@ Item {
                     readonly property string boot: root.bootStates[root.selected] ?? ""
 
                     visible: boot === "enabled" || boot === "disabled"
-                    label: boot === "enabled" ? qsTr("Don't start at boot") : qsTr("Start at boot")
+                    label: boot === "enabled" ? Tr.tr("Don't start at boot") : Tr.tr("Start at boot")
                     icon: boot === "enabled" ? "toggle_on" : "toggle_off"
                     onClicked: root.act(boot === "enabled" ? "disable" : "enable")
                 }
 
                 TabButton {
                     usable: root.selectedUnit !== null && root.selectedUnit.active !== "active"
-                    label: qsTr("Start")
+                    label: Tr.tr("Start")
                     icon: "play_arrow"
                     onClicked: root.act("start")
                 }
 
                 TabButton {
                     usable: root.selectedUnit !== null && root.selectedUnit.active === "active"
-                    label: qsTr("Restart")
+                    label: Tr.tr("Restart")
                     icon: "restart_alt"
                     onClicked: root.act("restart")
                 }
 
                 TabButton {
                     usable: root.selectedUnit !== null && root.selectedUnit.active === "active"
-                    label: qsTr("Stop")
+                    label: Tr.tr("Stop")
                     icon: "stop"
                     danger: true
                     onClicked: root.act("stop")
@@ -334,13 +352,13 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: qsTr("Log: %1").arg(root.logUnit)
+                    text: Tr.tr("Log: %1").arg(root.logUnit)
                     font: Tokens.font.title.medium
                     color: Colours.palette.m3onSurface
                 }
 
                 TabButton {
-                    label: qsTr("Refresh")
+                    label: Tr.tr("Refresh")
                     icon: "refresh"
                     onClicked: root.showLog(root.logUnit)
                 }

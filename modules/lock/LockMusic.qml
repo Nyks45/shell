@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import M3Shapes
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import qs.services
 
@@ -20,8 +21,8 @@ Item {
     readonly property var player: Players.active
     readonly property bool playing: player?.isPlaying ?? false
     readonly property string artUrl: Players.getArtUrl(player)
-    readonly property string title: (player?.trackTitle ?? "Nothing playing") || "Unknown track"
-    readonly property string artist: (player?.trackArtist ?? "") || "Unknown artist"
+    readonly property string title: (player?.trackTitle ?? Tr.tr("Nothing playing")) || Tr.tr("Unknown track")
+    readonly property string artist: (player?.trackArtist ?? "") || Tr.tr("Unknown artist")
     readonly property real length: player?.length ?? 0
     readonly property real progress: length > 0 ? Math.max(0, Math.min(1, trackPos / length)) : 0
 
@@ -42,11 +43,15 @@ Item {
     readonly property int lyricAt: hasLyrics ? Lyrics.indexForTime(trackPos) : -1
 
     Timer {
-        running: root.visible && root.playing && root.hasLyrics && !ShellState.dpmsOff
+        running: root.visible && root.playing && root.hasLyrics && !root.still && !ShellState.dpmsOff
         interval: 400
         repeat: true
         onTriggered: root.trackPos = root.player?.position ?? 0
     }
+
+    // (nothing is drawn while the screen rests: read once when it wakes)
+    onStillChanged: if (!still)
+        trackPos = player?.position ?? 0
 
     readonly property var bars: {
         const v = Audio.cava.values;
@@ -83,7 +88,7 @@ Item {
     Timer {
         interval: 1000
         repeat: true
-        running: root.playing && root.visible && !root.hasLyrics && !ShellState.dpmsOff
+        running: root.playing && root.visible && !root.hasLyrics && !root.still && !ShellState.dpmsOff
         onTriggered: {
             if (root.player)
                 root.trackPos = Math.min(root.length > 0 ? root.length : root.trackPos + 1, root.trackPos + 1);
@@ -283,6 +288,7 @@ Item {
                 width: parent.width
                 height: 14
                 progress: root.progress
+                smoothProgress: !root.still && root.fade > 0
                 animated: root.playing && !root.still
                 color: LockTheme.colors.primary
             }

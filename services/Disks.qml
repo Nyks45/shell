@@ -508,11 +508,11 @@ Singleton {
                 vfat: "FAT32",
                 exfat: "exFAT",
                 ntfs: "NTFS",
-                swap: qsTr("Swap"),
-                crypto_LUKS: qsTr("Encrypted (LUKS)"),
+                swap: Tr.tr("Swap"),
+                crypto_LUKS: Tr.tr("Encrypted (LUKS)"),
                 LVM2_member: "LVM",
                 linux_raid_member: "RAID"
-            })[type] ?? (type || qsTr("Unknown"));
+            })[type] ?? (type || Tr.tr("Unknown"));
     }
 
     function driveIcon(d: var): string {
@@ -532,16 +532,16 @@ Singleton {
         if (!d)
             return "";
         if (d.bus === "loop")
-            return qsTr("Disk image");
+            return Tr.tr("Disk image");
         if (d.bus === "usb")
-            return qsTr("USB drive");
+            return Tr.tr("USB drive");
         if (d.nvme)
-            return qsTr("NVMe SSD");
+            return Tr.tr("NVMe SSD");
         if (d.rotation === 0)
-            return qsTr("SSD");
+            return Tr.tr("SSD");
         if (d.rotation > 0)
-            return qsTr("Hard drive (%1 rpm)").arg(d.rotation);
-        return qsTr("Drive");
+            return Tr.tr("Hard drive (%1 rpm)").arg(d.rotation);
+        return Tr.tr("Drive");
     }
 
     // Friendly role-based name for a partition (e.g. Linux system (/), Windows (C:), EFI boot partition)

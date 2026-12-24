@@ -107,7 +107,7 @@ Item {
     component Slider: StyledSlider {
         Layout.alignment: Qt.AlignVCenter
         implicitWidth: root.compact ? 64 : 96
-        implicitHeight: 26
+        implicitHeight: ShellState.touchMode ? 36 : 26
     }
 
     component Swatch: Rectangle {
@@ -129,6 +129,10 @@ Item {
 
         MouseArea {
             anchors.fill: parent
+            anchors.topMargin: ShellState.touchMode ? -10 : 0
+            anchors.bottomMargin: anchors.topMargin
+            anchors.leftMargin: ShellState.touchMode ? -3 : 0
+            anchors.rightMargin: anchors.leftMargin
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
             onClicked: m => sw.picked(m.button === Qt.RightButton)
@@ -336,6 +340,8 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
+                            anchors.rightMargin: ShellState.touchMode ? -10 : 0
+                            anchors.bottomMargin: anchors.rightMargin
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.openPicker("second", secondChip)
                         }
@@ -361,6 +367,8 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
+                            anchors.leftMargin: ShellState.touchMode ? -10 : 0
+                            anchors.topMargin: anchors.leftMargin
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.openPicker("colour", mainChip)
                         }

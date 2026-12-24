@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Components
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import qs.components
 import qs.components.controls
@@ -163,8 +164,8 @@ Item {
                         mediaClock: media.act || 0,
                         render: busy.gt0,
                         media: busy.gt1,
-                        profile: gfx.powerProfile === "power_saving" ? qsTr("Power saving") : qsTr("Balanced"),
-                        throttle: gfx.throttled ? (gfx.throttleReasons ?? []).join(", ") : qsTr("No")
+                        profile: gfx.powerProfile === "power_saving" ? Tr.tr("Power saving") : Tr.tr("Balanced"),
+                        throttle: gfx.throttled ? (gfx.throttleReasons ?? []).join(", ") : Tr.tr("No")
                     };
                 } catch (e) {}
             }
@@ -192,7 +193,7 @@ Item {
     }
 
     ServiceRef {
-        service: Cpu
+        service: ShellState.desktopSeen ? Cpu : null
     }
 
     RowLayout {
@@ -215,14 +216,14 @@ Item {
 
                 Device {
                     key: "cpu"
-                    title: qsTr("CPU")
+                    title: Tr.tr("CPU")
                     value: `${root.window.percent(SystemStats.cpu)}  ${(SystemStats.frequency / 1000).toFixed(2)} GHz`
                     buffer: root.window.history("cpu")
                 }
 
                 Device {
                     key: "memory"
-                    title: qsTr("Memory")
+                    title: Tr.tr("Memory")
                     value: `${root.gib(SystemStats.memUsed)} / ${root.gib(SystemStats.memTotal)} GiB · ${root.window.percent(SystemStats.memTotal > 0 ? SystemStats.memUsed / SystemStats.memTotal : 0)}`
                     buffer: root.window.history("memory")
                 }
@@ -234,7 +235,7 @@ Item {
                         required property string modelData
 
                         key: `disk:${modelData}`
-                        title: qsTr("Disk")
+                        title: Tr.tr("Disk")
                         tag: `${modelData}${root.diskInfo[modelData]?.size ? " · " + root.gib(root.diskInfo[modelData].size, 0) + " GiB" : ""}`
                         value: `${root.window.percent(root.disk(modelData).busy ?? 0)}`
                         buffer: root.window.history(`disk:${modelData}`)
@@ -248,7 +249,7 @@ Item {
                         required property string modelData
 
                         key: `net:${modelData}`
-                        title: root.net(modelData).wireless ? qsTr("Wi-Fi") : qsTr("Ethernet")
+                        title: root.net(modelData).wireless ? Tr.tr("Wi-Fi") : Tr.tr("Ethernet")
                         tag: modelData
                         value: `↓ ${root.window.rate(root.net(modelData).rx ?? 0)}  ↑ ${root.window.rate(root.net(modelData).tx ?? 0)}`
                         buffer: root.window.history(`netr:${modelData}`)
@@ -260,7 +261,7 @@ Item {
                 Device {
                     visible: Gpu.type !== GpuType.None
                     key: "gpu"
-                    title: qsTr("GPU")
+                    title: Tr.tr("GPU")
                     // (load, and video memory like the memory tile)
                     value: Gpu.memoryTotal > 0 ? `${root.window.percent(Gpu.percentage)} · ${root.gib(Gpu.memoryUsed)} / ${root.gib(Gpu.memoryTotal)} GiB` : `${root.window.percent(Gpu.percentage)}  ${Gpu.temperature > 0 ? Math.round(Gpu.temperature) + " °C" : ""}`
                     buffer: root.window.history("gpu")
@@ -270,9 +271,9 @@ Item {
                 Device {
                     visible: root.window.npu !== null
                     key: "npu"
-                    title: qsTr("NPU")
-                    tag: qsTr("Intel AI Boost")
-                    value: root.window.npu ? `${root.window.percent(root.window.npu.busy)}${root.window.npu.state === "D0" ? "" : "  " + qsTr("asleep")}` : ""
+                    title: Tr.tr("NPU")
+                    tag: Tr.tr("Intel AI Boost")
+                    value: root.window.npu ? `${root.window.percent(root.window.npu.busy)}${root.window.npu.state === "D0" ? "" : "  " + Tr.tr("asleep")}` : ""
                     buffer: root.window.history("npu")
                 }
             }
@@ -300,7 +301,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: qsTr("CPU")
+                title: Tr.tr("CPU")
                 subtitle: root.cpuInfo["Model name"] ?? Cpu.name
             }
 
@@ -325,7 +326,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         buffer: root.window.history(`core${index}`)
-                        label: qsTr("CPU %1").arg(index)
+                        label: Tr.tr("CPU %1").arg(index)
                         compact: true
                     }
                 }
@@ -336,7 +337,7 @@ Item {
                     const c = root.cpuInfo;
                     const cores = (parseInt(c["Core(s) per socket"]) || 0) * (parseInt(c["Socket(s)"]) || 1);
                     const max = parseFloat(c["CPU max MHz"]) || 0;
-                    return [[qsTr("Utilisation"), root.window.percent(SystemStats.cpu)], [qsTr("Speed"), `${(SystemStats.frequency / 1000).toFixed(2)} GHz`], [qsTr("Maximum speed"), max > 0 ? `${(max / 1000).toFixed(2)} GHz` : "—"], [qsTr("Temperature"), Cpu.temperature > 0 ? `${Math.round(Cpu.temperature)} °C` : "—"], [qsTr("Cores"), cores || "—"], [qsTr("Logical processors"), SystemStats.cores.length], [qsTr("Sockets"), c["Socket(s)"] ?? "—"], [qsTr("Virtualisation"), c["Virtualization"] ?? qsTr("Off")], [qsTr("L1 cache"), (c["L1d cache"] ?? "—").replace(/ \(.*\)/, "")], [qsTr("L2 cache"), (c["L2 cache"] ?? "—").replace(/ \(.*\)/, "")], [qsTr("L3 cache"), (c["L3 cache"] ?? "—").replace(/ \(.*\)/, "")], [qsTr("Up time"), root.window.uptimeText(SystemStats.uptime)]];
+                    return [[Tr.tr("Utilisation"), root.window.percent(SystemStats.cpu)], [Tr.tr("Speed"), `${(SystemStats.frequency / 1000).toFixed(2)} GHz`], [Tr.tr("Maximum speed"), max > 0 ? `${(max / 1000).toFixed(2)} GHz` : "—"], [Tr.tr("Temperature"), Cpu.temperature > 0 ? `${Math.round(Cpu.temperature)} °C` : "—"], [Tr.tr("Cores"), cores || "—"], [Tr.tr("Logical processors"), SystemStats.cores.length], [Tr.tr("Sockets"), c["Socket(s)"] ?? "—"], [Tr.tr("Virtualisation"), c["Virtualization"] ?? Tr.tr("Off")], [Tr.tr("L1 cache"), (c["L1d cache"] ?? "—").replace(/ \(.*\)/, "")], [Tr.tr("L2 cache"), (c["L2 cache"] ?? "—").replace(/ \(.*\)/, "")], [Tr.tr("L3 cache"), (c["L3 cache"] ?? "—").replace(/ \(.*\)/, "")], [Tr.tr("Up time"), root.window.uptimeText(SystemStats.uptime)]];
                 }
             }
         }
@@ -349,7 +350,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: qsTr("Memory")
+                title: Tr.tr("Memory")
                 subtitle: root.window.bytes(SystemStats.memTotal)
             }
 
@@ -357,7 +358,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 buffer: root.window.history("memory")
-                label: qsTr("Memory in use")
+                label: Tr.tr("Memory in use")
             }
 
             Graph {
@@ -365,11 +366,11 @@ Item {
                 Layout.preferredHeight: 110
                 visible: SystemStats.swapTotal > 0
                 buffer: root.window.history("swap")
-                label: qsTr("Swap")
+                label: Tr.tr("Swap")
             }
 
             Stats {
-                model: [[qsTr("In use"), root.window.bytes(SystemStats.memUsed)], [qsTr("Available"), root.window.bytes(SystemStats.memTotal - SystemStats.memUsed)], [qsTr("Cached"), root.window.bytes(SystemStats.memCached)], [qsTr("Buffers"), root.window.bytes(SystemStats.memBuffers)], [qsTr("Swap used"), `${root.window.bytes(SystemStats.swapUsed)} / ${root.window.bytes(SystemStats.swapTotal)}`]]
+                model: [[Tr.tr("In use"), root.window.bytes(SystemStats.memUsed)], [Tr.tr("Available"), root.window.bytes(SystemStats.memTotal - SystemStats.memUsed)], [Tr.tr("Cached"), root.window.bytes(SystemStats.memCached)], [Tr.tr("Buffers"), root.window.bytes(SystemStats.memBuffers)], [Tr.tr("Swap used"), `${root.window.bytes(SystemStats.swapUsed)} / ${root.window.bytes(SystemStats.swapTotal)}`]]
             }
         }
     }
@@ -384,7 +385,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: qsTr("Disk %1").arg(parent.name)
+                title: Tr.tr("Disk %1").arg(parent.name)
                 subtitle: parent.d.model ?? ""
             }
 
@@ -392,7 +393,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 buffer: root.window.history(`disk:${parent.name}`)
-                label: qsTr("Active time")
+                label: Tr.tr("Active time")
             }
 
             Graph {
@@ -401,7 +402,7 @@ Item {
                 buffer: root.window.history(`diskr:${parent.name}`)
                 buffer2: root.window.history(`diskw:${parent.name}`)
                 rateScale: true
-                label: qsTr("Read (solid) and write speed")
+                label: Tr.tr("Read (solid) and write speed")
             }
 
             Stats {
@@ -409,7 +410,7 @@ Item {
                     const i = root.diskInfo[parent.name] ?? {};
                     const kind = parent.name.startsWith("nvme") ? "NVMe SSD" : i.rota === false ? "SSD" : i.rota ? "HDD" : "—";
                     const mounts = (i.parts ?? []).reduce((all, p) => all.concat(p.mounts ?? []), []).filter(m => !m.startsWith("/.") && m !== "[SWAP]");
-                    return [[qsTr("Active time"), root.window.percent(parent.d.busy ?? 0)], [qsTr("Read"), root.window.rate(parent.d.read ?? 0)], [qsTr("Write"), root.window.rate(parent.d.write ?? 0)], [qsTr("Capacity"), i.size ? root.window.bytes(i.size) : "—"], [qsTr("Type"), `${kind}${i.tran ? " (" + i.tran.toUpperCase() + ")" : ""}`], [qsTr("File systems"), [...new Set((i.parts ?? []).map(p => p.fstype).filter(f => f))].join(", ") || "—"], [qsTr("Mounted at"), mounts.slice(0, 4).join(", ") || "—"], [qsTr("Removable"), parent.d.removable ? qsTr("Yes") : qsTr("No")]];
+                    return [[Tr.tr("Active time"), root.window.percent(parent.d.busy ?? 0)], [Tr.tr("Read"), root.window.rate(parent.d.read ?? 0)], [Tr.tr("Write"), root.window.rate(parent.d.write ?? 0)], [Tr.tr("Capacity"), i.size ? root.window.bytes(i.size) : "—"], [Tr.tr("Type"), `${kind}${i.tran ? " (" + i.tran.toUpperCase() + ")" : ""}`], [Tr.tr("File systems"), [...new Set((i.parts ?? []).map(p => p.fstype).filter(f => f))].join(", ") || "—"], [Tr.tr("Mounted at"), mounts.slice(0, 4).join(", ") || "—"], [Tr.tr("Removable"), parent.d.removable ? Tr.tr("Yes") : Tr.tr("No")]];
                 }
             }
         }
@@ -425,7 +426,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: parent.n.wireless ? qsTr("Wi-Fi") : qsTr("Ethernet")
+                title: parent.n.wireless ? Tr.tr("Wi-Fi") : Tr.tr("Ethernet")
                 subtitle: parent.name
             }
 
@@ -435,7 +436,7 @@ Item {
                 buffer: root.window.history(`netr:${parent.name}`)
                 buffer2: root.window.history(`nett:${parent.name}`)
                 rateScale: true
-                label: qsTr("Receive (solid) and send")
+                label: Tr.tr("Receive (solid) and send")
             }
 
             Stats {
@@ -443,7 +444,7 @@ Item {
                     const i = root.netInfo[parent.name] ?? {};
                     const v4 = (i.addrs ?? []).filter(a => !a.includes(":"));
                     const v6 = (i.addrs ?? []).filter(a => a.includes(":"));
-                    return [[qsTr("Receiving"), root.window.rate(parent.n.rx ?? 0)], [qsTr("Sending"), root.window.rate(parent.n.tx ?? 0)], [qsTr("Received"), root.window.bytes(parent.n.rxTotal ?? 0)], [qsTr("Sent"), root.window.bytes(parent.n.txTotal ?? 0)], [qsTr("Link speed"), i.speed > 0 ? (i.speed >= 1000 ? `${i.speed / 1000} Gbps` : `${i.speed} Mbps`) : "—"], [qsTr("IPv4 address"), v4.join(", ") || "—"], [qsTr("IPv6 address"), v6[0] ?? "—"], [qsTr("Hardware address"), i.mac || "—"]];
+                    return [[Tr.tr("Receiving"), root.window.rate(parent.n.rx ?? 0)], [Tr.tr("Sending"), root.window.rate(parent.n.tx ?? 0)], [Tr.tr("Received"), root.window.bytes(parent.n.rxTotal ?? 0)], [Tr.tr("Sent"), root.window.bytes(parent.n.txTotal ?? 0)], [Tr.tr("Link speed"), i.speed > 0 ? (i.speed >= 1000 ? `${i.speed / 1000} Gbps` : `${i.speed} Mbps`) : "—"], [Tr.tr("IPv4 address"), v4.join(", ") || "—"], [Tr.tr("IPv6 address"), v6[0] ?? "—"], [Tr.tr("Hardware address"), i.mac || "—"]];
                 }
             }
         }
@@ -456,7 +457,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: qsTr("GPU")
+                title: Tr.tr("GPU")
                 subtitle: Gpu.name
             }
 
@@ -464,7 +465,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 buffer: root.window.history("gpu")
-                label: qsTr("Utilisation")
+                label: Tr.tr("Utilisation")
             }
 
             Graph {
@@ -472,14 +473,14 @@ Item {
                 Layout.preferredHeight: 150
                 visible: Gpu.memoryTotal > 0
                 buffer: root.window.history("vram")
-                label: qsTr("Video memory")
+                label: Tr.tr("Video memory")
             }
 
             Stats {
                 model: {
                     const g = root.gpuInfo;
                     const pc = v => v !== undefined ? root.window.percent(v) : "—";
-                    return [[qsTr("Utilisation"), root.window.percent(Gpu.percentage)], [qsTr("Graphics engines"), pc(g.render)], [qsTr("Media engines"), pc(g.media)], [qsTr("Clock"), g.clock ? `${g.clock} MHz` : (g.maxClock ? qsTr("asleep") : "—")], [qsTr("Highest clock"), g.maxClock ? `${g.maxClock} MHz` : "—"], [qsTr("Media clock"), g.mediaClock ? `${g.mediaClock} MHz` : "—"], [qsTr("Power profile"), g.profile ?? "—"], [qsTr("Throttled"), g.throttle ?? "—"], [qsTr("Memory"), qsTr("Shared with the system")], [qsTr("Driver"), g.driver ?? "—"]];
+                    return [[Tr.tr("Utilisation"), root.window.percent(Gpu.percentage)], [Tr.tr("Graphics engines"), pc(g.render)], [Tr.tr("Media engines"), pc(g.media)], [Tr.tr("Clock"), g.clock ? `${g.clock} MHz` : (g.maxClock ? Tr.tr("asleep") : "—")], [Tr.tr("Highest clock"), g.maxClock ? `${g.maxClock} MHz` : "—"], [Tr.tr("Media clock"), g.mediaClock ? `${g.mediaClock} MHz` : "—"], [Tr.tr("Power profile"), g.profile ?? "—"], [Tr.tr("Throttled"), g.throttle ?? "—"], [Tr.tr("Memory"), Tr.tr("Shared with the system")], [Tr.tr("Driver"), g.driver ?? "—"]];
                 }
             }
         }
@@ -492,21 +493,21 @@ Item {
             spacing: Tokens.spacing.medium
 
             Heading {
-                title: qsTr("NPU")
-                subtitle: qsTr("Intel AI Boost (NPU 4)")
+                title: Tr.tr("NPU")
+                subtitle: Tr.tr("Intel AI Boost (NPU 4)")
             }
 
             Graph {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 buffer: root.window.history("npu")
-                label: qsTr("Utilisation")
+                label: Tr.tr("Utilisation")
             }
 
             Stats {
                 model: {
                     const n = root.window.npu ?? {};
-                    return [[qsTr("Utilisation"), root.window.percent(n.busy ?? 0)], [qsTr("State"), n.state === "D0" ? qsTr("Active") : qsTr("Asleep (%1)").arg(n.state ?? "—")], [qsTr("Clock"), n.freq ? `${n.freq} MHz` : "—"], [qsTr("Highest clock"), n.maxFreq ? `${n.maxFreq} MHz` : "—"], [qsTr("Memory in use"), root.window.bytes(n.memory ?? 0)], [qsTr("Driver"), "intel_vpu"]];
+                    return [[Tr.tr("Utilisation"), root.window.percent(n.busy ?? 0)], [Tr.tr("State"), n.state === "D0" ? Tr.tr("Active") : Tr.tr("Asleep (%1)").arg(n.state ?? "—")], [Tr.tr("Clock"), n.freq ? `${n.freq} MHz` : "—"], [Tr.tr("Highest clock"), n.maxFreq ? `${n.maxFreq} MHz` : "—"], [Tr.tr("Memory in use"), root.window.bytes(n.memory ?? 0)], [Tr.tr("Driver"), "intel_vpu"]];
                 }
             }
         }
@@ -658,18 +659,22 @@ Item {
 
     // Name–value pairs under a graph
     component Stats: Flow {
+        id: stats
+
         property var model: []
 
         Layout.fillWidth: true
         spacing: Tokens.spacing.extraLarge
 
         Repeater {
-            model: parent.model
+            // (the texts stay, only what they say changes)
+            model: stats.model.length
 
             Column {
                 id: stat
 
-                required property var modelData
+                required property int index
+                readonly property var pair: stats.model[index] ?? ["", ""]
                 // (long values, like addresses or mount points, are cut with "…")
                 readonly property real cap: 280
 
@@ -680,7 +685,7 @@ Item {
 
                     width: parent.width
                     elide: Text.ElideRight
-                    text: stat.modelData[0]
+                    text: stat.pair[0]
                     font: Tokens.font.label.small
                     color: Colours.palette.m3onSurfaceVariant
                 }
@@ -690,7 +695,7 @@ Item {
 
                     width: parent.width
                     elide: Text.ElideRight
-                    text: String(stat.modelData[1])
+                    text: String(stat.pair[1])
                     font: Tokens.font.title.medium
                     color: Colours.palette.m3onSurface
                 }

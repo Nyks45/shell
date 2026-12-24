@@ -1,4 +1,5 @@
 import QtQuick
+import Caelestia.I18n
 import qs.widgets.services
 import qs.widgets.theme
 
@@ -12,12 +13,12 @@ Item {
     readonly property bool shown: Widgets.editing && Widgets.editScreen === screenName
     readonly property bool hovered: shown && (over.hovered || drag.active)
     readonly property var buttons: [
-        { key: "add", icon: "add", text: "Add" },
-        { key: "layouts", icon: "dashboard", text: "Layouts" },
+        { key: "add", icon: "add", text: Tr.tr("Add") },
+        { key: "layouts", icon: "dashboard", text: Tr.tr("Layouts") },
         { key: "grid", icon: "grid_4x4", text: "", on: Settings.widgets.grid },
         { key: "undo", icon: "undo", text: "", faded: !Widgets.canUndo },
         { key: "redo", icon: "redo", text: "", faded: !Widgets.canRedo },
-        { key: "done", icon: "check", text: "Done", filled: true }
+        { key: "done", icon: "check", text: Tr.tr("Done"), filled: true }
     ]
 
     readonly property real button: Theme.edit.button

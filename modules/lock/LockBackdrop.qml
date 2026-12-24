@@ -19,7 +19,11 @@ Item {
     property bool bootLock: false
 
     readonly property string videoPath: "/usr/share/sddm/themes/sddm-astronaut-theme/Backgrounds/frieren-pixel-sorcery.mp4"
-    readonly property string liveFrame: visible && LiveWallpaper.setting("showLiveOnLock", false)
+    // (kept while the screen rests: read again at waking it would make that stutter)
+    property bool wasShown: visible
+    onVisibleChanged: if (visible)
+        wasShown = true
+    readonly property string liveFrame: wasShown && LiveWallpaper.setting("showLiveOnLock", false)
         && CUtils.fileExists(LiveWallpaper.displayedFrame) ? LiveWallpaper.displayedFrame : ""
     readonly property bool hasVideo: !liveFrame && CUtils.fileExists(videoPath)
     readonly property bool hasAnimatedWall: !liveFrame && !hasVideo && /\.(mp4|mkv|webm|mov|avi|gif)$/i.test(Wallpapers.current)

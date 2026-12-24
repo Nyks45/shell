@@ -292,6 +292,9 @@ Item {
             }
 
             LockIconButton {
+                id: logoutButton
+
+                asks: true
                 icon: Config.session.icons.logout
                 onClicked: root.execSession(Config.session.commands.logout)
             }
@@ -300,13 +303,29 @@ Item {
                 onClicked: root.execSession(Config.session.commands.sleep)
             }
             LockIconButton {
+                id: rebootButton
+
+                asks: true
                 icon: Config.session.icons.reboot
                 onClicked: root.execSession(Config.session.commands.reboot)
             }
             LockIconButton {
+                id: shutdownButton
+
+                asks: true
                 icon: Config.session.icons.shutdown
                 onClicked: root.execSession(Config.session.commands.shutdown)
             }
+        }
+
+        Text {
+            visible: root.showSession && (logoutButton.armed || rebootButton.armed || shutdownButton.armed)
+            y: box.gridH + box.gap + LockTheme.button.size + 8
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: logoutButton.armed ? Tr.tr("Tap again to log out: open apps close") : rebootButton.armed ? Tr.tr("Tap again to restart: open apps close") : Tr.tr("Tap again to shut down: open apps close")
+            font.family: LockTheme.font.family
+            font.pixelSize: LockTheme.font.normal
+            color: LockTheme.colors.textOnSurface
         }
     }
 }

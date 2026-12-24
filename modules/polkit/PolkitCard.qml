@@ -88,14 +88,15 @@ Item {
 
         StyledText {
             Layout.alignment: Qt.AlignHCenter
-            text: Polkit.ours || Polkit.context ? Tr.tr("Allow this change?") : Tr.tr("Password needed")
+            text: Polkit.ours ? Tr.tr("Allow this change?") : Tr.tr("Password needed")
             font: Tokens.font.title.builders.large.weight(Font.Normal).build()
         }
 
         StyledText {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: Polkit.context || (root.flow?.message ?? "")
+            // Only what this request is about: another program's may come while the settings are busy
+            text: (Polkit.ours && Polkit.context) || (root.flow?.message ?? "")
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.medium
             wrapMode: Text.WordWrap
@@ -105,10 +106,20 @@ Item {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             visible: text !== ""
-            text: Polkit.ours || Polkit.context ? Tr.tr("It changes the system, so it needs your password.") : ""
+            text: Polkit.ours ? Tr.tr("It changes the system, so it needs your password.") : Polkit.context ? Tr.tr("Settings is doing this now: %1").arg(Polkit.context) : ""
             color: Colours.palette.m3onSurfaceVariant
             font: Tokens.font.body.small
             wrapMode: Text.WordWrap
+        }
+
+        StyledText {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            visible: !Polkit.ours && text !== ""
+            text: root.flow?.actionId ?? ""
+            color: Colours.palette.m3outline
+            font: Tokens.font.label.small
+            elide: Text.ElideMiddle
         }
 
         StyledTextField {

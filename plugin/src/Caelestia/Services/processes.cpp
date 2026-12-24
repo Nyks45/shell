@@ -822,7 +822,8 @@ QVariantList Processes::tree(const QVariantList& apps, const QStringList& expand
                 }
             }
         }
-        if (!g.pids.isEmpty())
+        // (an app of the shell's own windows comes without a process: listed all the same)
+        if (!g.pids.isEmpty() || a.value(u"pids"_s).toList().isEmpty())
             appGroups.append(g);
     }
     std::sort(appGroups.begin(), appGroups.end(), before);

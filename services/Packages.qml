@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
+import Caelestia.I18n
 import qs.utils
 
 // Apps and packages (Settings › Apps): installing, removing and updating
@@ -41,7 +42,7 @@ Singleton {
 
     // Packages being installed/removed/updated: "source:name" -> "install"|"remove"|"update"
     property var busy: ({})
-    readonly property string updateWhat: qsTr("Install the updates")
+    readonly property string updateWhat: Tr.tr("Install the updates")
     property string updateStep
     readonly property bool updating: updateStep !== ""
 
@@ -120,7 +121,7 @@ Singleton {
 
     function install(item: var, done: var): void {
         const name = item.appId || item.name;
-        const what = qsTr("Install %1").arg(item.name);
+        const what = Tr.tr("Install %1").arg(item.name);
         setBusy(item, "install");
         const end = (ok, out, cancelled) => {
             setBusy(item, "");
@@ -139,11 +140,11 @@ Singleton {
     }
 
     // Shutting down asks first until the command after it is done (caelestia-admin does so itself)
-    readonly property list<string> holdShutdown: ["systemd-inhibit", "--what=shutdown", "--mode=block", "--who=Settings", "--why=" + qsTr("Installing apps"), "--"]
+    readonly property list<string> holdShutdown: ["systemd-inhibit", "--what=shutdown", "--mode=block", "--who=Settings", "--why=" + Tr.tr("Installing apps"), "--"]
 
     function remove(item: var, keepDeps: bool, done: var): void {
         const name = item.appId || item.name;
-        const what = qsTr("Remove %1").arg(item.name);
+        const what = Tr.tr("Remove %1").arg(item.name);
         setBusy(item, "remove");
         const end = (ok, out, cancelled) => {
             setBusy(item, "");
@@ -190,7 +191,7 @@ Singleton {
     }
 
     function hold(name: string, on: bool): void {
-        Admin.run(on ? "hold" : "unhold", [name], on ? qsTr("Keep %1 at its version").arg(name) : qsTr("Update %1 again").arg(name), () => afterChange());
+        Admin.run(on ? "hold" : "unhold", [name], on ? Tr.tr("Keep %1 at its version").arg(name) : Tr.tr("Update %1 again").arg(name), () => afterChange());
     }
 
     // One notification of each kind (updates, own builds, restart) at a time: a newer one takes the
@@ -234,7 +235,7 @@ Singleton {
                     root.errors = d.errors ?? {};
                 } catch (e) {
                     root.errors = {
-                        check: qsTr("Couldn't read update information.")
+                        check: Tr.tr("Couldn't read update information.")
                     };
                 }
                 root.checkedAt = new Date();
@@ -242,13 +243,13 @@ Singleton {
                 // An own build fell behind its repository package: updates don't touch it, so say so
                 const ok = root.ownOutdated.map(o => `${o.name}<${o.repo}`).sort().join(" ");
                 if (ok && ok !== root.notifiedOwnKey && !root.quietCheck)
-                    root.notify("own", root.ownOutdated.length === 1 ? qsTr("%1 needs rebuilding").arg(root.ownOutdated[0].name) : qsTr("%1 of your own builds need rebuilding").arg(root.ownOutdated.length), root.ownOutdated.map(o => qsTr("%1 %2 is out (built from %3)").arg(o.base).arg(o.repo).arg(o.built)).join(", "));
+                    root.notify("own", root.ownOutdated.length === 1 ? Tr.tr("%1 needs rebuilding").arg(root.ownOutdated[0].name) : Tr.tr("%1 of your own builds need rebuilding").arg(root.ownOutdated.length), root.ownOutdated.map(o => Tr.tr("%1 %2 is out (built from %3)").arg(o.base).arg(o.repo).arg(o.built)).join(", "));
                 root.notifiedOwnKey = ok;
                 const k = [...root.repo, ...root.aur, ...root.flatpak].map(u => `${u.name}=${u.to}`).sort().join(" ");
                 if (root.total > 0 && k !== root.notifiedKey && !root.updating) {
                     root.notifiedKey = k;
                     if (!root.quietCheck)
-                        root.notify("updates", root.total === 1 ? qsTr("1 update available") : qsTr("%1 updates available").arg(root.total), [root.repo.length > 0 ? qsTr("%1 system").arg(root.repo.length) : "", root.aur.length > 0 ? qsTr("%1 AUR").arg(root.aur.length) : "", root.flatpak.length > 0 ? qsTr("%1 Flatpak").arg(root.flatpak.length) : ""].filter(s => s).join(", "));
+                        root.notify("updates", root.total === 1 ? Tr.tr("1 update available") : Tr.tr("%1 updates available").arg(root.total), [root.repo.length > 0 ? Tr.tr("%1 system").arg(root.repo.length) : "", root.aur.length > 0 ? Tr.tr("%1 AUR").arg(root.aur.length) : "", root.flatpak.length > 0 ? Tr.tr("%1 Flatpak").arg(root.flatpak.length) : ""].filter(s => s).join(", "));
                 }
             }
         }
@@ -257,7 +258,7 @@ Singleton {
                 root.checking = false;
                 if (Object.keys(root.errors).length === 0)
                     root.errors = {
-                        check: qsTr("The update check stopped unexpectedly.")
+                        check: Tr.tr("The update check stopped unexpectedly.")
                     };
             }
         }
@@ -273,7 +274,7 @@ Singleton {
                     root.restart = JSON.parse(text).reasons ?? [];
                 } catch (e) {}
                 if (root.restart.length > 0)
-                    root.notify("restart", qsTr("Restart to finish updating"), root.restart.includes("kernel") ? qsTr("A new kernel was installed.") : qsTr("The graphics driver was updated."));
+                    root.notify("restart", Tr.tr("Restart to finish updating"), root.restart.includes("kernel") ? Tr.tr("A new kernel was installed.") : Tr.tr("The graphics driver was updated."));
             }
         }
     }

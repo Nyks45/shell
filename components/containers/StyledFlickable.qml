@@ -134,15 +134,13 @@ Flickable {
                 active = false;
         }
 
-        Timer {
+        FrameAnimation {
             running: autoscroll.active
-            repeat: true
-            interval: 16
             onTriggered: {
                 // A dead zone around where it started, then faster with distance
                 const d = autoscroll.pointerY - autoscroll.originY;
                 const off = Math.abs(d) < 10 ? 0 : (Math.abs(d) - 10) * Math.sign(d);
-                root.contentY = root.clampY(root.contentY + off * 0.15);
+                root.contentY = root.clampY(root.contentY + off * 9 * Math.min(frameTime, 0.05));
             }
         }
 

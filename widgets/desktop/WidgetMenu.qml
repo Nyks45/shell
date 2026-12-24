@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import Caelestia.I18n
 import qs.services as Shell
 import Quickshell.Hyprland
 import M3Shapes
@@ -58,11 +59,11 @@ PanelWindow {
 
     readonly property string menuType: cfg.type ?? ""
     readonly property var actions: [
-        Widgets.menuExpanded ? { key: "edit", icon: "close_fullscreen", text: "Less" } : { key: "edit", icon: "tune", text: "Edit" },
-        { key: "duplicate", icon: "content_copy", text: "Duplicate", hidden: !!Widgets.types[menuType]?.single },
-        { key: "center", icon: "center_focus_strong", text: "Center" },
-        { key: "image", icon: "image", text: "Image", hidden: menuType !== "image" },
-        { key: "remove", icon: "delete", text: "Hold to remove", danger: true, hold: true }
+        Widgets.menuExpanded ? { key: "edit", icon: "close_fullscreen", text: Tr.tr("Less") } : { key: "edit", icon: "tune", text: Tr.tr("Edit") },
+        { key: "duplicate", icon: "content_copy", text: Tr.tr("Duplicate"), hidden: !!Widgets.types[menuType]?.single },
+        { key: "center", icon: "center_focus_strong", text: Tr.tr("Center") },
+        { key: "image", icon: "image", text: Tr.tr("Image"), hidden: menuType !== "image" },
+        { key: "remove", icon: "delete", text: Tr.tr("Hold to remove"), danger: true, hold: true }
     ].filter(a => !a.hidden)
 
     function act(key) {
@@ -90,7 +91,7 @@ PanelWindow {
         const size = cfg.size ?? kind.size;
         set({
             x: Math.round((modelData.width - size) / 2),
-            y: Math.round((modelData.height - size) / 2)
+            y: Math.round((modelData.height - size * Widgets.aspectOf(cfg)) / 2)
         });
     }
 
@@ -187,7 +188,7 @@ PanelWindow {
 
                     Text {
                         Layout.fillWidth: true
-                        text: (window.cfg.screen || "All screens") + " · " + Math.round(window.cfg.size ?? window.kind.size) + " px"
+                        text: (window.cfg.screen || Tr.tr("All screens")) + " · " + Math.round(window.cfg.size ?? window.kind.size) + " px"
                         elide: Text.ElideRight
                         color: Colors.textOnSurfaceVariant
                         font.family: Theme.font.family
@@ -208,7 +209,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 visible: window.cfg.type === "text" && !Widgets.menuExpanded
                 text: window.cfg.source ?? ""
-                placeholder: "Write something"
+                placeholder: Tr.tr("Write something")
                 onEdited: text => window.set({ source: text })
             }
 
@@ -339,7 +340,7 @@ PanelWindow {
                     spacing: Theme.spacing.lg
 
                     SettingGroup {
-                        title: "Shape"
+                        title: Tr.tr("Shape")
                         visible: !window.shapeLocked
 
                         Item {

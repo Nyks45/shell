@@ -216,7 +216,7 @@ Singleton {
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", match = { namespace = "caelestia-drawers" }, blur = true, enabled = ${wantDrawersBlur} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", match = { namespace = "caelestia-widgets-widgets" }, blur = true, ignore_alpha = 0.1, enabled = ${wantWidgetsBlur} })`);
                 // Paint's page is solid (the windows' see-through opacity would show the desktop through it)
-                cmds.push(`eval hl.window_rule({ match = { class = "^caelestia-paint$" }, opacity = "1 override" })`);
+                cmds.push(`eval hl.window_rule({ name = "caelestia-paint-solid", match = { class = "^caelestia-paint$" }, opacity = "1 override" })`);
                 // (true black: so are the shell's own windows)
                 cmds.push(`eval hl.window_rule({ name = "caelestia-true-black", match = { class = "^org.quickshell$" }, opacity = "1 override", enabled = ${black} })`);
                 _rulesRegistered = true;
@@ -225,7 +225,7 @@ Singleton {
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-blur", enabled = ${wantDrawersBlur} })`);
                 cmds.push(`eval hl.layer_rule({ name = "caelestia-widgets-blur", enabled = ${wantWidgetsBlur} })`);
             }
-            cmds.push(`eval hl.layer_rule({ match = { namespace = "caelestia-drawers" }, ignore_alpha = ${Math.max(0, transparency.base - 0.03)} })`);
+            cmds.push(`eval hl.layer_rule({ name = "caelestia-drawers-alpha", match = { namespace = "caelestia-drawers" }, ignore_alpha = ${Math.max(0, transparency.base - 0.03)} })`);
             Hypr.extras.batchMessage(cmds);
 
             // Their own blur strength (Wallpaper & style > Blur; 0 = as windows): layer rules of the
@@ -233,7 +233,7 @@ Singleton {
             const b = GlobalConfig.appearance.blur;
             const strength = (ns, size, passes) => {
                 const useGlobal = size <= 0 || passes <= 0;
-                return `eval hl.layer_rule({ match = { namespace = "${ns}" }, blur_size = ${useGlobal ? 0 : size}, blur_passes = ${useGlobal ? 0 : passes} })`;
+                return `eval hl.layer_rule({ name = "${ns}-strength", match = { namespace = "${ns}" }, blur_size = ${useGlobal ? 0 : size}, blur_passes = ${useGlobal ? 0 : passes} })`;
             };
             Hypr.extras.batchMessage([strength("caelestia-drawers", b.shellSize, b.shellPasses), strength("caelestia-widgets-widgets", b.widgetsSize, b.widgetsPasses)]);
         } else {

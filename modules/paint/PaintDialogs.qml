@@ -296,7 +296,10 @@ Item {
 
         property string folder
         property string format: "png"
-        readonly property string target: `${folder}/${saveName.text}.${format}`
+        // (an ending typed with the name is the format)
+        readonly property var typed: saveName.text.match(/^(.+)\.(png|jpe?g|webp)$/i)
+        readonly property string ending: typed ? typed[2].toLowerCase().replace("jpeg", "jpg") : format
+        readonly property string target: `${folder}/${typed ? typed[1] : saveName.text}.${ending}`
 
         title: Tr.tr("Save as")
         icon: "save_as"
@@ -321,6 +324,7 @@ Item {
                 onAccepted: saveBtn.clicked()
             }
             StyledText {
+                visible: !saveDlg.typed
                 text: `.${saveDlg.format}`
                 color: Colours.palette.m3onSurfaceVariant
             }
@@ -643,8 +647,8 @@ Item {
                     readonly property bool on: canvasDlg.ax === cx && canvasDlg.ay === cy
 
                     objectName: `anchor:${index}`
-                    implicitWidth: 30
-                    implicitHeight: 30
+                    implicitWidth: ShellState.touchMode ? 40 : 30
+                    implicitHeight: implicitWidth
                     radius: Tokens.rounding.small
                     color: on ? Colours.palette.m3primary : Colours.palette.m3surfaceVariant
                     border.width: on ? 0 : 1

@@ -35,9 +35,16 @@ Item {
     implicitHeight: Tokens.sizes.dashboard.islandHeight
 
     Component.onCompleted: {
-        if (Music.loggedIn && Music.playlists.length === 0)
-            Music.loadLibrary();
+        Music.opened();
     }
+
+    onVisibleChanged: if (visible) {
+        Music.opened();
+        if (libTab === "recent")
+            Music.loadRecent();
+    }
+    onLibTabChanged: if (libTab === "recent")
+        Music.loadRecent()
 
     Timer {
         running: root.visible && (root.player?.isPlaying ?? false)
@@ -194,7 +201,7 @@ Item {
                         color: nowCard.hasArt ? Qt.rgba(1, 1, 1, 0.22) : Qt.alpha(Colours.palette.m3surfaceContainerHighest, 0.7)
 
                         StyledRect {
-                            width: parent.width * Math.max(0, Math.min(1, root.progress))
+                            width: parent.width * (seek.pressed ? seek.at : Math.max(0, Math.min(1, root.progress)))
                             height: parent.height
                             radius: 2
                             color: nowCard.hasArt ? nowCard.accent : Colours.palette.m3primary
@@ -202,12 +209,17 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
+                            id: seek
+
+                            readonly property real at: Math.max(0, Math.min(1, (mouseX - 6) / (width - 12)))
+
                             anchors.margins: -6
+                            anchors.topMargin: ShellState.touchMode ? -16 : -6
+                            anchors.bottomMargin: anchors.topMargin
+                            enabled: root.player?.canSeek ?? false
+                            preventStealing: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: event => {
-                                if (root.player?.canSeek)
-                                    root.player.position = root.player.length * Math.max(0, Math.min(1, (event.x - 6) / (width - 12)));
-                            }
+                            onReleased: root.player.position = root.player.length * at
                         }
                     }
 

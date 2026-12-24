@@ -98,8 +98,34 @@ FocusScope {
         }
     }
 
+    // A finger on a button of this screen counts too (the button takes the press itself)
+    PointHandler {
+        onActiveChanged: root.unrest()
+    }
+
+    // Letters without an Enter (a key leaned on, a thought given up): gone after a while, or they'd
+    // spoil the next password and the screen would never rest
+    Timer {
+        id: strayTimer
+
+        interval: 15000
+        running: root.pam.buffer.length > 0 && !root.pam.passwd.active && !root.closing
+        onTriggered: root.pam.buffer = ""
+    }
+
+    Connections {
+        function onBufferChanged(): void {
+            if (strayTimer.running)
+                strayTimer.restart();
+        }
+
+        target: root.pam
+    }
+
     function unrest(): void {
         resting = false;
+        if (idleTimer.running)
+            idleTimer.restart();
         if (restTimer.running)
             restTimer.restart();
     }

@@ -28,6 +28,7 @@ Scope {
     property string lockMessage
     property int state
     property string buffer
+    property string typedAhead
 
     // Face unlock would be on, but the camera is switched off (F10)
     readonly property bool cameraOff: GlobalConfig.lock.enableHowdy && howdy.available && Laptop.cameraPresent && !Laptop.cameraEnabled
@@ -41,8 +42,14 @@ Scope {
             return;
         }
 
-        if (passwd.active)
+        // Typed while the last one is being checked: kept for the next try
+        if (passwd.active) {
+            if (event.key === Qt.Key_Backspace)
+                typedAhead = event.modifiers & Qt.ControlModifier ? "" : typedAhead.slice(0, -1);
+            else if (/^[^\x00-\x1F\x7F-\x9F]+$/.test(event.text))
+                typedAhead += event.text;
             return;
+        }
 
         // Enter with nothing typed: the camera looks (again), never an empty password. That counted as
         // a wrong one, and three of those lock the account for 10 minutes
@@ -98,6 +105,11 @@ Scope {
                 root.lockMessage = message;
             else if (root.lockMessage && message.endsWith(" left to unlock)"))
                 root.lockMessage += "\n" + message;
+            const left = root.lockMessage.match(/(\d+) minutes? left/);
+            if (left)
+                lockedFor.interval = Number(left[1]) * 60000 + 30000;
+            if (root.lockMessage)
+                lockedFor.restart();
         }
 
         onResponseRequiredChanged: {
@@ -113,6 +125,8 @@ Scope {
                 return root.lock.unlock();
 
             root.clearTransientState();
+            root.buffer = root.typedAhead;
+            root.typedAhead = "";
 
             if (res === PamResult.Error)
                 root.state = Pam.Error;
@@ -124,6 +138,14 @@ Scope {
             root.flashMsg();
             pwdStateReset.restart();
         }
+    }
+
+    // The account is open again: so is the message
+    Timer {
+        id: lockedFor
+
+        interval: 630000
+        onTriggered: root.lockMessage = ""
     }
 
     Timer {
@@ -177,6 +199,7 @@ Scope {
                 fprint.reset();
                 howdy.reset();
                 root.buffer = "";
+                root.typedAhead = "";
                 root.state = Pam.None;
                 root.lockMessage = "";
             }

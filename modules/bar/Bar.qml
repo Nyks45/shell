@@ -68,6 +68,18 @@ ColumnLayout {
         }
     }
 
+    // (opened by a finger it stays until a tap outside)
+    function showTrayMenu(tray: Item, index: int, finger: bool): void {
+        const trayItem = (tray as Tray)?.items.itemAt(index);
+        if (!trayItem || !Config.bar.popouts.tray)
+            return;
+        if (finger)
+            screenState.touchOpened = true;
+        popouts.currentName = `traymenu${index}`;
+        popouts.currentCenter = Qt.binding(() => trayItem.mapToItem(root, 0, trayItem.implicitHeight / 2).y);
+        popouts.hasCurrent = true;
+    }
+
     function checkPopout(y: real): void {
         const ch = childAt(width / 2, y) as EntryWrapper;
 
@@ -88,9 +100,7 @@ ColumnLayout {
                 const index = Math.floor(((y - top - tray.lead - tray.padding * 2 + tray.spacing) / tray.layout.implicitHeight) * tray.items.count);
                 const trayItem = tray.items.itemAt(index);
                 if (trayItem) {
-                    popouts.currentName = `traymenu${index}`;
-                    popouts.currentCenter = Qt.binding(() => trayItem.mapToItem(root, 0, trayItem.implicitHeight / 2).y);
-                    popouts.hasCurrent = true;
+                    showTrayMenu(tray, index, false);
                 } else {
                     popouts.hasCurrent = false;
                 }
@@ -193,6 +203,7 @@ ColumnLayout {
                 delegate: EntryWrapper {
                     Tray {
                         objectName: "taskbarTray"
+                        onMenuWanted: (index, finger) => root.showTrayMenu(this, index, finger)
                     }
                 }
             }

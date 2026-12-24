@@ -273,16 +273,26 @@ Item {
         onTapped: eventPoint => {
             const p = eventPoint.position;
             const inHeader = root.expanded && root.shownGrid > 0.5
-                && p.y >= root.innerY && p.y <= root.innerY + root.headerHeight
+                && p.y >= root.innerY - root.headerHeight * 0.3 && p.y <= root.innerY + root.headerHeight * 1.3
                 && p.x >= root.innerX && p.x <= root.innerX + root.inner;
             if (!inHeader) {
                 root.expanded = !root.expanded;
                 return;
             }
-            if (p.x < root.innerX + root.headerHeight) root.shift(-1);
-            else if (p.x > root.innerX + root.inner - root.headerHeight) root.shift(1);
+            if (p.x < root.innerX + root.headerHeight * 1.5) root.shift(-1);
+            else if (p.x > root.innerX + root.inner - root.headerHeight * 1.5) root.shift(1);
             else root.backToToday();
         }
+    }
+
+    // A swipe across it: the month before or after
+    DragHandler {
+        target: null
+        enabled: root.expanded && !Widgets.editing
+        acceptedDevices: PointerDevice.TouchScreen
+        yAxis.enabled: false
+        onActiveChanged: if (!active && Math.abs(activeTranslation.x) > 30)
+            root.shift(activeTranslation.x < 0 ? 1 : -1)
     }
 
     WheelHandler {

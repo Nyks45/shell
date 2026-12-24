@@ -33,7 +33,12 @@ Item {
 
     Timer {
         running: root.visible && (root.player?.isPlaying ?? false) && Lyrics.hasLyrics
-        interval: 500
+        // (exactly when the next line begins; looked at again after 5 s, for a jump elsewhere)
+        interval: {
+            const pos = root.player?.position ?? 0;
+            const next = Lyrics.timeForIndex(Lyrics.indexForTime(pos) + 1);
+            return next > pos ? Math.max(50, Math.min(5000, (next - pos) * 1000)) : 5000;
+        }
         repeat: true
         onTriggered: root.player?.positionChanged()
     }

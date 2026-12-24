@@ -82,7 +82,9 @@ Item {
         }
     }
 
-    readonly property real secondAngle: shownSecond % 360
+    // (in steps of one pixel at its edge: smaller ones cost a frame each and show nothing)
+    readonly property real secondStep: 57.3 / Math.max(50, size)
+    readonly property real secondAngle: (Math.round(shownSecond / secondStep) * secondStep) % 360
     readonly property real minuteAngle: shownMinute % 360
     readonly property real hourAngle: shownHour % 360
 

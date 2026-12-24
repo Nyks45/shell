@@ -153,6 +153,7 @@ Item {
             fillMode: Image.Stretch
             smooth: true
             mipmap: true
+            autoTransform: true
             cache: false
             opacity: root.d?.opacity ?? 1
         }

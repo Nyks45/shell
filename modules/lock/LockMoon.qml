@@ -1,4 +1,5 @@
 import QtQuick
+import Caelestia.I18n
 
 Item {
     id: root
@@ -10,20 +11,20 @@ Item {
     readonly property string phaseName: {
         const p = phase;
         if (p < 0.03 || p >= 0.97)
-            return "New moon";
+            return Tr.tr("New moon");
         if (p < 0.22)
-            return "Waxing crescent";
+            return Tr.tr("Waxing crescent");
         if (p < 0.28)
-            return "First quarter";
+            return Tr.tr("First quarter");
         if (p < 0.47)
-            return "Waxing gibbous";
+            return Tr.tr("Waxing gibbous");
         if (p < 0.53)
-            return "Full moon";
+            return Tr.tr("Full moon");
         if (p < 0.72)
-            return "Waning gibbous";
+            return Tr.tr("Waning gibbous");
         if (p < 0.78)
-            return "Last quarter";
-        return "Waning crescent";
+            return Tr.tr("Last quarter");
+        return Tr.tr("Waning crescent");
     }
 
     function compute(): real {

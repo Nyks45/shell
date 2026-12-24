@@ -7,13 +7,23 @@ Rectangle {
     property real iconOffset: 0
     property bool enabled: true
 
+    // For what can't be taken back: the first tap only asks, a second within 4 s does it
+    property bool asks
+    property bool armed
+
     signal clicked()
+
+    Timer {
+        running: root.armed
+        interval: 4000
+        onTriggered: root.armed = false
+    }
 
     implicitWidth: LockTheme.button.size
     implicitHeight: LockTheme.button.size
     radius: LockTheme.radius.full
     opacity: enabled ? 1 : 0.4
-    color: mouse.pressed ? LockTheme.colors.surfaceContainerHighest
+    color: armed ? LockTheme.colors.errorColor : mouse.pressed ? LockTheme.colors.surfaceContainerHighest
         : mouse.containsMouse ? LockTheme.colors.surfaceContainerHigh
         : LockTheme.colors.surfaceContainer
 
@@ -23,7 +33,7 @@ Rectangle {
         text: root.icon
         font.family: LockTheme.font.icons
         font.pixelSize: LockTheme.button.iconSize
-        color: LockTheme.colors.textOnSurface
+        color: root.armed ? LockTheme.colors.surfaceContainer : LockTheme.colors.textOnSurface
     }
 
     MouseArea {
@@ -33,6 +43,13 @@ Rectangle {
         hoverEnabled: true
         enabled: root.enabled
         cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: root.clicked()
+        onClicked: {
+            if (root.asks && !root.armed) {
+                root.armed = true;
+                return;
+            }
+            root.armed = false;
+            root.clicked();
+        }
     }
 }

@@ -9,6 +9,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components
 import qs.components.controls
 import qs.components.effects
@@ -359,7 +360,7 @@ Item {
                                 id: minLabel
 
                                 anchors.centerIn: parent
-                                text: qsTr("Minimized")
+                                text: Tr.tr("Minimized")
                                 color: Colours.palette.m3onSecondaryContainer
                                 font: Tokens.font.label.small
                             }

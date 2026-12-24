@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import Caelestia.I18n
 import qs.services
 
 Item {
@@ -151,7 +152,7 @@ Item {
         anchors.top: holeCircle.bottom
         anchors.topMargin: 18
         anchors.horizontalCenter: parent.horizontalCenter
-        text: "Starting desktop…"
+        text: Tr.tr("Starting desktop…")
         font.family: LockTheme.font.family
         font.pixelSize: LockTheme.font.normal
         font.weight: Font.Medium

@@ -3,12 +3,17 @@
 #include <xkbcommon/xkbcommon.h>
 #include <qdir.h>
 #include <qfileinfo.h>
+#include <qimage.h>
+#include <qimagereader.h>
+#include <qimagewriter.h>
 #include <qloggingcategory.h>
 #include <qmetaobject.h>
+#include <qpainter.h>
 #include <qqmlengine.h>
 #include <qquickitemgrabresult.h>
 #include <qquickwindow.h>
 #include <qregularexpression.h>
+#include <qsavefile.h>
 #include <qtconcurrentrun.h>
 
 #include <fcntl.h>
@@ -89,6 +94,55 @@ void CUtils::saveItem(
             });
         },
         Qt::SingleShotConnection);
+}
+
+void CUtils::writeImage(const QImage& image, const QString& path, int quality, const QJSValue& done) {
+    QtConcurrent::run([image, path, quality]() -> bool {
+        const auto format = QFileInfo(path).suffix().toLower().toLatin1();
+        if (image.isNull() || !QDir().mkpath(QFileInfo(path).absolutePath()))
+            return false;
+        auto img = image;
+        if ((format == "jpg" || format == "jpeg" || format == "bmp") && img.hasAlphaChannel()) {
+            img = QImage(image.size(), QImage::Format_RGB32);
+            img.fill(Qt::white);
+            QPainter painter(&img);
+            painter.drawImage(QRect(QPoint(0, 0), img.size()), image);
+        }
+        // (a link stays one: what it points to is written)
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        QImageWriter writer(&file, format);
+        if (format != "png")
+            writer.setQuality(quality);
+        if (!writer.write(img)) {
+            qCWarning(lcCUtils) << "writeImage:" << path << writer.errorString();
+            return false; // (the old file is untouched)
+        }
+        return file.commit();
+    }).then(this, [done](bool ok) {
+        if (done.isCallable())
+            done.call({ ok });
+    });
+}
+
+bool CUtils::saveImage(const QImage& image, const QString& path) {
+    return !image.isNull() && image.save(path);
+}
+
+QImage CUtils::cutImage(const QImage& image, const QSize& full, const QSize& size) {
+    auto whole = image;
+    whole.setDevicePixelRatio(1);
+    if (whole.size() != full)
+        whole = whole.scaled(full, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    return whole.copy(QRect(QPoint(0, 0), size));
+}
+
+QStringList CUtils::imageFormats() {
+    QStringList out;
+    for (const auto& format : QImageReader::supportedImageFormats())
+        out.append(QString::fromLatin1(format).toLower());
+    return out;
 }
 
 bool CUtils::copyFile(const QUrl& source, const QUrl& target, bool overwrite) {

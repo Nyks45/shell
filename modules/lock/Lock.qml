@@ -58,7 +58,7 @@ if "$2" status 2>/dev/null | grep -q '"kept": true' && busctl --user get-propert
     timeout 10 pkexec "$2" open >/dev/null 2>&1 || true
 fi
 python3 - <<'PY'
-import glob, os, re, subprocess
+import glob, os, re, shutil, subprocess
 d = os.path.expanduser("~/.config/autostart")
 for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
     try:
@@ -66,6 +66,14 @@ for p in sorted(glob.glob(os.path.join(d, "*.desktop"))):
     except OSError:
         continue
     if re.search(r"^Hidden=true$", txt, re.M) or re.search(r"^X-GNOME-Autostart-enabled=false$", txt, re.M):
+        continue
+    # Meant for other desktops, or its program is gone
+    here = set(os.environ.get("XDG_CURRENT_DESKTOP", "Hyprland").split(":"))
+    only, never = (set(filter(None, v[0].split(";"))) if v else set() for v in (re.findall(r"^%s=(.*)$" % k, txt, re.M) for k in ("OnlyShowIn", "NotShowIn")))
+    if only and not only & here or never & here:
+        continue
+    t = re.search(r"^TryExec=(.+)$", txt, re.M)
+    if t and not shutil.which(t.group(1).strip()):
         continue
     m = re.search(r"^Exec=(.+)$", txt, re.M)
     if not m:

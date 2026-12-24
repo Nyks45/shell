@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Caelestia.Config
+import Caelestia.I18n
 import qs.services as Shell
 import M3Shapes
 
@@ -15,15 +16,16 @@ Singleton {
 
     readonly property string place: Shell.Weather.city
     readonly property bool loading: Shell.Weather.ipApiRequestPending
-    readonly property string error: ""
+    // A city, but no answer yet (no network?)
+    readonly property string error: enabled && !loading && !current ? "none" : ""
 
     readonly property var current: {
         const c = Shell.Weather.cc;
         if (!c)
             return null;
         return {
-            temp: Math.round(c.tempC),
-            feels: Math.round(c.feelsLikeC),
+            temp: degrees(c.tempC),
+            feels: degrees(c.feelsLikeC),
             humidity: c.humidity,
             wind: Math.round(c.windSpeed),
             code: Number(c.weatherCode),
@@ -42,8 +44,8 @@ Singleton {
             out.push({
                 date: new Date(String(d.date).replace(/\//g, "-") + "T12:00"),
                 code: Number(d.weatherCode),
-                max: Math.round(d.maxTempC),
-                min: Math.round(d.minTempC),
+                max: degrees(d.maxTempC),
+                min: degrees(d.minTempC),
                 rain: 0,
                 sunrise: i === 0 && cc ? time(cc.sunrise) : "",
                 sunset: i === 0 && cc ? time(cc.sunset) : ""
@@ -55,16 +57,16 @@ Singleton {
     readonly property var today: days[0] ?? null
 
     function describe(code, day = true) {
-        if (code === 0) return { text: "Clear", icon: day ? "sunny" : "clear_night", shape: day ? MaterialShape.Sunny : MaterialShape.Circle };
-        if (code <= 2) return { text: "Partly cloudy", icon: day ? "partly_cloudy_day" : "partly_cloudy_night", shape: MaterialShape.Cookie9Sided };
-        if (code === 3) return { text: "Cloudy", icon: "cloud", shape: MaterialShape.Puffy };
-        if (code <= 48) return { text: "Fog", icon: "foggy", shape: MaterialShape.Ghostish };
-        if (code <= 57) return { text: "Drizzle", icon: "rainy_light", shape: MaterialShape.Pill };
-        if (code <= 67) return { text: "Rain", icon: "rainy", shape: MaterialShape.Slanted };
-        if (code <= 77) return { text: "Snow", icon: "weather_snowy", shape: MaterialShape.Flower };
-        if (code <= 82) return { text: "Showers", icon: "rainy", shape: MaterialShape.Slanted };
-        if (code <= 86) return { text: "Snow showers", icon: "weather_snowy", shape: MaterialShape.Flower };
-        return { text: "Thunderstorm", icon: "thunderstorm", shape: MaterialShape.SoftBoom };
+        if (code === 0) return { text: Tr.tr("Clear"), icon: day ? "sunny" : "clear_night", shape: day ? MaterialShape.Sunny : MaterialShape.Circle };
+        if (code <= 2) return { text: Tr.tr("Partly cloudy"), icon: day ? "partly_cloudy_day" : "partly_cloudy_night", shape: MaterialShape.Cookie9Sided };
+        if (code === 3) return { text: Tr.tr("Cloudy"), icon: "cloud", shape: MaterialShape.Puffy };
+        if (code <= 48) return { text: Tr.tr("Fog"), icon: "foggy", shape: MaterialShape.Ghostish };
+        if (code <= 57) return { text: Tr.tr("Drizzle"), icon: "rainy_light", shape: MaterialShape.Pill };
+        if (code <= 67) return { text: Tr.tr("Rain"), icon: "rainy", shape: MaterialShape.Slanted };
+        if (code <= 77) return { text: Tr.tr("Snow"), icon: "weather_snowy", shape: MaterialShape.Flower };
+        if (code <= 82) return { text: Tr.tr("Showers"), icon: "rainy", shape: MaterialShape.Slanted };
+        if (code <= 86) return { text: Tr.tr("Snow showers"), icon: "weather_snowy", shape: MaterialShape.Flower };
+        return { text: Tr.tr("Thunderstorm"), icon: "thunderstorm", shape: MaterialShape.SoftBoom };
     }
 
     function time(iso) {
@@ -73,6 +75,11 @@ Singleton {
         const s = String(iso);
         const parts = s.includes("T") ? s.split("T") : s.split(" ");
         return parts[1] ?? "";
+    }
+
+    // In the unit the shell shows
+    function degrees(celsius: real): int {
+        return parseInt(Shell.Weather.formatTemp(celsius, true));
     }
 
     function refresh() {

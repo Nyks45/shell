@@ -8,6 +8,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import qs.components
 import qs.components.containers
@@ -55,6 +56,8 @@ StyledWindow {
     }
 
     screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
+    // (where it opened: it doesn't follow the focus to another screen)
+    Component.onCompleted: screen = screen
     name: "taskmanager"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
@@ -74,11 +77,11 @@ StyledWindow {
     }
 
     ServiceRef {
-        service: SystemStats
+        service: ShellState.desktopSeen ? SystemStats : null
     }
 
     ServiceRef {
-        service: Gpu
+        service: ShellState.desktopSeen ? Gpu : null
     }
 
     Connections {
@@ -200,7 +203,7 @@ StyledWindow {
 
                 StyledText {
                     Layout.rightMargin: Tokens.spacing.large
-                    text: qsTr("Task manager")
+                    text: Tr.tr("Task manager")
                     font: Tokens.font.title.medium
                     color: Colours.palette.m3onSurface
                 }
@@ -209,22 +212,22 @@ StyledWindow {
                     model: [
                         {
                             id: "processes",
-                            label: qsTr("Processes"),
+                            label: Tr.tr("Processes"),
                             icon: "apps"
                         },
                         {
                             id: "performance",
-                            label: qsTr("Performance"),
+                            label: Tr.tr("Performance"),
                             icon: "speed"
                         },
                         {
                             id: "startup",
-                            label: qsTr("Startup"),
+                            label: Tr.tr("Startup"),
                             icon: "rocket_launch"
                         },
                         {
                             id: "services",
-                            label: qsTr("Services"),
+                            label: Tr.tr("Services"),
                             icon: "settings_applications"
                         }
                     ]
@@ -246,7 +249,7 @@ StyledWindow {
                 StyledText {
                     Layout.maximumWidth: 160
                     elide: Text.ElideRight
-                    text: qsTr("Up %1").arg(win.uptimeText(SystemStats.uptime))
+                    text: Tr.tr("Up %1").arg(win.uptimeText(SystemStats.uptime))
                     font: Tokens.font.label.medium
                     color: Colours.palette.m3onSurfaceVariant
                 }

@@ -58,6 +58,14 @@ Rectangle {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.PointingHandCursor
+        // A finger held still is a right-click
+        pressAndHoldInterval: 450
+        onPressAndHold: event => {
+            if (event.source !== Qt.MouseEventNotSynthesized)
+                root.rightClicked();
+            else
+                event.accepted = false;
+        }
         onClicked: event => event.button === Qt.RightButton ? root.rightClicked() : root.clicked()
     }
 }
