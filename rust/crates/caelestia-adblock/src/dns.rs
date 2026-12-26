@@ -877,6 +877,22 @@ pub async fn run_dns_tcp(listener: TcpListener, state: SharedState) {
 mod tests {
     use super::*;
 
+    /// Needs the internet: `cargo test -- --ignored`. The first server is dead, the default second one has to answer.
+    #[test]
+    #[ignore]
+    fn the_second_server_steps_in() {
+        let mut cfg = DnsdConfig::default();
+        cfg.upstream_dns[1] = "https://127.0.0.1:1/dns-query".into();
+        let pool = Arc::new(UpstreamPool::from_config(&cfg));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let query = build_query("example.com", 1, 7).unwrap();
+        let got = rt
+            .block_on(forward_upstream(pool, "example.com", &query))
+            .expect("no answer");
+        assert_eq!(got[3] & 15, 0);
+        assert!(u16::from_be_bytes([got[6], got[7]]) > 0);
+    }
+
     #[test]
     fn answers_under_the_asked_name() {
         let req = build_query("www.google.com", 1, 7).unwrap();

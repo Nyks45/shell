@@ -117,22 +117,17 @@ Singleton {
 
     readonly property var dnsPresets: [
         {
-            id: "cloudflare-quad9",
-            label: Tr.mark("Cloudflare + Quad9 (DoH)"),
-            subtext: "https://dns.cloudflare.com/dns-query, https://dns.quad9.net/dns-query",
-            servers: ["https://dns.cloudflare.com/dns-query", "https://dns.quad9.net/dns-query"]
+            // (Quad9 answers HTTP/2 only and the blocker speaks HTTP/1.1: it never stepped in)
+            id: "cloudflare-adguard",
+            label: Tr.mark("Cloudflare + AdGuard Unfiltered (DoH)"),
+            subtext: "https://dns.cloudflare.com/dns-query, https://unfiltered.adguard-dns.com/dns-query",
+            servers: ["https://dns.cloudflare.com/dns-query", "https://unfiltered.adguard-dns.com/dns-query"]
         },
         {
             id: "cloudflare",
             label: Tr.mark("Cloudflare (DoH)"),
             subtext: "https://dns.cloudflare.com/dns-query",
             servers: ["https://dns.cloudflare.com/dns-query"]
-        },
-        {
-            id: "quad9",
-            label: Tr.mark("Quad9 Security (DoH)"),
-            subtext: "https://dns.quad9.net/dns-query",
-            servers: ["https://dns.quad9.net/dns-query"]
         },
         {
             id: "mullvad",

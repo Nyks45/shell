@@ -164,7 +164,7 @@ fn default_mock_state() -> Value {
         "parental": false,
         "blockedServices": ["tiktok"],
         "availableServices": curated_services_json(),
-        "upstreamDns": ["https://dns.cloudflare.com/dns-query", "https://dns.quad9.net/dns-query"],
+        "upstreamDns": ["https://dns.cloudflare.com/dns-query", "https://unfiltered.adguard-dns.com/dns-query"],
         "bootstrapDns": ["1.1.1.1", "9.9.9.9"],
         "dnssecEnabled": true,
         "blockingMode": "default",

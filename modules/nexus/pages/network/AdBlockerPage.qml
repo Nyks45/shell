@@ -1257,13 +1257,12 @@ PageBase {
                         return preset ? preset.subtext : ((AdBlocker.upstreamDns ?? []).join(", ") || Tr.tr("Custom DoH / DoT / DoQ servers"));
                     }
                     segmentedAllowed: false
-                    menuItems: [dnsCloudflareQuad9, dnsCloudflare, dnsQuad9, dnsMullvad, dnsAdGuard, dnsCustom]
+                    menuItems: [dnsCloudflareAdGuard, dnsCloudflare, dnsMullvad, dnsAdGuard, dnsCustom]
                     active: {
                         const cur = root.customDnsSelected ? "custom" : root._matchingDnsPreset();
                         const map = {
-                            "cloudflare-quad9": dnsCloudflareQuad9,
+                            "cloudflare-adguard": dnsCloudflareAdGuard,
                             "cloudflare": dnsCloudflare,
-                            "quad9": dnsQuad9,
                             "mullvad": dnsMullvad,
                             "adguard": dnsAdGuard,
                             "custom": dnsCustom
@@ -1284,10 +1283,10 @@ PageBase {
                     }
 
                     MenuItem {
-                        id: dnsCloudflareQuad9
+                        id: dnsCloudflareAdGuard
 
-                        text: Tr.tr("Cloudflare + Quad9 (DoH)")
-                        value: "cloudflare-quad9"
+                        text: Tr.tr("Cloudflare + AdGuard Unfiltered (DoH)")
+                        value: "cloudflare-adguard"
                     }
 
                     MenuItem {
@@ -1295,13 +1294,6 @@ PageBase {
 
                         text: Tr.tr("Cloudflare (DoH)")
                         value: "cloudflare"
-                    }
-
-                    MenuItem {
-                        id: dnsQuad9
-
-                        text: Tr.tr("Quad9 Security (DoH)")
-                        value: "quad9"
                     }
 
                     MenuItem {

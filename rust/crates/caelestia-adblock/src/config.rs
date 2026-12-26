@@ -223,7 +223,7 @@ fn default_upstreams() -> Vec<String> {
     vec![
         "[/warp-svc/]127.0.2.2".to_string(),
         "https://dns.cloudflare.com/dns-query".to_string(),
-        "https://dns.quad9.net/dns-query".to_string(),
+        "https://unfiltered.adguard-dns.com/dns-query".to_string(),
     ]
 }
 
@@ -337,7 +337,10 @@ impl DnsdConfig {
     pub fn load_or_migrate(cfg_path: &Path, yaml_path: Option<&Path>) -> Self {
         if let Ok(raw) = fs::read_to_string(cfg_path) {
             match serde_json::from_str::<Self>(&raw) {
-                Ok(parsed) => return parsed,
+                Ok(mut parsed) => {
+                    parsed.replace_quad9();
+                    return parsed;
+                }
                 Err(e) => {
                     // Kept aside: the next save would write over the lists and rules in it
                     eprintln!("caelestia-dnsd: {} is unreadable: {e}", cfg_path.display());
@@ -348,13 +351,32 @@ impl DnsdConfig {
         if let Some(yp) = yaml_path
             && let Ok(yaml_raw) = fs::read_to_string(yp)
         {
-            let migrated = parse_adguard_yaml(&yaml_raw);
+            let mut migrated = parse_adguard_yaml(&yaml_raw);
+            migrated.replace_quad9();
             if let Ok(bytes) = serde_json::to_vec_pretty(&migrated) {
                 let _ = atomic_write(cfg_path, &bytes, 0o600);
             }
             return migrated;
         }
         Self::default()
+    }
+
+    /// Quad9 answers HTTP/2 only (505 to everything else) and this program speaks HTTP/1.1: as the second server it
+    /// never stepped in, alone it left the computer without lookups. AdGuard's server without filters takes its place.
+    fn replace_quad9(&mut self) {
+        const INSTEAD: &str = "https://unfiltered.adguard-dns.com/dns-query";
+        let mut out: Vec<String> = Vec::with_capacity(self.upstream_dns.len());
+        for server in self.upstream_dns.drain(..) {
+            let server = if server.starts_with("https://dns.quad9.net/") {
+                INSTEAD.to_string()
+            } else {
+                server
+            };
+            if !out.contains(&server) {
+                out.push(server);
+            }
+        }
+        self.upstream_dns = out;
     }
 
     pub fn save(&self, cfg_path: &Path) -> std::io::Result<()> {
@@ -566,4 +588,31 @@ pub fn parse_adguard_yaml(yaml: &str) -> DnsdConfig {
     cfg.user_rules = parsed_user_rules;
     cfg.blocked_services.ids = parsed_blocked_services;
     cfg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quad9_in_old_settings_is_replaced() {
+        let cf = "https://dns.cloudflare.com/dns-query";
+        let q = "https://dns.quad9.net/dns-query";
+        let ag = "https://unfiltered.adguard-dns.com/dns-query";
+        let path = std::env::temp_dir().join(format!("dnsd-quad9-{}.json", std::process::id()));
+        for (was, is) in [
+            (vec![cf, q], vec![cf, ag]),
+            (vec![q], vec![ag]),
+            (vec![ag, q], vec![ag]),
+            (vec!["9.9.9.9", cf], vec!["9.9.9.9", cf]),
+        ] {
+            let old = DnsdConfig {
+                upstream_dns: was.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            };
+            old.save(&path).unwrap();
+            assert_eq!(DnsdConfig::load_or_migrate(&path, None).upstream_dns, is);
+        }
+        let _ = fs::remove_file(&path);
+    }
 }
